@@ -389,12 +389,21 @@ func TestDroppedElementsStayDropped(t *testing.T) {
 		"in a code block": "<pre><code>a<template>hidden</template></code></pre>",
 		"void element":    "<input type=checkbox>",
 		"ignored tag":     "<head>",
+		// HTML opens "<x/>" all the same; inside <svg> and <math> it is closed.
+		"self-closed template":   "<template/><p>hidden</p></template>",
+		"self-closed object":     "<object/><p>hidden</p></object>",
+		"self-closed script":     "<script/>hidden</script>",
+		"self-closed in another": "<template><template/></template><p>hidden</p></template>",
+		"closed in an svg":       "<svg><template/></svg>",
+		"closed script in math":  "<math><script/></math>",
+		"closed svg":             "<svg/><template/>hidden</template>",
+		"closed in a hidden svg": "<template><svg><template/></svg></template>",
 	} {
 		document := element + "<p>kept</p>"
 		for depth, in := range map[string]string{"shallow": document, "deep": deep(document)} {
 			t.Run(name+"/"+depth, func(t *testing.T) {
 				got := richtext.ToMarkdown(in)
-				if !strings.Contains(got, "kept") || strings.Contains(got, "hidden") {
+				if !strings.Contains(got, "kept") || strings.Contains(got, "hidden") || strings.Contains(got, "<") {
 					t.Errorf("got %q", got)
 				}
 			})

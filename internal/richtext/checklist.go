@@ -56,7 +56,7 @@ func scan(document string) []taskItem {
 		start := offset
 		offset += len(z.Raw())
 		token := z.Token()
-		if hidden.hides(kind, token) {
+		if hidden.hides(z, kind, token) {
 			continue
 		}
 		if i := innermost(); i >= 0 {
