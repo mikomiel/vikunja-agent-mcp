@@ -11,6 +11,7 @@
     "projects": [
       "read_all",
       "read_one",
+      "tasks_by_index",
       "users_search",
       "views_buckets_tasks",
       "views_buckets_tasks_update"

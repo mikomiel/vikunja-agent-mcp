@@ -24,11 +24,90 @@
       ]
     },
     {
+      "name": "whoami shows the board of the config file",
+      "difference": 27,
+      "config": ["project = 'garden'"],
+      "board": {"projects": [{"title": "Garden", "identifier": "GARDEN"}]},
+      "steps": [
+        {
+          "tool": "vikunja_whoami",
+          "expect": {"board": {"$exact": {"name": "garden", "visible": true}}}
+        }
+      ]
+    },
+    {
+      "name": "whoami says that the board of the config file is not visible",
+      "difference": 27,
+      "config": ["project = 'Garden'"],
+      "board": {"projects": [{"title": "Garden Archive", "identifier": "OLD"}]},
+      "steps": [
+        {
+          "tool": "vikunja_whoami",
+          "expect": {
+            "board": {"name": "Garden", "visible": false, "problem": {"$contains": "apply to no write"}}
+          }
+        }
+      ]
+    },
+    {
+      "name": "whoami says that two projects have the name of the board",
+      "difference": 27,
+      "config": ["project = 'Garden'"],
+      "board": {
+        "projects": [{"title": "Garden", "identifier": "ONE"}, {"title": "Garden", "identifier": "TWO"}]
+      },
+      "steps": [
+        {
+          "tool": "vikunja_whoami",
+          "expect": {"board": {"visible": true, "problem": {"$contains": "2 projects"}}}
+        }
+      ]
+    },
+    {
+      "name": "whoami says that the pin hides the board of the config file",
+      "difference": 27,
+      "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
+      "config": ["project = 'Garden'"],
+      "board": {"projects": [{"title": "Garden", "identifier": "GARDEN"}]},
+      "steps": [
+        {
+          "tool": "vikunja_whoami",
+          "expect": {"board": {"visible": false, "problem": {"$contains": "VIKUNJA_MCP_PINNED_PROJECT"}}}
+        }
+      ]
+    },
+    {
+      "name": "the pin and the config file can name a project whose title is a number",
+      "difference": 27,
+      "env": {"VIKUNJA_MCP_PINNED_PROJECT": "2026"},
+      "config": ["project = '2026'"],
+      "board": {"projects": [{"title": "2026", "identifier": "YEAR"}]},
+      "steps": [
+        {
+          "tool": "vikunja_whoami",
+          "expect": {"projects_visible": 1, "board": {"$exact": {"name": "2026", "visible": true}}}
+        }
+      ]
+    },
+    {
+      "name": "whoami shows no board when the config file names none",
+      "board": {},
+      "steps": [{"tool": "vikunja_whoami", "expect": {"board": {"$absent": true}}}]
+    },
+    {
       "name": "two people share the token of one account when the config says so",
       "config": ["[actors.first]", "username = \"${me}\"", "token_env = \"VIKUNJA_TOKEN\"", "[actors.second]", "username = \"${other}\"", "token_env = \"VIKUNJA_TOKEN\""],
       "steps": [
         {"tool": "vikunja_whoami", "args": {"actor": "first"}, "expect": {"actor": "first", "vikunja_username": "${me}", "account": {"username": "${account}"}}},
         {"tool": "vikunja_whoami", "args": {"actor": "second"}, "expect": {"actor": "second", "vikunja_username": "${other}", "account": {"username": "${account}"}}}
+      ]
+    },
+    {
+      "name": "a missing token has the same code in every tool",
+      "config": ["[actors.first]", "username = \"${me}\"", "token_env = \"VIKUNJA_TOKEN\"", "[actors.second]", "username = \"${other}\"", "token_env = \"SECOND_TOKEN\""],
+      "steps": [
+        {"tool": "vikunja_whoami", "args": {"actor": "second"}, "error": ["SECOND_TOKEN"], "expect": {"code": "token"}},
+        {"tool": "vikunja_list_projects", "args": {"actor": "second"}, "error": ["SECOND_TOKEN"], "expect": {"code": "token"}}
       ]
     },
     {

@@ -18,7 +18,7 @@
       ],
       "after": {"tasks": {"DEMO-4": {
         "title": "importer: drops the last row", "priority": 3, "lane": "P1", "labels": {"$exact": ["api", "bug"]},
-        "description": {"$contains": "9 of 10 rows arrive"},
+        "description": {"$contains": ["9 of 10 rows arrive", "Data is lost", "Flush the buffer", "testing the export", "Flush added", "10 of 10 rows arrive"]},
         "relations": {"parenttask": ["DEMO-1"], "related": ["DEMO-2"], "duplicateof": ["DEMO-3"]}
       }}}
     },
@@ -102,7 +102,7 @@
         {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "x", "resolution_kind": "forgotten"}, "error": ["forgotten"]},
         {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "x", "resolution_kind": "duplicate"}, "error": ["duplicate_of"]}
       ],
-      "after": {"tasks": {"DEMO-1": {"done": false, "comments": {"$exact": ["Resolved (fixed): Buffer flushed", "Reopened: Still happens"]}}}}
+      "after": {"tasks": {"DEMO-1": {"done": false, "comments": {"$exact": ["<p>Resolved (fixed): Buffer flushed</p>", "<p>Reopened: Still happens</p>"]}}}}
     },
     {
       "name": "resolve records the pull request",
@@ -112,13 +112,13 @@
         {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "x", "pr": "example/other#1"}, "error": ["PR_REF_INVALID"]},
         {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "Buffer flushed", "pr": "example/widget#12"}, "expect": {"pr": "example/widget#12"}}
       ],
-      "after": {"tasks": {"DEMO-1": {"done": true, "comments": {"$exact": ["Resolved (fixed): Buffer flushed\nPR: example/widget#12"]}}}}
+      "after": {"tasks": {"DEMO-1": {"done": true, "comments": {"$exact": ["<p>Resolved (fixed): Buffer flushed<br>PR: example/widget#12</p>"]}}}}
     },
     {
       "name": "resolve as a duplicate files the relation",
       "board": {"tasks": [{"title": "importer: crash", "labels": ["bug"]}, {"title": "importer: crash again", "labels": ["bug"]}]},
       "steps": [{"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-2", "resolution": "Same cause", "resolution_kind": "duplicate", "duplicate_of": "DEMO-1"}, "expect": {"relations": [{"kind": "duplicateof", "other_task_id": "${DEMO-1}"}], "task": {"done": true}}}],
-      "after": {"tasks": {"DEMO-1": {"done": false}, "DEMO-2": {"done": true, "relations": {"duplicateof": ["DEMO-1"]}, "comments": {"$exact": ["Resolved (duplicate): Same cause"]}}}}
+      "after": {"tasks": {"DEMO-1": {"done": false}, "DEMO-2": {"done": true, "relations": {"duplicateof": ["DEMO-1"]}, "comments": {"$exact": ["<p>Resolved (duplicate): Same cause</p>"]}}}}
     },
     {
       "name": "a bug is no duplicate of itself",

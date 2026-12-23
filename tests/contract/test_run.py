@@ -33,6 +33,16 @@ print(json.dumps({"jsonrpc": "2.0", "id": json.loads(input())["id"], "error": {"
 input()
 """
 
+ONE_TOOL = """
+import json, sys
+for line in sys.stdin:
+    call = json.loads(line)
+    listed = {"tools": [{"name": "here"}]}
+    result = {"tools/list": listed, "tools/call": {"structuredContent": {}}}.get(call["method"], {})
+    if "id" in call:
+        print(json.dumps({"jsonrpc": "2.0", "id": call["id"], "result": result}), flush=True)
+"""
+
 
 @pytest.fixture
 def kit(tmp_path: Path) -> Path:
@@ -156,14 +166,61 @@ def test_clear_leaves_nothing_of_a_case(real: Real) -> None:
     second_inbox(real)
     trashed_project(real)
     real.api("POST", f"{real.inbox}/tasks", {"title": "Left"})
+    real.api("POST", f"{real.inbox}/users", {"username": "sam"})
+    shared_with_a_team(real)
+    real.api("POST", f"{real.inbox}/shares", {})
     run.Vikunja(real.vikunja.url, "tk_alex", "alex", "sam", False).clear()
     assert real.vikunja.in_use() == []
+
+
+def test_an_excerpt_hides_a_token_before_it_cuts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(run, "SECRETS", {"tk_synthetic"})
+    shown = run.excerpt(b"x" * 295 + b"tk_synthetic")
+    assert "tk_" not in shown
 
 
 def test_a_run_that_skips_every_case_fails(kit: Path, real: Real) -> None:
     done = drive(kit, {**REFUSED, "max_requests": 0}, "--real", *serve(STOPS), env=real.env)
     assert "0 passed, 0 failed, 1 skipped" in done.stdout
     assert done.returncode == 1
+
+
+def test_partial_skips_only_the_cases_for_missing_tools(kit: Path) -> None:
+    here, later = {"tool": "here"}, {"tool": "later"}
+    tools = {"here": {"result": {}}, "later": {"result": {}}}
+    (kit / "tools.json").write_text(json.dumps({"tools": tools, "shapes": {}}))
+    for steps, outcome in (
+        ([here], "1 passed, 0 failed, 0"),
+        ([here, later], "0 passed, 0 failed, 1"),
+    ):
+        shown = drive(kit, {"name": "calls", "steps": steps}, "--partial", *serve(ONE_TOOL)).stdout
+        assert f"{outcome} skipped" in shown
+        assert ("SKIP user: one: calls: the server lacks later" in shown) == (later in steps)
+
+
+@pytest.mark.parametrize(
+    ("reason", "outcome"),
+    [
+        ("VIKUNJA_MCP_TRANSPORT=http is not there", "0 passed, 0 failed, 1 skipped"),
+        ("the port is taken", "0 passed, 1 failed, 0 skipped"),
+    ],
+)
+def test_partial_skips_http_only_when_the_server_says_that_it_has_none(
+    kit: Path, reason: str, outcome: str
+) -> None:
+    (kit / "tools.json").write_text('{"tools": {"later": {"result": {}}}, "shapes": {}}')
+    stops = f'import os\nif "VIKUNJA_MCP_PORT" in os.environ: raise SystemExit("{reason}")\n'
+    case = {"name": "calls", "transport": "http", "steps": [{"http": {}, "status": [200]}]}
+    done = drive(kit, case, "--partial", *serve(stops + ONE_TOOL))
+    assert outcome in done.stdout
+
+
+def test_partial_is_refused_when_every_tool_exists(kit: Path) -> None:
+    (kit / "tools.json").write_text('{"tools": {"here": {"result": {}}}, "shapes": {}}')
+    case = {"name": "calls", "steps": [{"tool": "here"}]}
+    done = drive(kit, case, "--partial", *serve(ONE_TOOL))
+    assert done.returncode == 1
+    assert "without --partial" in done.stderr
 
 
 @pytest.mark.parametrize("limit", [{}, {"after": "unchanged"}, {"max_requests": 0}])

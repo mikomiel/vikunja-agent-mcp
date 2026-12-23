@@ -8,9 +8,29 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+func empty(string) string { return "" }
+
+func TestWrongConfigurationStopsTheStart(t *testing.T) {
+	for name, value := range map[string]string{
+		"VIKUNJA_URL": "vikunja.example.com", "VIKUNJA_MCP_CONFIG": "/nonexistent.toml",
+		"VIKUNJA_MCP_PINNED_ACTOR": "nobody", "VIKUNJA_MCP_TRANSPORT": "http",
+	} {
+		var stdout strings.Builder
+		err := run(t.Context(), nil, func(asked string) string {
+			if asked == name {
+				return value
+			}
+			return ""
+		}, &stdout, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), name) && !strings.Contains(err.Error(), value) || stdout.Len() != 0 {
+			t.Errorf("%s=%s gave %v and wrote %q", name, value, err, stdout.String())
+		}
+	}
+}
+
 func TestVersionOptionAnswersWithoutConfiguration(t *testing.T) {
 	var stdout strings.Builder
-	if err := run(t.Context(), []string{"--version"}, &stdout, io.Discard); err != nil {
+	if err := run(t.Context(), []string{"--version"}, empty, &stdout, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := stdout.String(), "vikunja-agent-mcp "+version()+"\n"; got != want {
@@ -21,7 +41,7 @@ func TestVersionOptionAnswersWithoutConfiguration(t *testing.T) {
 func TestCommandLineItDoesNotKnowIsRefused(t *testing.T) {
 	for _, argument := range []string{"--verson", "serve"} {
 		var stdout strings.Builder
-		if err := run(t.Context(), []string{argument}, &stdout, io.Discard); err == nil {
+		if err := run(t.Context(), []string{argument}, empty, &stdout, io.Discard); err == nil {
 			t.Errorf("%s was accepted", argument)
 		}
 		if stdout.Len() != 0 {
@@ -32,7 +52,11 @@ func TestCommandLineItDoesNotKnowIsRefused(t *testing.T) {
 
 func TestClientsSeeThisProgramAndVersion(t *testing.T) {
 	serverSide, clientSide := mcp.NewInMemoryTransports()
-	if _, err := newServer().Connect(t.Context(), serverSide, nil); err != nil {
+	server, err := newServer(empty, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.Connect(t.Context(), serverSide, nil); err != nil {
 		t.Fatal(err)
 	}
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil)

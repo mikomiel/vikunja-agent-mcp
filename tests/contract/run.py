@@ -35,6 +35,7 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from operator import itemgetter
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -181,6 +182,9 @@ class Vikunja:
                 self.api("DELETE", f"/tasks/{task['id']}")
             for user in self.rows(f"{path}/users"):
                 self.api("DELETE", f"{path}/users/{user['username']}")
+            for kind in ("teams", "shares"):
+                for share in self.rows(f"{path}/{kind}"):
+                    self.api("DELETE", f"{path}/{kind}/{share['id']}")
 
     # Seed
 
@@ -264,11 +268,11 @@ class Vikunja:
                 "users": users,
                 "teams": {one["name"]: one["permission"] for one in self.rows(f"{path}/teams")},
             }
-            found = self.rows(f"{path}/tasks", expand="buckets", format="markdown")
+            found = self.rows(f"{path}/tasks", expand="buckets")
             rows += [(project["title"], one) for one in found]
         identifiers = {one["id"]: one["identifier"] for _, one in rows}
         for title, row in rows:
-            comments = self.rows(f"/tasks/{row['id']}/comments", format="markdown")
+            comments = self.rows(f"/tasks/{row['id']}/comments")
             state["tasks"][row["identifier"]] = {
                 "project": title,
                 "title": row["title"],
@@ -283,7 +287,7 @@ class Vikunja:
                 "lane": next((one["title"] for one in row.get("buckets") or []), None),
                 "labels": sorted(one["title"] for one in row["labels"] or []),
                 "assignees": sorted(one["username"] for one in row["assignees"] or []),
-                "comments": [one["comment"] for one in comments],
+                "comments": [one["comment"] for one in sorted(comments, key=itemgetter("id"))],
                 "relations": {
                     kind: sorted(identifiers.get(one["id"], "elsewhere") for one in others)
                     for kind, others in (row["related_tasks"] or {}).items()
@@ -504,7 +508,8 @@ def match_special(matcher: str, value: Any, have: Any, at: str) -> bool:
     if matcher == "$any":
         return have is not ABSENT and have is not None
     if matcher == "$contains":
-        return isinstance(have, str) and value.casefold() in have.casefold()
+        texts = value if isinstance(value, list) else [value]
+        return isinstance(have, str) and all(one.casefold() in have.casefold() for one in texts)
     if matcher == "$length":
         return isinstance(have, list | dict) and len(have) == value
     if matcher != "$exact":
@@ -744,6 +749,14 @@ def needs_fake(case: dict[str, Any]) -> bool:
     return any(key in case for key in FAKE_ONLY) or "remove" in case.get("permissions", {})
 
 
+def lacking(case: dict[str, Any], have: set[str]) -> set[str]:
+    """The tools, or HTTP, that the case needs besides `have`. A look at the tool list needs all."""
+    steps = case.get("steps", [])
+    needed = {one["tool"] for one in steps if "tool" in one}
+    needed |= {"HTTP"} if case.get("transport") == "http" else set()
+    return (needed | {"every tool"} if any("tools" in one for one in steps) else needed) - have
+
+
 def load(pattern: str) -> list[dict[str, Any]]:
     cases = []
     for path in sorted((HERE / "cases").glob("*.json")):
@@ -760,6 +773,9 @@ def main() -> int:
     parser.add_argument("--only", default="", help="run the cases whose name matches this regex")
     parser.add_argument("--actor", help="add this actor to every call that names none")
     parser.add_argument("--env", action="append", default=[], help="NAME=VALUE for the server")
+    parser.add_argument(
+        "--partial", action="store_true", help="skip a case when the server lacks a tool or HTTP"
+    )
     parser.add_argument("--check-boards", action="store_true", help="compare --real and the fake")
     parser.add_argument("command", nargs="*", help="the command that starts the server")
     options = parser.parse_args()
@@ -778,9 +794,24 @@ def main() -> int:
         and case.get("account", account.kind) == account.kind
     ]
     try:
+        have: set[str] | None = None
+        if options.partial and options.command:
+            vikunja.account = accounts[0]
+            with runner.server({"admin": True}, {}) as server:
+                server.initialize()
+                have = {one["name"] for one in server.tools()}
+            # A server without HTTP says so by naming the variable. Any other stop is a failure.
+            with runner.server({"transport": "http"}, {}) as server:
+                if server.wait_for_port() or "VIKUNJA_MCP_TRANSPORT" not in server.log():
+                    have.add("HTTP")
+            if have >= {*runner.snapshot.tools, "HTTP"}:
+                raise SystemExit("The server has every tool and HTTP: run it without --partial")
         for vikunja.account, case in runs:
             name = f"{vikunja.account.kind}: {case['name']}"
-            if not vikunja.fake and not options.check_boards and needs_fake(case):
+            missing = set() if have is None else lacking(case, have)
+            if missing:
+                print(f"SKIP {name}: the server lacks {', '.join(sorted(missing))}", flush=True)
+            if missing or (not vikunja.fake and not options.check_boards and needs_fake(case)):
                 skipped += 1
                 continue
             try:

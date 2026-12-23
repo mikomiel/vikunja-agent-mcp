@@ -20,7 +20,7 @@
         {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "Done", "project": "Demo"}, "expect": {"lane": "Done", "comment_id": {"$absent": true}, "task": {"done": true}}},
         {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "Nowhere", "project": "Demo"}, "error": ["Nowhere", "Doing"]}
       ],
-      "after": {"tasks": {"DEMO-1": {"done": true, "lane": "Done", "comments": {"$exact": ["Started"]}}}}
+      "after": {"tasks": {"DEMO-1": {"done": true, "lane": "Done", "comments": {"$exact": ["<p>Started</p>"]}}}}
     },
     {
       "name": "the lane of a severity sets its priority",

@@ -133,7 +133,7 @@
         "tasks": {"$length": 4, "DEMO-4": {
           "title": "New task", "priority": 3, "due_date": "2031-05-01T09:00:00Z", "repeat_after": 86400,
           "reminders": {"$length": 1}, "labels": {"$exact": ["docs", "fresh"]}, "assignees": {"$exact": ["${other}"]}, "lane": "Doing",
-          "description": {"$contains": "- [ ] Do it"},
+          "description": {"$contains": "data-checked=\"false\"><p>Do it</p>"},
           "relations": {"parenttask": ["DEMO-1"], "blocked": ["DEMO-2"], "related": ["DEMO-3"]}
         }}
       }
@@ -216,8 +216,8 @@
         }}
       ],
       "after": {"tasks": {"DEMO-1": {
-        "title": "New title", "description": "Keep me", "priority": 2, "percent_done": 0.5, "due_date": null, "start_date": "2031-04-01T08:00:00Z",
-        "labels": {"$exact": ["docs", "fresh"]}, "assignees": {"$exact": ["${other}"]}, "lane": "Doing", "comments": ["Hello"]
+        "title": "New title", "description": "<p>Keep me</p>", "priority": 2, "percent_done": 0.5, "due_date": null, "start_date": "2031-04-01T08:00:00Z",
+        "labels": {"$exact": ["docs", "fresh"]}, "assignees": {"$exact": ["${other}"]}, "lane": "Doing", "comments": ["<p>Hello</p>"]
       }}}
     },
     {
@@ -230,7 +230,35 @@
       "name": "update moves a task to another project",
       "board": {"tasks": [{"title": "Traveller", "comments": ["<p>Hello</p>"]}], "projects": [{"title": "Garden", "identifier": "GRD"}]},
       "steps": [{"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "project": "Garden"}, "expect": {"task": {"identifier": "GRD-1", "project_id": "${Garden}"}}}],
-      "after": {"tasks": {"$length": 1, "GRD-1": {"title": "Traveller", "comments": ["Hello"]}}}
+      "after": {"tasks": {"$length": 1, "GRD-1": {"title": "Traveller", "comments": ["<p>Hello</p>"]}}}
+    },
+    {
+      "name": "a task that moved is still found by its old identifier",
+      "board": {"tasks": [{"title": "Traveller"}, {"title": "Stays"}], "projects": [{"title": "Garden", "identifier": "GRD"}]},
+      "steps": [
+        {"api": ["PATCH", "/tasks/${DEMO-1}", {"project_id": "${Garden}"}]},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"task": {"id": "${DEMO-1}", "identifier": "GRD-1"}}},
+        {"tool": "vikunja_get_task", "args": {"task_id": "demo-2"}, "expect": {"task": {"identifier": "DEMO-2"}}}
+      ]
+    },
+    {
+      "name": "the pin holds for a task that moved away",
+      "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
+      "board": {"tasks": [{"title": "Traveller"}], "projects": [{"title": "Garden", "identifier": "GRD"}]},
+      "steps": [
+        {"api": ["PATCH", "/tasks/${DEMO-1}", {"project_id": "${Garden}"}]},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "error": ["PROJECT_OUT_OF_SCOPE"], "expect": {"code": "out_of_scope"}}
+      ]
+    },
+    {
+      "name": "a failure names its cause with a code",
+      "board": {"tasks": [{"title": "One"}]},
+      "faults": [{"method": "GET", "path": "/tasks/\\d+", "times": 9, "status": 503, "body": {"detail": "starting"}}],
+      "steps": [
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-9"}, "error": ["DEMO"], "expect": {"code": "not_found"}},
+        {"tool": "vikunja_get_task", "args": {"task_id": "not a reference"}, "error": ["not a reference"], "expect": {"code": "invalid_argument"}},
+        {"tool": "vikunja_get_task", "args": {"task_id": "${DEMO-1}"}, "error": ["503"], "expect": {"code": "http_503"}}
+      ]
     },
     {
       "name": "update refuses an empty change, an unknown name and an unknown lane before it writes",
@@ -251,7 +279,7 @@
         {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"checklist_progress": "1/1"}},
         {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "description": "Plain", "replace_checklist": true}}
       ],
-      "after": {"tasks": {"DEMO-1": {"description": "Plain"}}}
+      "after": {"tasks": {"DEMO-1": {"description": "<p>Plain</p>"}}}
     },
     {
       "name": "an update that Vikunja refuses as a patch keeps every other field",
@@ -276,7 +304,7 @@
       "steps": [
         {"tool": "vikunja_complete_task", "args": {"task_id": "DEMO-1", "comment": "Shipped"}, "expect": {"comment_id": {"$any": true}, "pr": {"$absent": true}, "task": {"identifier": "DEMO-1", "done": true}}}
       ],
-      "after": {"tasks": {"DEMO-1": {"done": true, "lane": "Done", "comments": {"$exact": ["Shipped"]}}}}
+      "after": {"tasks": {"DEMO-1": {"done": true, "lane": "Done", "comments": {"$exact": ["<p>Shipped</p>"]}}}}
     },
     {
       "name": "complete accepts a pull request of a configured repository",
@@ -286,7 +314,7 @@
         {"tool": "vikunja_complete_task", "args": {"task_id": "DEMO-1", "pr": "example/other#7"}, "error": ["PR_REF_INVALID"]},
         {"tool": "vikunja_complete_task", "args": {"task_id": "DEMO-1", "pr": "https://git.example.com/example/widget/pulls/7"}, "expect": {"pr": "example/widget#7", "comment_id": {"$any": true}, "task": {"done": true}}}
       ],
-      "after": {"tasks": {"DEMO-1": {"done": true, "comments": {"$exact": ["PR: example/widget#7"]}}}}
+      "after": {"tasks": {"DEMO-1": {"done": true, "comments": {"$exact": ["<p>PR: example/widget#7</p>"]}}}}
     },
     {
       "name": "complete refuses a task with open subtasks unless it is forced",
@@ -314,7 +342,7 @@
         }},
         {"tool": "vikunja_check_item", "args": {"task_id": "DEMO-1", "item": 1}, "expect": {"changed": false}},
         {"tool": "vikunja_check_item", "args": {"task_id": "DEMO-1", "item": "0", "if_unchanged_since": "${ticked.updated}"}, "expect": {"checklist_progress": "2/2"}},
-        {"tool": "vikunja_check_item", "args": {"task_id": "DEMO-1", "item": 1, "checked": false, "if_unchanged_since": "${ticked.updated}"}, "error": ["DEMO-1"]},
+        {"tool": "vikunja_check_item", "args": {"task_id": "DEMO-1", "item": 1, "checked": false, "if_unchanged_since": "2026-01-02T03:04:05Z"}, "error": ["DEMO-1"]},
         {"tool": "vikunja_check_item", "args": {"task_id": "DEMO-1", "item": "write"}, "error": ["Write tests", "Write docs"]},
         {"tool": "vikunja_check_item", "args": {"task_id": "DEMO-1", "item": 5}, "error": ["5"]}
       ],
@@ -325,7 +353,7 @@
       "board": {"tasks": [{"title": "Steps", "description": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"false\"><p>Write tests</p></li></ul>"}]},
       "faults": [{"method": "GET", "path": "/tasks/\\d+", "skip": 1, "meanwhile": {"method": "PATCH", "path": "/tasks/${DEMO-1}", "body": {"description": "<p>Rewritten by someone else</p>"}}}],
       "steps": [{"tool": "vikunja_check_item", "args": {"task_id": "${DEMO-1}", "item": 0}, "error": ["DEMO-1"]}],
-      "after": {"tasks": {"DEMO-1": {"description": "Rewritten by someone else"}}}
+      "after": {"tasks": {"DEMO-1": {"description": "<p>Rewritten by someone else</p>"}}}
     },
     {
       "name": "check refuses a task whose description the policy protects",
@@ -345,7 +373,7 @@
       "after": {"tasks": {"$length": 1, "DEMO-2": {"title": "Keep"}}}
     },
     {
-      "name": "assign adds, replaces and removes people",
+      "name": "assign adds, replaces and removes people, and changed repeats the request",
       "board": {"tasks": [{"title": "Work", "assignees": ["${me}"]}]},
       "steps": [
         {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${me}", "${other}"]}, "expect": {"requested_mode": "add", "changed": ["${me}", "${other}"], "task": {"assignees": {"$length": 2}}}},
