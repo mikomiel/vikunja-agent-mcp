@@ -16,6 +16,8 @@ type piece struct {
 	literal bool
 	// mark is set on the two pieces that open and close one formatting.
 	mark *html.Node
+	// code is the content of a code span, kept to join spans that touch.
+	code string
 }
 
 type block struct {
@@ -392,6 +394,7 @@ func table(n *html.Node) []block {
 						// A pipe in syntax, a code span, would end the cell.
 						if !content[i].literal {
 							content[i].s = strings.ReplaceAll(content[i].s, "|", `\|`)
+							content[i].code = strings.ReplaceAll(content[i].code, "|", `\|`)
 						}
 					}
 					cells = append(cells, content)
@@ -534,6 +537,12 @@ func codeSpan(content string) []piece {
 	if content == "" {
 		return nil
 	}
+	return []piece{codePiece(content)}
+}
+
+// codePiece writes content between a number of backticks that it does not hold.
+func codePiece(content string) piece {
+	code := content
 	runs := map[int]bool{}
 	for _, r := range strings.FieldsFunc(content, func(r rune) bool { return r != '`' }) {
 		runs[len(r)] = true
@@ -548,7 +557,27 @@ func codeSpan(content string) []piece {
 	if padded || strings.HasPrefix(content, "`") || strings.HasSuffix(content, "`") {
 		content = " " + content + " "
 	}
-	return []piece{syntax(fence + content + fence)}
+	return piece{s: fence + content + fence, code: code}
+}
+
+// fuse makes one code span of spans that touch: side by side their backticks
+// would read as the inside of a single span.
+func fuse(pieces []piece) []piece {
+	out := make([]piece, 0, len(pieces))
+	open := -1 // the code span that has only empty pieces after it
+	for _, p := range pieces {
+		switch {
+		case p.code != "" && open >= 0:
+			out[open] = codePiece(out[open].code + p.code)
+			continue
+		case p.code != "":
+			open = len(out)
+		case p.s != "":
+			open = -1
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 type addressKind int

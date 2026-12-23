@@ -26,7 +26,7 @@ func words(document string) string {
 // escapeAll returns the pieces with every punctuation mark of their text escaped.
 func escapeAll(pieces []piece) string {
 	var b strings.Builder
-	for _, p := range pieces {
+	for _, p := range fuse(pieces) {
 		for i := range len(p.s) {
 			if p.literal && strings.IndexByte(punctuation, p.s[i]) >= 0 {
 				b.WriteByte('\\')
@@ -68,7 +68,7 @@ func sound(pieces []piece, render func(string) string) []piece {
 // literal by the rules of CommonMark, and a backslash may go only while the
 // HTML stays the same.
 func escape(pieces []piece, render func(string) string) string {
-	pieces = sound(pieces, render)
+	pieces = fuse(sound(pieces, render))
 	plain := joined(pieces)
 	var at []int // positions in plain that may need a backslash
 	offset := 0

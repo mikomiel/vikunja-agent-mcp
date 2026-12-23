@@ -201,20 +201,25 @@ func withChecked(tag string, checked bool) string {
 }
 
 // SetChecklistItem ticks or opens one item and leaves every other byte as it
-// was. An item in the wanted state returns the document unchanged.
-func SetChecklistItem(document, item string, checked bool) (string, error) {
+// was. An item in the wanted state returns the document unchanged. The Item is
+// the one that was picked, as it stands after the call.
+func SetChecklistItem(document, item string, checked bool) (string, Item, error) {
 	found := scan(document)
 	target, err := pick(found, item)
-	if err != nil || target.Checked == checked {
-		return document, err
+	if err != nil {
+		return document, Item{}, err
+	}
+	if target.Checked == checked {
+		return document, target.Item, nil
 	}
 	out := document[:target.start] + withChecked(document[target.start:target.end], checked) + document[target.end:]
 	// Prove the edit: a markup that the scan misreads must fail here and
 	// never report a tick that did not happen.
-	if after := scan(out); len(after) != len(found) || after[target.Index].Checked != checked {
-		return document, fmt.Errorf("could not set checklist item %d in this markup", target.Index)
+	after := scan(out)
+	if len(after) != len(found) || after[target.Index].Checked != checked {
+		return document, Item{}, fmt.Errorf("could not set checklist item %d in this markup", target.Index)
 	}
-	return out, nil
+	return out, after[target.Index].Item, nil
 }
 
 // WriteOver renders markdownText over a stored description and keeps what

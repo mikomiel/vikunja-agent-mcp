@@ -16,6 +16,7 @@ var seeds = []string{
 	"![a](https://example.com/a.png \"t\")", "- [ ] a\n- [x] b\n  - c", "1. one\n2) two", "> q\n> > r",
 	"| a | b |\n|:--|--:|\n| `x|y` | \\| |", "```go\nx\n```\n\n    y", "## h #\n\nsetext\n===\n\n---",
 	"[x](javascript:alert(1))\n\n[r]: data:x", "<b>x</b> &amp; \\< 2 < 3", "a  \nb\\\nc",
+	"~`0`~`0`", "**`a|b`**`c` | d",
 }
 
 // The writer never emits an unsafe address, attribute or element.
@@ -60,7 +61,7 @@ func FuzzReadAnyHTML(f *testing.F) {
 		safe(t, richtext.WriteOver(document, markdown))
 		items := richtext.Checklist(document)
 		if len(items) > 0 {
-			out, err := richtext.SetChecklistItem(document, "0", !items[0].Checked)
+			out, _, err := richtext.SetChecklistItem(document, "0", !items[0].Checked)
 			if err == nil && richtext.Checklist(out)[0].Checked == items[0].Checked {
 				t.Errorf("not ticked: %q", document)
 			}

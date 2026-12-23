@@ -238,6 +238,26 @@ func TestRichTextTables(t *testing.T) {
 	})
 }
 
+// A caller reports the picked item also when nothing changed.
+func TestSetChecklistItemReturnsTheItem(t *testing.T) {
+	document, err := richtext.ChecklistHTML([]string{"build", "ship it"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		checked bool
+		want    richtext.Item
+	}{
+		{false, richtext.Item{Index: 1, Text: "ship it", Checked: false}},
+		{true, richtext.Item{Index: 1, Text: "ship it", Checked: true}},
+	} {
+		_, got, err := richtext.SetChecklistItem(document, "ship", c.checked)
+		if err != nil || got != c.want {
+			t.Errorf("checked=%v: got %+v, error %v", c.checked, got, err)
+		}
+	}
+}
+
 func TestChecklistTables(t *testing.T) {
 	run(t, "checklists.json", map[string]func(*testing.T, testCase){
 		"checklist_html": func(t *testing.T, c testCase) {
@@ -272,12 +292,18 @@ func TestChecklistTables(t *testing.T) {
 			if json.Unmarshal(c.In.Item, &s) == nil {
 				item = s
 			}
-			got, err := richtext.SetChecklistItem(c.In.HTML, item, c.In.Checked)
+			got, picked, err := richtext.SetChecklistItem(c.In.HTML, item, c.In.Checked)
 			if c.Error != (err != nil) {
 				t.Fatalf("error %v", err)
 			}
-			if !c.Error && got != decode[string](t, c.Out) {
+			if c.Error {
+				return
+			}
+			if got != decode[string](t, c.Out) {
 				t.Errorf("got %s", got)
+			}
+			if items := richtext.Checklist(got); picked.Checked != c.In.Checked || !slices.Contains(items, picked) {
+				t.Errorf("picked %+v of %+v", picked, items)
 			}
 		},
 		"write_over": func(t *testing.T, c testCase) {
