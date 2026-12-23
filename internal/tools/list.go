@@ -236,7 +236,7 @@ type getTaskResult struct {
 
 var getTask = tool[taskArgs, getTaskResult]{
 	name: "vikunja_get_task",
-	description: `Read one task in full, with its description, lane, relations and checklist. The lists have none of these.
+	description: `Read one task in full, with its description, lane, relations and checklist. The rows of vikunja_list_tasks have none of these.
 
 task_id takes an identifier such as DEMO-12 or the id.`,
 	readOnly: true,
@@ -336,3 +336,13 @@ func showComment(from vikunja.Comment) comment {
 	}
 	return shown
 }
+
+// limits checks the page that a list tool was asked for.
+func limits(page, limit args.Int) (int, int, error) {
+	if page < 1 || limit < 1 {
+		return 0, 0, errors.New("page and limit must be above zero")
+	}
+	return int(page), min(int(limit), vikunja.PerPage), nil
+}
+
+func text(value *string) string { return *cmp.Or(value, new(string)) }
