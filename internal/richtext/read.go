@@ -56,7 +56,7 @@ func ToMarkdown(document string) string {
 
 func parse(document string) *html.Node {
 	body := &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body}
-	nodes, err := html.ParseFragment(strings.NewReader(document), body)
+	nodes, err := fragment(document)
 	if err != nil {
 		// The parser refuses very deep nesting. The text must not get lost, or
 		// a caller would write an empty description back.
@@ -67,6 +67,12 @@ func parse(document string) *html.Node {
 	}
 	mergeMarks(body)
 	return body
+}
+
+// fragment parses a description as the content of a body.
+func fragment(document string) ([]*html.Node, error) {
+	body := &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body}
+	return html.ParseFragment(strings.NewReader(document), body)
 }
 
 // paragraphs reads the text of a document without its structure.

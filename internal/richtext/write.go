@@ -57,12 +57,27 @@ var markdown = parser.New(
 const punctuation = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
 
 // ToHTML renders the Markdown of a caller.
-func ToHTML(markdownText string) string { return render(markdownText, nil) }
+func ToHTML(markdownText string) string { return readable(markdownText, nil) }
+
+// lineEnds normalises the text of a caller before it is read.
+var lineEnds = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\x00", "\uFFFD")
+
+// readable is render for a description to be stored. The HTML parser refuses a
+// document nested too deeply, and what it refuses reads back as bare text, so
+// such Markdown is stored as the caller typed it.
+func readable(markdownText string, stored map[string]string) string {
+	out := render(markdownText, stored)
+	if _, err := fragment(out); err == nil {
+		return out
+	}
+	typed := html.EscapeString(lineEnds.Replace(markdownText))
+	return "<p>" + strings.ReplaceAll(typed, "\n", "<br>") + "</p>"
+}
 
 // render is ToHTML over a stored description: an image whose address is a key
 // of stored keeps the data-src form of the web editor.
 func render(markdownText string, stored map[string]string) string {
-	src := []byte(strings.NewReplacer("\r\n", "\n", "\r", "\n", "\x00", "\uFFFD").Replace(markdownText))
+	src := []byte(lineEnds.Replace(markdownText))
 	doc := markdown.Parse(src)
 	// A refused link stays the text the caller wrote: put a backslash before
 	// it and parse again. The writer never emits a refused address, so the

@@ -178,6 +178,31 @@ func written(t *testing.T, markdown string) string {
 
 var tags = regexp.MustCompile(`</?(p|u|sub|sup|mark|span|table|tbody|tr|th|td|div|blockquote)\b[^>]*>`)
 
+// The parser takes 512 nested elements. Deeper Markdown is stored as typed, not
+// as HTML that reads back as bare text.
+func TestTooDeepMarkdownStaysAsTyped(t *testing.T) {
+	for name, markdown := range map[string]string{
+		"emphasis": strings.Repeat("**", 600) + "a" + strings.Repeat("**", 600),
+		"quotes":   strings.Repeat(">", 600) + " a",
+		"lists":    strings.Repeat("- ", 600) + "a",
+		"lines":    strings.Repeat(">", 600) + " a\r\n<b> & c",
+	} {
+		t.Run(name, func(t *testing.T) {
+			typed := strings.Join(strings.Fields(markdown), "")
+			for _, out := range []string{written(t, markdown), richtext.WriteOver("<p>x</p>", markdown)} {
+				safe(t, out)
+				if got := words(t, out); got != typed {
+					t.Errorf("stored %.60q, want the typed text %.60q", got, typed)
+				}
+				again := richtext.ToHTML(richtext.ToMarkdown(out))
+				if got := words(t, again); got != typed {
+					t.Errorf("read and written again %.60q, want %.60q", got, typed)
+				}
+			}
+		})
+	}
+}
+
 func TestRichTextTables(t *testing.T) {
 	run(t, "richtext.json", map[string]func(*testing.T, testCase){
 		"write_then_read": func(t *testing.T, c testCase) {

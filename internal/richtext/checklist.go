@@ -233,7 +233,7 @@ func WriteOver(previousHTML, markdownText string) string {
 	for _, t := range scan(previousHTML) {
 		ids[t.Text] = append(ids[t.Text], t.id)
 	}
-	out := render(markdownText, storedImages(previousHTML))
+	out := readable(markdownText, storedImages(previousHTML))
 	items := scan(out)
 	kept := make([]string, len(items))
 	for i, t := range items {
