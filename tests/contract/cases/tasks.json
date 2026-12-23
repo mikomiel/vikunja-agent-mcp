@@ -560,6 +560,33 @@
       "after": "unchanged"
     },
     {
+      "name": "the first task of a new board follows its rules",
+      "config": [
+        "project = 'Garden'",
+        "[lanes]",
+        "severity_needs_bug = true",
+        "[severities.P1]",
+        "priority = 3",
+        "lane = 'To-Do'"
+      ],
+      "permissions": {"add": ["projects.create"]},
+      "board": {},
+      "steps": [
+        {
+          "tool": "vikunja_create_task",
+          "args": {
+            "title": "First",
+            "project": "Garden",
+            "create_project_if_missing": true,
+            "lane": "To-Do"
+          },
+          "error": ["P_LANE_BUG_ONLY", "Garden"],
+          "expect": {"code": "refused"}
+        }
+      ],
+      "after": {"projects": {"$length": 2}}
+    },
+    {
       "name": "a project list that cannot be read makes no project",
       "difference": 9,
       "permissions": {"add": ["projects.create"]},
@@ -630,6 +657,24 @@
         }
       ],
       "after": {"tasks": {"DEMO-1": {"title": "New", "description": "<p>Other</p>"}}}
+    },
+    {
+      "name": "an immutable label keeps the description in every project",
+      "difference": 29,
+      "config": ["project = 'Garden'", "[labels]", "immutable = ['frozen']"],
+      "board": {
+        "tasks": [{"title": "Old", "description": "<p>Keep me</p>", "labels": ["frozen"]}],
+        "projects": [{"title": "Garden", "identifier": "GARDEN"}]
+      },
+      "steps": [
+        {
+          "tool": "vikunja_update_task",
+          "args": {"task_id": "DEMO-1", "description": "Other"},
+          "error": ["DEMO-1", "frozen"],
+          "expect": {"code": "refused"}
+        }
+      ],
+      "after": "unchanged"
     },
     {
       "name": "an update that stops half way says what it changed",
