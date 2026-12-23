@@ -22,7 +22,7 @@ Issues = "https://github.com/mikomiel/vikunja-agent-mcp/issues"
 [dependency-groups]
 dev = [
     "pytest>=8,<10",
-    "ruff==0.17.4",
+    "ruff==0.17.8",
 ]
 
 [tool.hatch.build.targets.wheel]
