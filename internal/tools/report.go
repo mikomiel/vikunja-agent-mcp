@@ -54,15 +54,11 @@ type laneMove struct {
 	Error string `json:"error,omitempty"`
 }
 
-type duplicates struct {
-	Status string `json:"status"`
-}
-
 var fileBug = tool[fileBugArgs, fileBugResult]{
 	name: "vikunja_file_bug",
 	description: `File a defect that you found and do not fix now. One defect per call.
 
-The title becomes "component: summary", with at most 120 characters. component is the thing that is broken, as a short lowercase name. evidence is what you saw and where. impact is what breaks. fix is what you would do. found_while is what you were doing. done_when adds 2 to 12 steps to tick off. The severity sets the priority and the lane. Several labels go in an array, or in one text with commas.
+The title becomes "component: summary", with at most 120 characters. component is the thing that is broken, as a short lowercase name. evidence is what you saw and where. impact is what breaks. fix is what you would do. found_while is what you were doing. done_when adds 2 to 12 steps to tick off. The severity sets the priority and the lane. Several labels go in an array, or in one text with commas. possible_duplicates names up to 3 open bugs that share words with this one: leads to check, no verdict.
 
 An error with task_id means that the bug is filed: repair the step in failed_step, and do not file it again.`,
 	run: runFileBug,
@@ -97,7 +93,7 @@ func runFileBug(ctx context.Context, s *board.Session, in fileBugArgs) (fileBugR
 		return none, err
 	}
 	body := newTask{Title: &title, Description: &description, Priority: &severity.Priority}
-	result := fileBugResult{Severity: name, Priority: severity.Priority, Relations: wanted, PossibleDuplicates: duplicates{"unavailable"}}
+	result := fileBugResult{Severity: name, Priority: severity.Priority, Relations: wanted}
 	var place func(taskID int64)
 	if severity.Lane != "" {
 		lane, err := s.PolicyLane(ctx, project.ID, severity.Lane)
@@ -116,6 +112,7 @@ func runFileBug(ctx context.Context, s *board.Session, in fileBugArgs) (fileBugR
 			}
 		}
 	}
+	result.PossibleDuplicates = possibleDuplicates(ctx, s, project.ID, title)
 	var made vikunja.Task
 	if err := s.Write(ctx, vikunja.CreateTask.With(project.ID), body, &made); err != nil {
 		return none, err

@@ -112,4 +112,4 @@ that the case names, and may have more.
 
 The driver also compares every successful result with `tools.json`: a field that is not listed
 there fails the case, and a full run names each listed field that no case has produced. Every result
-names its `actor`, except that of `vikunja_find_duplicates`.
+names its `actor`.

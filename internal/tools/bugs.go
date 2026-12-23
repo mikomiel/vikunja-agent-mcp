@@ -95,7 +95,12 @@ func runListBugs(ctx context.Context, s *board.Session, in listBugsArgs) (listBu
 	if err != nil {
 		return none, err
 	}
-	rows, whole, err := bugsOf(ctx, s, project.ID, bool(in.IncludeDone))
+	query, err := withLabel(ctx, s, s.Policy.Labels.Bug, bool(in.IncludeDone))
+	if err != nil {
+		return none, err
+	}
+	query.Set("expand", "buckets")
+	rows, whole, err := vikunja.ReadMost[vikunja.Task](ctx, s.Call, vikunja.ListTasksIn.With(project.ID), query)
 	if err != nil {
 		return none, err
 	}
@@ -148,26 +153,24 @@ func runListBugs(ctx context.Context, s *board.Session, in listBugsArgs) (listBu
 	return result, nil
 }
 
-// bugsOf reads the bugs of a project, worst first, and reports whether these are all.
-func bugsOf(ctx context.Context, s *board.Session, projectID int64, done bool) ([]vikunja.Task, bool, error) {
+// withLabel is the query for the tasks with a label, the highest priority first.
+func withLabel(ctx context.Context, s *board.Session, title string, done bool) (url.Values, error) {
 	known, err := vikunja.ReadAll[vikunja.Label](ctx, s.Call, vikunja.ListLabels, nil)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	filter, err := board.LabelFilter(known, s.Policy.Labels.Bug)
+	filter, err := board.LabelFilter(known, title)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	if filter == "" {
-		return nil, false, board.Fail(board.NotFound,
-			"no label %q on any task that this account can see, so there are no bugs. vikunja_file_bug makes it with the first one", s.Policy.Labels.Bug)
+		return nil, board.Fail(board.NotFound, "no label %q on any task that this account can see. "+
+			"vikunja_file_bug makes the label for bugs with the first one", title)
 	}
 	if !done {
 		filter = "done = false && " + filter
 	}
-	return vikunja.ReadMost[vikunja.Task](ctx, s.Call, vikunja.ListTasksIn.With(projectID), url.Values{
-		"filter": {filter}, "sort_by": {"priority"}, "order_by": {"desc"}, "expand": {"buckets"},
-	})
+	return url.Values{"filter": {filter}, "sort_by": {"priority"}, "order_by": {"desc"}}, nil
 }
 
 func showBug(s *board.Session, from vikunja.Task, lane string, now time.Time) bug {

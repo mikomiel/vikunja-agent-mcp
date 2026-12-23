@@ -369,10 +369,17 @@
         "project": {"types": ["integer", "null", "string"], "default": null},
         "offset": {"types": ["integer"], "default": 0},
         "max_pairs": {"types": ["integer"], "default": 30},
-        "label": {"types": ["string"], "default": "bug"}
+        "label": {"types": ["null", "string"], "default": null},
+        "title": {"types": ["null", "string"], "default": null}
       },
       "result": {
-        "status": "string"
+        "actor": "string",
+        "status": "string",
+        "candidates": "SimilarTask[]",
+        "pairs": "SimilarPair[]",
+        "total_pairs": "integer",
+        "next_offset": "integer",
+        "duplicates_partial": "boolean"
       }
     },
     "vikunja_file_bug": {
@@ -400,7 +407,7 @@
         "labels_attached": "AttachedLabel[]",
         "lane_move": "LaneMove",
         "relations": "Relation[]",
-        "possible_duplicates": "object",
+        "possible_duplicates": "PossibleDuplicates",
         "task": "Task"
       }
     },
@@ -474,6 +481,9 @@
     "ChecklistItem": ["index", "text", "checked"],
     "Comment": ["id", "author", "comment", "created", "updated"],
     "LaneMove": ["title", "bucket_id", "error"],
+    "PossibleDuplicates": ["status", "candidates", "duplicates_partial"],
+    "SimilarTask": ["id", "identifier", "title", "lane", "score"],
+    "SimilarPair": ["a", "b", "score"],
     "Bug": ["id", "identifier", "title", "component", "severity", "done", "labels", "url", "lane", "age_days", "last_activity_days", "description"]
   }
 }

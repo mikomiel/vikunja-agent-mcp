@@ -11,10 +11,14 @@ import (
 
 // Schema describes the arguments of a tool to a client. It comes from the struct that Decode
 // fills, so the two cannot differ. A field with the tag `arg:"required"` has to be given; the value
-// that any other field has in defaults is its default.
+// that any other field has in defaults is its default. The tag `arg:"hidden"` is for another name of an
+// argument, which is accepted and not described.
 func Schema(defaults any) (jsontext.Value, error) {
 	var properties, required []string
 	for _, one := range arguments(reflect.ValueOf(defaults)) {
+		if one.hidden {
+			continue
+		}
 		kind, known := types[one.value.Type()]
 		if !known {
 			return nil, fmt.Errorf("argument %s has the type %s, which has no schema", one.name, one.value.Type())
@@ -55,6 +59,7 @@ var types = map[reflect.Type]string{
 type argument struct {
 	name     string
 	required bool
+	hidden   bool
 	value    reflect.Value
 }
 
@@ -67,7 +72,7 @@ func arguments(of reflect.Value) []argument {
 			all = append(all, arguments(of.Field(i))...)
 			continue
 		}
-		all = append(all, argument{field.Tag.Get("json"), field.Tag.Get("arg") == "required", of.Field(i)})
+		all = append(all, argument{field.Tag.Get("json"), field.Tag.Get("arg") == "required", field.Tag.Get("arg") == "hidden", of.Field(i)})
 	}
 	return all
 }

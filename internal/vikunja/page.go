@@ -92,22 +92,25 @@ func ReadPage[T Row](ctx context.Context, call *Call, route Route, query url.Val
 // ReadAll reads every row of a list, once each. Anything less is an error.
 func ReadAll[T Row](ctx context.Context, call *Call, route Route, query url.Values) ([]T, error) {
 	rows, whole, err := ReadMost[T](ctx, call, route, query)
-	if err == nil && !whole {
+	if err != nil {
+		return nil, err
+	}
+	if !whole {
 		return nil, &Error{Kind: Incomplete, Message: fmt.Sprintf(
 			"only %d rows of the list %s were read: it has more than %d pages, or it changed meanwhile. Try again", len(rows), route, maxPages)}
 	}
-	return rows, err
+	return rows, nil
 }
 
 // ReadMost reads a list like ReadAll, but a list that is too long or that changes meanwhile is no
-// error. It reports whether the rows are the whole list.
+// error. It reports whether the rows are the whole list. With an error it returns the rows read before it.
 func ReadMost[T Row](ctx context.Context, call *Call, route Route, query url.Values) (rows []T, whole bool, err error) {
 	rows, seen := []T{}, map[int64]bool{}
 	size, total := PerPage, 0
 	for number := 1; number <= maxPages; number++ {
 		page, err := ReadPage[T](ctx, call, route, query, number, size)
 		if err != nil {
-			return nil, false, err
+			return rows, false, err
 		}
 		for _, row := range page.Rows {
 			if !seen[row.RowID()] {
