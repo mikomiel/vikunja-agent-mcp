@@ -92,7 +92,7 @@ func runListTasks(ctx context.Context, s *board.Session, in listTasksArgs) (list
 	if project != nil {
 		route = vikunja.ListTasksIn.With(project.ID)
 	}
-	clauses, err := filters(ctx, s, in, project, parent)
+	clauses, err := filters(ctx, s, in, project, pinned, parent)
 	if err != nil {
 		return none, err
 	}
@@ -134,7 +134,7 @@ func runListTasks(ctx context.Context, s *board.Session, in listTasksArgs) (list
 }
 
 // filters returns the conditions of the list, which Vikunja applies together.
-func filters(ctx context.Context, s *board.Session, in listTasksArgs, project *vikunja.Project, parent vikunja.Task) ([]string, error) {
+func filters(ctx context.Context, s *board.Session, in listTasksArgs, project, pinned *vikunja.Project, parent vikunja.Task) ([]string, error) {
 	var clauses []string
 	if !in.IncludeDone {
 		clauses = append(clauses, "done = false")
@@ -171,8 +171,8 @@ func filters(ctx context.Context, s *board.Session, in listTasksArgs, project *v
 		clauses = append(clauses, fmt.Sprintf("bucket_id = %d", lane.ID))
 	}
 	if in.Parent != nil {
-		ids := []string{"id = 0"} // No task has this id, so a parent without subtasks lists nothing.
-		for _, one := range parent.Related["subtask"] {
+		ids := []string{"id = 0"}                                // No task has this id, so a parent without subtasks lists nothing.
+		for _, one := range related(parent, pinned)["subtask"] { // The answer repeats the filter.
 			ids = append(ids, fmt.Sprintf("id = %d", one.ID))
 		}
 		clauses = append(clauses, "("+strings.Join(ids, " || ")+")")

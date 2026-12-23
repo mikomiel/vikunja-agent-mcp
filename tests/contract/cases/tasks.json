@@ -176,6 +176,11 @@
           "tool": "vikunja_get_task",
           "args": {"task_id": "DEMO-1"},
           "expect": {"relations": {"$exact": {}}, "subtask_progress": "1/2"}
+        },
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"parent": "DEMO-1"},
+          "expect": {"count": 0, "filter": "done = false && (id = 0)"}
         }
       ]
     },
