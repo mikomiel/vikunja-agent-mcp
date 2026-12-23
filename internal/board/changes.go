@@ -206,6 +206,20 @@ func (s *Session) newLabel(ctx context.Context, title string) (label vikunja.Lab
 	return label, true, s.Write(ctx, vikunja.CreateLabel, map[string]string{"title": title}, &label)
 }
 
+// NamedProject finds the project that a call names in full, or says that it is missing. A call that may
+// make a project gets no other one because the name is a part of its title.
+func (s *Session) NamedProject(ctx context.Context, name string) (project vikunja.Project, missing bool, err error) {
+	found, err := s.Project(ctx, args.Ref(name))
+	if failed, ok := errors.AsType[*Error](err); ok && failed.Code() == NotFound {
+		return vikunja.Project{Title: name}, true, nil
+	}
+	if err == nil && !strings.EqualFold(name, found.Title) && !strings.EqualFold(name, found.Identifier) {
+		err = Fail(Ambiguous, "no project has exactly the name %q, but %s (id %d) contains it. No project was made: "+
+			"name that one in full, or choose a name that is not part of another", name, found.Title, found.ID)
+	}
+	return found, false, err
+}
+
 // NewProject makes a project, unless another call made it a moment ago.
 func (s *Session) NewProject(ctx context.Context, title string) (project vikunja.Project, created bool, err error) {
 	done, err := s.Turn(ctx, newTitles)
@@ -214,17 +228,13 @@ func (s *Session) NewProject(ctx context.Context, title string) (project vikunja
 	}
 	defer done()
 	s.projects = nil
-	projects, err := s.Projects(ctx)
-	if err != nil {
-		return project, false, err
-	}
-	if found := named(projects, title); len(found) > 0 {
-		return found[0], false, nil
+	if found, missing, err := s.NamedProject(ctx, title); err != nil || !missing {
+		return found, false, err
 	}
 	if err := s.Write(ctx, vikunja.CreateProject, map[string]string{"title": title}, &project); err != nil {
 		return project, true, err
 	}
-	s.projects = append(projects, project)
+	s.projects = append(s.projects, project)
 	return project, true, nil
 }
 

@@ -27,7 +27,6 @@ func TestTurns(t *testing.T) {
 		t.Errorf("got %v, want a timeout", err)
 	}
 	done()
-	done()
 	if done, err = s.Turn(t.Context(), 7); err != nil {
 		t.Fatal(err)
 	}
