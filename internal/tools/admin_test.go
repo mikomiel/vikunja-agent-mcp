@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"path"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -76,6 +77,97 @@ func TestATeamThatANameCannotTellApartIsNotChanged(t *testing.T) {
 	}
 	if got := writes.Load(); got != 0 {
 		t.Errorf("%d writes, want none", got)
+	}
+}
+
+// A display name of an actor can be the username of another person, so it does not stand for one.
+func TestAccessGoesToTheUsernameAsItIsWritten(t *testing.T) {
+	sent := make(chan string, 1)
+	session := logged(t, map[string]config.Actor{"first": {Username: "alice", DisplayName: "sam", TokenEnv: "FIRST"}},
+		slog.DiscardHandler, func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/projects"):
+				fmt.Fprint(w, `{"items":[{"id":4,"title":"Demo"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+			case r.Method == "GET":
+				fmt.Fprint(w, `{"items":[{"id":1,"name":"Design"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+			case r.Method == "DELETE":
+				sent <- path.Base(r.URL.Path)
+			default:
+				var written struct {
+					Username string `json:"username"`
+				}
+				if err := json.UnmarshalRead(r.Body, &written); err != nil {
+					t.Error(err)
+				}
+				sent <- written.Username
+				fmt.Fprint(w, `{}`)
+			}
+		}, func(s *config.Settings) { s.AdminTools = true })
+	for _, one := range []struct {
+		tool      string
+		arguments map[string]any
+	}{
+		{"vikunja_share_project", map[string]any{"project": "Demo", "username": "sam"}},
+		{"vikunja_manage_team", map[string]any{"action": "add_member", "team": "Design", "username": "sam"}},
+		{"vikunja_manage_team", map[string]any{"action": "remove_member", "team": "Design", "username": "sam"}},
+	} {
+		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: one.tool, Arguments: one.arguments})
+		if err != nil || result.IsError {
+			t.Fatalf("%v: got %+v and %v", one.arguments, result, err)
+		}
+		if got := <-sent; got != "sam" {
+			t.Errorf("%v reached %q, want sam", one.arguments, got)
+		}
+	}
+}
+
+// The id of a project that this account cannot see can be the title of another one.
+func TestANumberNamesOnlyTheProjectWithThatID(t *testing.T) {
+	var writes atomic.Int32
+	session := logged(t, nil, slog.DiscardHandler, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" {
+			writes.Add(1)
+		}
+		fmt.Fprint(w, `{"items":[{"id":4,"title":"42","identifier":"43"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+	}, func(s *config.Settings) { s.AdminTools = true })
+	for _, project := range []any{42, "42", 43} {
+		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_share_project",
+			Arguments: map[string]any{"project": project, "username": "sam"}})
+		if err != nil || !result.IsError {
+			t.Fatalf("%#v: got %+v and %v", project, result, err)
+		}
+	}
+	if got := writes.Load(); got != 0 {
+		t.Errorf("%d writes, want none", got)
+	}
+}
+
+// A server error can come after Vikunja has shared the project, so only a refusal says that it did not.
+func TestAFailedShareSaysOnlyWhatIsKnown(t *testing.T) {
+	for status, want := range map[int]string{
+		http.StatusForbidden:  "it is not shared",
+		http.StatusBadGateway: "it may or may not be shared",
+	} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			session := logged(t, nil, slog.DiscardHandler, func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == "GET":
+					fmt.Fprint(w, `{"items":[{"id":1,"name":"Design"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+				case strings.HasSuffix(r.URL.Path, "/teams"):
+					w.WriteHeader(status)
+				default:
+					fmt.Fprint(w, `{"id":4,"title":"Demo"}`)
+				}
+			}, func(s *config.Settings) { s.AdminTools = true })
+			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_create_project",
+				Arguments: map[string]any{"title": "Demo", "share_with_team": "Design"}})
+			if err != nil || !result.IsError {
+				t.Fatalf("got %+v and %v", result, err)
+			}
+			if reply := result.Content[0].(*mcp.TextContent).Text; !strings.Contains(reply, want) {
+				t.Errorf("got %s, want %q", reply, want)
+			}
+		})
 	}
 }
 

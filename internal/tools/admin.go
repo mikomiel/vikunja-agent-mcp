@@ -78,9 +78,13 @@ func runCreateProject(ctx context.Context, s *board.Session, in createProjectArg
 	}
 	shared, err := shareWithTeam(ctx, s, made.ID, *with, "admin")
 	if err != nil {
+		state := "it is not shared"
+		if failed, ok := errors.AsType[*vikunja.Error](err); ok && failed.Unsure() {
+			state = "it may or may not be shared"
+		}
 		return result, &partialError{
-			cause: fmt.Errorf("the project %s (id %d) exists, but it is not shared: %w. "+
-				"Do not create it again: call vikunja_share_project", made.Title, made.ID, err),
+			cause: fmt.Errorf("the project %s (id %d) exists, and %s: %w. Do not create it again: call "+
+				"vikunja_share_project, which Vikunja refuses if the team has access already", made.Title, made.ID, state, err),
 			fields: map[string]any{"project_id": made.ID, "failed_step": "share"},
 		}
 	}
@@ -115,7 +119,7 @@ var shareProject = tool[shareProjectArgs, shareProjectResult]{
 	name: "vikunja_share_project",
 	description: `Give a team or one person access to a project. Pass either team or username. right is read, write or admin.
 
-project is an id, an identifier or a whole title. With a team, everybody who joins it later has access too.`,
+project is an id, an identifier or a whole title, and a number is always an id. username is the Vikunja username of the person, not an actor or a display name. With a team, everybody who joins it later has access too.`,
 	defaults: shareProjectArgs{Right: "admin"},
 	run:      runShareProject,
 }
@@ -144,9 +148,9 @@ func runShareProject(ctx context.Context, s *board.Session, in shareProjectArgs)
 		shared, err := shareWithTeam(ctx, s, project.ID, found, in.Right)
 		return shareProjectResult{project.ID, shared}, err
 	}
-	username := s.Actors.Username(person)
-	return shareProjectResult{project.ID, share{Username: username, Right: in.Right}}, s.Write(ctx, vikunja.ShareWithUser.With(project.ID),
-		map[string]any{"username": username, "permission": slices.Index(rights, in.Right)}, nil)
+	// As written: a display name of an actor can be the username of another person.
+	return shareProjectResult{project.ID, share{Username: person, Right: in.Right}}, s.Write(ctx, vikunja.ShareWithUser.With(project.ID),
+		map[string]any{"username": person, "permission": slices.Index(rights, in.Right)}, nil)
 }
 
 func shareWithTeam(ctx context.Context, s *board.Session, projectID int64, team vikunja.Team, right string) (share, error) {
@@ -183,7 +187,7 @@ var manageTeam = tool[manageTeamArgs, manageTeamResult]{
 	name: "vikunja_manage_team",
 	description: `List the teams of this account, create one, or change its members.
 
-action is list, create, add_member or remove_member. Every action but list needs team, and the last two need username.`,
+action is list, create, add_member or remove_member. Every action but list needs team, and the last two need username: the Vikunja username of the person, not an actor or a display name.`,
 	defaults: manageTeamArgs{Action: "list"},
 	run:      runManageTeam,
 }
@@ -223,13 +227,12 @@ func runManageTeam(ctx context.Context, s *board.Session, in manageTeamArgs) (ma
 	if err != nil {
 		return none, err
 	}
-	username := s.Actors.Username(person)
 	if in.Action == "add_member" {
-		return manageTeamResult{Team: name, Added: username},
-			s.Write(ctx, vikunja.AddMember.With(found.ID), map[string]string{"username": username}, nil)
+		return manageTeamResult{Team: name, Added: person},
+			s.Write(ctx, vikunja.AddMember.With(found.ID), map[string]string{"username": person}, nil)
 	}
-	return manageTeamResult{Team: name, Removed: username},
-		s.Write(ctx, vikunja.RemoveMember.ForMember(found.ID, username), nil, nil)
+	return manageTeamResult{Team: name, Removed: person},
+		s.Write(ctx, vikunja.RemoveMember.ForMember(found.ID, person), nil, nil)
 }
 
 // findTeam returns the only team with this name, in any case of letters. Vikunja lets two teams

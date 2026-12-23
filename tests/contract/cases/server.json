@@ -64,6 +64,29 @@
       "after": {"projects": {"Website": {"users": {"$length": 0}}}}
     },
     {
+      "name": "a number names only the project with that id",
+      "difference": 38,
+      "account": "user",
+      "admin": true,
+      "board": {"projects": [{"title": "987654", "shared": false}]},
+      "steps": [
+        {"tool": "vikunja_share_project", "args": {"project": 987654, "username": "${other}"}, "error": ["whole title"]}
+      ],
+      "after": {"projects": {"987654": {"users": {"$length": 0}}}}
+    },
+    {
+      "name": "access goes to the username as it is written",
+      "difference": 39,
+      "account": "user",
+      "admin": true,
+      "config": ["[actors.first]", "username = \"${me}\"", "display_name = \"${other}\"", "token_env = \"VIKUNJA_TOKEN\""],
+      "board": {"projects": [{"title": "Website", "shared": false}]},
+      "steps": [
+        {"tool": "vikunja_share_project", "args": {"project": "Website", "username": "${other}"}, "expect": {"shared": {"username": "${other}"}}}
+      ],
+      "after": {"projects": {"Website": {"users": {"${other}": 2}}}}
+    },
+    {
       "name": "a pinned server stays inside its project",
       "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
       "board": {"tasks": [{"title": "Inside"}], "projects": [{"title": "Garden", "identifier": "GRD", "tasks": [{"title": "Outside"}]}]},

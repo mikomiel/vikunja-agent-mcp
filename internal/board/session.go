@@ -67,7 +67,8 @@ func named(all []vikunja.Project, name string) []vikunja.Project {
 }
 
 // ProjectByWholeName finds a project by its id, identifier or whole title, for a change of access,
-// which these tools cannot take back. Titles that differ only by white space at an end count as one.
+// which these tools cannot take back. A number is only an id: the project with that id may be one
+// that this account cannot see. Titles that differ only by white space at an end count as one.
 func (s *Session) ProjectByWholeName(ctx context.Context, ref args.Ref) (vikunja.Project, error) {
 	none := vikunja.Project{}
 	projects, err := s.Projects(ctx)
@@ -78,7 +79,12 @@ func (s *Session) ProjectByWholeName(ctx context.Context, ref args.Ref) (vikunja
 	for i, one := range trimmed {
 		trimmed[i].Title = strings.TrimSpace(one.Title)
 	}
-	switch found := named(trimmed, string(ref)); len(found) {
+	found := named(trimmed, string(ref))
+	if ref.IsNumber() {
+		id, _ := ref.ID()
+		found = slices.DeleteFunc(found, func(one vikunja.Project) bool { return one.ID != id })
+	}
+	switch len(found) {
 	case 1:
 		return found[0], nil
 	case 0:
