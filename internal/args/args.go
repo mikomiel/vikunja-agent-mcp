@@ -20,9 +20,9 @@ import (
 )
 
 // Decode reads arguments into in, a pointer to a struct that holds the defaults. No arguments and
-// null keep them all. A null for one argument is refused, unless its field is a pointer: the
+// null keep them all. A null for an optional argument is refused, unless its field is a pointer: the
 // decoder would set the field to zero, and the call would run without its default. A required
-// argument that is not there is refused too: nothing is not the same as an empty list.
+// argument that is not there, or is null, is refused too: nothing is not the same as an empty list.
 func Decode(raw []byte, in any) error {
 	if raw = bytes.TrimSpace(raw); len(raw) == 0 || string(raw) == "null" {
 		raw = []byte("{}")
@@ -31,7 +31,7 @@ func Decode(raw []byte, in any) error {
 	var given map[string]jsontext.Value
 	if json.Unmarshal(raw, &given) == nil {
 		for _, one := range fields {
-			if given[one.name].Kind() == 'n' && one.value.Kind() != reflect.Pointer {
+			if given[one.name].Kind() == 'n' && (one.required || one.value.Kind() != reflect.Pointer) {
 				if one.required {
 					return fmt.Errorf("argument %s is required", one.name)
 				}
