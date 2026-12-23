@@ -107,6 +107,49 @@ func TestFailures(t *testing.T) {
 	}
 }
 
+func TestWritesWithoutAReply(t *testing.T) {
+	for _, method := range []string{"POST", "PATCH", "PUT", "DELETE"} {
+		for _, one := range []struct {
+			status     int
+			body, code string
+		}{{500, "", "http_500"}, {200, "<html>Maintenance</html>", "decode"}, {200, "", ""}, {204, "", ""}, {200, "{}", ""}} {
+			call := served(t, 10*time.Second, func(w http.ResponseWriter, _ *http.Request) { answer(w, one.status, one.body) })
+			err := call.Write(t.Context(), vikunja.Route{Method: method, Path: "/tasks/7"}, nil, nil)
+			if one.code == "" {
+				if err != nil {
+					t.Errorf("%s with %d %q: %v", method, one.status, one.body, err)
+				}
+				continue
+			}
+			var failed *vikunja.Error
+			if !errors.As(err, &failed) || failed.Code() != one.code ||
+				!strings.HasSuffix(err.Error(), "The change may have been made; read before you try again") {
+				t.Errorf("%s with %d %q: got %v", method, one.status, one.body, err)
+			}
+		}
+	}
+}
+
+// The caller frees the task when Write returns, so that must not be before Vikunja is done.
+func TestCancelledWriteWaitsForTheAnswer(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	requests, done := 0, false
+	call := served(t, 10*time.Second, func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+		cancel()
+		time.Sleep(50 * time.Millisecond)
+		done = true
+		answer(w, 200, "{}")
+	})
+	if err := call.Write(ctx, vikunja.CreateLabel, map[string]string{"title": "x"}, nil); err != nil || !done {
+		t.Errorf("got %v, and done is %t", err, done)
+	}
+	err := call.Write(ctx, vikunja.CreateLabel, map[string]string{"title": "x"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "before POST /labels was sent") || requests != 1 {
+		t.Errorf("got %v after %d requests", err, requests)
+	}
+}
+
 func TestDeadlineEndsTheRetry(t *testing.T) {
 	call := served(t, 10*time.Second, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)

@@ -8,6 +8,7 @@ package vikunja
 import (
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -95,8 +96,18 @@ func (c *Call) read(ctx context.Context, route Route, query url.Values, out any)
 }
 
 // Write sends body to a route, once. It reads the reply into out, unless out is nil.
+//
+// It waits for the answer also when the caller has gone, because Vikunja can finish a request that
+// nobody listens to. Only the time limit of one request ends the wait: what Vikunja does after that
+// can still overwrite a later write.
 func (c *Call) Write(ctx context.Context, route Route, body, out any) error {
-	content, err := c.request(ctx, route, nil, body)
+	if ctx.Err() != nil {
+		return &Error{Kind: Timeout, Message: fmt.Sprintf("the call ended before %s was sent", route)}
+	}
+	content, err := c.request(context.WithoutCancel(ctx), route, nil, body)
+	if err == nil && out == nil && len(content) > 0 {
+		out = new(jsontext.Value) // A page of a proxy is no answer of Vikunja.
+	}
 	if err == nil && out != nil {
 		err = decode(route, content, out)
 	}
