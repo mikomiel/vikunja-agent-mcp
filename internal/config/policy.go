@@ -10,8 +10,8 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// Policy is the rules of one issue board. A write in another project than Project is free of them.
-// What ready_only leaves out is the same in every project.
+// Policy is the rules of an issue board. Labels.Allowed and Lanes.SeverityNeedsBug bind the writes in
+// Project only; the other rules are the same in every project.
 type Policy struct {
 	// Project is the board of the board and bug tools when a call names none. Without it, the
 	// pinned project is the board.

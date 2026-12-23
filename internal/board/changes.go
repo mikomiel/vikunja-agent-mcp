@@ -76,8 +76,8 @@ func (s *Session) ProjectOrBoard(ctx context.Context, ref *args.Ref) (vikunja.Pr
 	return s.Project(ctx, *ref)
 }
 
-// IsBoard reports whether the rules of the policy apply to a project. An account that cannot see the
-// board can still work in its other projects.
+// IsBoard reports whether labels.allowed and lanes.severity_needs_bug apply to a project. An account
+// that cannot see the board can still work in its other projects.
 func (s *Session) IsBoard(ctx context.Context, id int64) (bool, error) {
 	if s.Policy.Project == "" {
 		pinned, err := s.Pinned(ctx)
@@ -139,11 +139,12 @@ func (s *Session) CheckVocabulary(titles []string) error {
 	return nil
 }
 
-// CheckDescription refuses a change of the description of a task with an immutable label.
+// CheckDescription refuses a change of the description of a task with an immutable label, in any
+// project.
 func (s *Session) CheckDescription(task vikunja.Task) error {
 	for _, one := range s.Policy.Labels.Immutable {
 		if HasLabel(Titles(task.Labels), one) {
-			return Fail(Refused, "%s has the label %q, and the rules of this board keep its description. Record progress in a comment",
+			return Fail(Refused, "%s has the label %q, and labels.immutable keeps its description. Record progress in a comment",
 				task.Identifier, one)
 		}
 	}
@@ -165,6 +166,9 @@ func (s *Session) Attach(ctx context.Context, taskID int64, labels []vikunja.Lab
 		one, created, err := s.attach(ctx, taskID, one)
 		if failed, ok := errors.AsType[*vikunja.Error](err); ok && failed.Number == labelAlreadyOnATask {
 			continue
+		}
+		if err != nil && created {
+			err = fmt.Errorf("the label %q (id %d) was created, but attaching it failed: %w", one.Title, one.ID, err)
 		}
 		if err != nil {
 			return attached, err
@@ -218,7 +222,11 @@ func (s *Session) NewProject(ctx context.Context, title string) (project vikunja
 	if found := named(projects, title); len(found) > 0 {
 		return found[0], false, nil
 	}
-	return project, true, s.Write(ctx, vikunja.CreateProject, map[string]string{"title": title}, &project)
+	if err := s.Write(ctx, vikunja.CreateProject, map[string]string{"title": title}, &project); err != nil {
+		return project, true, err
+	}
+	s.projects = append(projects, project)
+	return project, true, nil
 }
 
 // CheckLane refuses a task that is no bug in the lane of a severity, when the policy says so.

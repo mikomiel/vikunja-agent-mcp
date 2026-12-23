@@ -1,9 +1,7 @@
 package tools
 
 import (
-	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"net/url"
 
@@ -25,9 +23,8 @@ type whoamiResult struct {
 	Board           *policyBoard `json:"board,omitempty"`
 }
 
-// policyBoard is the project that the config file names. What that file says about the labels and
-// lanes of a write applies to this project only. What ready_only leaves out is the same in every
-// project.
+// policyBoard is the project that the config file names. Its labels.allowed and
+// lanes.severity_needs_bug apply to this project only.
 type policyBoard struct {
 	Name    string `json:"name"`
 	Visible bool   `json:"visible"`
@@ -85,12 +82,12 @@ func readBoard(ctx context.Context, s *board.Session) (*policyBoard, error) {
 	switch {
 	case len(found) == 0 && s.Settings.PinnedProject != "":
 		shown.Problem = "VIKUNJA_MCP_PINNED_PROJECT limits this server to another project, or the config file has a wrong name, " +
-			"so its rules for labels and lanes apply to no write."
+			"so its labels.allowed and lanes.severity_needs_bug apply to no write."
 	case len(found) == 0:
-		shown.Problem = "This account can use no project with exactly this id, title or identifier, so its rules for labels and lanes " +
-			"apply to no write. Check the name and the access of the account."
+		shown.Problem = "This account can use no project with exactly this id, title or identifier, so labels.allowed and " +
+			"lanes.severity_needs_bug apply to no write. Check the name and the access of the account."
 	case len(found) > 1:
-		shown.Problem = fmt.Sprintf("%d projects have this name. The rules for labels and lanes apply to each of them, "+
+		shown.Problem = fmt.Sprintf("%d projects have this name. labels.allowed and lanes.severity_needs_bug apply to each of them, "+
 			"and a tool that uses the board by default needs the project in the call.", len(found))
 	}
 	return shown, err
@@ -161,13 +158,3 @@ var listProjects = tool[listProjectsArgs, listProjectsResult]{
 		return result, err
 	},
 }
-
-// limits checks the page that a list tool was asked for.
-func limits(page, limit args.Int) (int, int, error) {
-	if page < 1 || limit < 1 {
-		return 0, 0, errors.New("page and limit must be above zero")
-	}
-	return int(page), min(int(limit), vikunja.PerPage), nil
-}
-
-func text(value *string) string { return *cmp.Or(value, new(string)) }
