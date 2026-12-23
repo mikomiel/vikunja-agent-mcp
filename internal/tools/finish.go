@@ -48,10 +48,11 @@ func runCompleteTask(ctx context.Context, s *board.Session, in completeTaskArgs)
 		}
 		result.PR, evidence = pr, append(evidence, "PR: "+pr)
 	}
-	current, err := s.Task(ctx, in.TaskID)
+	current, leave, err := s.TaskInTurn(ctx, in.TaskID)
 	if err != nil {
 		return result, err
 	}
+	defer leave()
 	if in.Done && !in.Force {
 		if err := checkSubtasks(ctx, s, current); err != nil {
 			return result, err
@@ -61,16 +62,12 @@ func runCompleteTask(ctx context.Context, s *board.Session, in completeTaskArgs)
 	return result, err
 }
 
-// setDone closes a task or opens it again, after it wrote the reason as a comment.
+// setDone closes a task or opens it again, after it wrote the reason as a comment. The caller has the
+// turn of the task.
 func setDone(ctx context.Context, s *board.Session, current vikunja.Task, done bool, reason string) (commentID int64, shown task, err error) {
 	var made []string
 	step := "comment"
 	defer func() { err = withComment(commentID, stopped(current, step, made, err)) }()
-	leave, err := s.Turn(ctx, current.ID)
-	if err != nil {
-		return 0, task{}, err
-	}
-	defer leave()
 	if reason != "" {
 		if commentID, err = s.Comment(ctx, current.ID, reason); err != nil {
 			return 0, task{}, err
@@ -174,23 +171,14 @@ func runAssign(ctx context.Context, s *board.Session, in assignArgs) (result ass
 	if !slices.Contains([]string{"add", "remove", "set"}, in.Mode) {
 		return result, fmt.Errorf("unknown mode %q: use add, remove or set", in.Mode)
 	}
-	current, err := s.Task(ctx, in.TaskID)
-	if err != nil {
-		return result, err
-	}
-	people, err := s.People(ctx, current.ProjectID, in.Usernames)
-	if err != nil {
-		return result, err
-	}
-	leave, err := s.Turn(ctx, current.ID)
+	current, leave, err := s.TaskInTurn(ctx, in.TaskID)
 	if err != nil {
 		return result, err
 	}
 	defer leave()
-	if in.Mode != "set" { // Who has the task now, and not before the turn.
-		if current, err = s.TaskByID(ctx, current.ID); err != nil {
-			return result, err
-		}
+	people, err := s.People(ctx, current.ProjectID, in.Usernames)
+	if err != nil {
+		return result, err
 	}
 	var made []string
 	step := "assignees"

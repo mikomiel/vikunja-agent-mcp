@@ -151,22 +151,15 @@ func TestAssigningTakesTurns(t *testing.T) {
 // Adding skips a person who has the task, and that has to be true when it is the turn of the call.
 func TestAddingLooksAgainInItsTurn(t *testing.T) {
 	var lock sync.Mutex
-	var lookups atomic.Int32
-	replacing, looked, people := make(chan struct{}), make(chan struct{}), map[int]bool{1: true}
+	replacing, people := make(chan struct{}), map[int]bool{1: true}
 	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/users/search"):
-			if lookups.Add(1) == 2 { // The second call has read the task before.
-				close(looked)
-			}
 			fmt.Fprint(w, `{"items":[{"id":1,"username":"alex"},{"id":3,"username":"kim"}],"page":1,"per_page":50,"total":2,"total_pages":1}`)
 			return
 		case r.Method == "PUT":
 			close(replacing)
-			select {
-			case <-looked:
-			case <-r.Context().Done():
-			}
+			time.Sleep(40 * time.Millisecond) // Without turns the second call reads the task now.
 			lock.Lock()
 			people = map[int]bool{3: true}
 			lock.Unlock()

@@ -148,7 +148,6 @@ var (
 	errNoTitle  = errors.New("title is required and cannot be empty")
 	errReminder = errors.New("reminders takes dates. To remove the reminders of a task, use vikunja_update_task with clear_reminders=true")
 	errPercent  = errors.New("percent_done must be between 0 and 100")
-	errChanged  = board.Fail(board.Conflict, "somebody changed the task during this call. Nothing was written: read it again")
 	errTaskList = board.Fail(board.Refused, "CHECKLIST_OVERWRITE_REFUSED: this task has a checklist, which a new description would replace. "+
 		"Tick single items with vikunja_check_item, or pass replace_checklist=true to replace it")
 )
