@@ -22,7 +22,7 @@ The cost: it is a second process to install and update, and it does not cover ev
 
 ## Setup
 
-The server needs the address of your Vikunja and an [API token](docs/configuration.md#token-permissions). To set board rules, pin a project or add more people, see [Configuration](docs/configuration.md). There is no release yet.
+The server needs the address of your Vikunja and an API token, preferably one of a [bot account](docs/configuration.md#accounts) that sees only the projects you share with it. To set board rules, pin a project or add more people, see [Configuration](docs/configuration.md). There is no release yet.
 
 ## Security
 

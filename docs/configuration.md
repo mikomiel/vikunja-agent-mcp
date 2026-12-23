@@ -64,15 +64,41 @@ In `[severities.<name>]`, `priority` is required and `lane` is optional. Without
 
 ### More than one person
 
-With an `[actors]` table, each entry names in `token_env` the environment variable that holds that person's token; `username` and `display_name` are optional. The file holds no token. A call names the person in `actor`; with one entry, `actor` can be left out.
+With an `[actors]` table, each entry names in `token_env` the environment variable that holds that person's token; `username` and `display_name` are optional. The file holds no token. Two entries may name the same variable, for example when one bot serves several people. A call names the person in `actor`; with one entry, `actor` can be left out.
+
+## Accounts
+
+The token decides which account writes. The server works the same with a bot account and with your own.
+
+### A bot account (preferred)
+
+With a bot, agent work shows under its own name, and the agent reaches only the projects you share with it. Vikunja has [bot users](https://vikunja.io/docs/bot-users) from 2.4.0. Use 2.7.1 or later: before it, a bot token [kept working after its owner was disabled](https://github.com/go-vikunja/vikunja/security/advisories/GHSA-5fc2-w2j4-6r8w). This server is tested with 2.9.1.
+
+1. In Vikunja, open Settings, Bots, and create a bot, for example `bot-example`.
+2. Share with it, with write permission, only the projects the agent needs.
+3. On the same page, create an API token for the bot with the [permissions below](#token-permissions) and an expiry date.
+4. Set `VIKUNJA_TOKEN` to that token, and `VIKUNJA_USERNAME` to your own username, not the bot's. It names the person the agent works for.
+
+A bot differs from your account:
+
+- It gets no notifications and no reminders. To hear about a task, assign it to yourself.
+- It has no Inbox. Name a project when you create a task, or set `VIKUNJA_MCP_PINNED_PROJECT`.
+- A project that a bot creates belongs to you, its owner.
+- The token stops working when it expires, and the bot is not warned. It also stops when the owner is disabled.
+- A bot can edit or delete only the labels that it created itself.
+
+### Your own account
+
+Create a token under Settings, API Tokens, with the same permissions. Everything the agent writes appears under your name.
 
 ## Token permissions
 
-Create the token in Vikunja under Settings, API Tokens, and tick only these. The names are those of `GET /api/v1/routes`. They were checked against Vikunja 2.9.1.
+Tick only these. The names are those of `GET /api/v1/routes`. Against Vikunja 2.9.1, each one was needed and together they were enough.
 
 | Group | Permissions |
 |---|---|
 | `labels` | `create`, `delete`, `read_all` |
+| `other` | `user` |
 | `projects` | `read_all`, `read_one`, `users_search`, `views_buckets_tasks`, `views_buckets_tasks_update` |
 | `projects_views` | `read_all` |
 | `tasks` | `create`, `delete`, `read_all`, `read_one`, `update` |
@@ -90,3 +116,7 @@ With `VIKUNJA_MCP_ADMIN_TOOLS` turned on, add:
 | `projects_users` | `create` |
 | `teams` | `create`, `read_all` |
 | `teams_members` | `create`, `delete` |
+
+`other`, `user` lets the server read the account the token belongs to. Do not tick the rest of `other`.
+
+Vikunja answers 401 for a missing permission as well as for a bad token. To tell them apart, call `GET /api/v2/token/test` with the token: it succeeds when the token itself is good.
