@@ -54,7 +54,7 @@ func runCompleteTask(ctx context.Context, s *board.Session, in completeTaskArgs)
 	}
 	defer leave()
 	if in.Done && !in.Force {
-		if err := checkSubtasks(ctx, s, current); err != nil {
+		if err := checkSubtasks(ctx, s, current, "Finish or unlink them first, or pass force=true"); err != nil {
 			return result, err
 		}
 	}
@@ -63,9 +63,9 @@ func runCompleteTask(ctx context.Context, s *board.Session, in completeTaskArgs)
 }
 
 // setDone closes a task or opens it again, after it wrote the reason as a comment. The caller has the
-// turn of the task.
-func setDone(ctx context.Context, s *board.Session, current vikunja.Task, done bool, reason string) (commentID int64, shown task, err error) {
-	var made []string
+// turn of the task. An error also names what the call has made before.
+func setDone(ctx context.Context, s *board.Session, current vikunja.Task, done bool, reason string, made ...string,
+) (commentID int64, shown task, err error) {
 	step := "comment"
 	defer func() { err = withComment(commentID, stopped(current, step, made, err)) }()
 	if reason != "" {
@@ -84,8 +84,8 @@ func setDone(ctx context.Context, s *board.Session, current vikunja.Task, done b
 	return commentID, showTask(s, changed), err
 }
 
-// checkSubtasks refuses to close a task before the tasks below it.
-func checkSubtasks(ctx context.Context, s *board.Session, current vikunja.Task) error {
+// checkSubtasks refuses to close a task before the tasks below it. The refusal ends with advice.
+func checkSubtasks(ctx context.Context, s *board.Session, current vikunja.Task, advice string) error {
 	pinned, err := s.Pinned(ctx)
 	if err != nil {
 		return err
@@ -94,8 +94,8 @@ func checkSubtasks(ctx context.Context, s *board.Session, current vikunja.Task) 
 	if all == 0 {
 		return nil
 	}
-	return board.Fail(board.Refused, "EPIC_OPEN_SUBTASKS: %s has %d open subtasks: %s. Finish or unlink them first, or pass force=true",
-		current.Identifier, all, strings.Join(open, ", "))
+	return board.Fail(board.Refused, "EPIC_OPEN_SUBTASKS: %s has %d open subtasks: %s. %s",
+		current.Identifier, all, strings.Join(open, ", "), advice)
 }
 
 var (

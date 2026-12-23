@@ -239,7 +239,9 @@ func (s *Session) NewProject(ctx context.Context, title string) (project vikunja
 	return project, true, nil
 }
 
-// CheckLane refuses a task that is no bug in the lane of a severity, when the policy says so.
+// CheckLane refuses a task that is no bug in the lane of a severity, when the policy says so. That is
+// about a lane that a call names. Vikunja puts each new task into the default lane of its board, from
+// the web page too, so the rule cannot protect a severity that has the default lane.
 func (s *Session) CheckLane(ctx context.Context, lane Lane, isBug bool) error {
 	if isBug || !s.Policy.Lanes.SeverityNeedsBug || s.LanePriority(lane) == 0 {
 		return nil
