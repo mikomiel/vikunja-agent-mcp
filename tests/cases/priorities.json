@@ -1,0 +1,52 @@
+{
+  "about": "Priorities, relation kinds, repeat modes and label keys. `severities` is the severity names of the board and their priorities.",
+  "groups": [
+    {
+      "op": "priority",
+      "about": "A name, a number from 0 to 5, or a severity of the board. Any case.",
+      "cases": [
+        {"name": "unset", "in": {"value": "unset", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": 0},
+        {"name": "low", "in": {"value": "low", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": 1},
+        {"name": "medium", "in": {"value": "medium", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": 2},
+        {"name": "high, padded and capital", "in": {"value": " HIGH ", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": 3},
+        {"name": "urgent", "in": {"value": "urgent", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": 4},
+        {"name": "now", "in": {"value": "now", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": 5},
+        {"name": "zero", "in": {"value": 0, "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": 0},
+        {"name": "five", "in": {"value": 5, "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": 5},
+        {"name": "digit string", "in": {"value": "3", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": 3},
+        {"name": "severity", "in": {"value": "P0", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": 4},
+        {"name": "severity in lower case", "in": {"value": "p3", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": 1},
+        {"name": "severity of another board", "in": {"value": "s1", "severities": {"S1": 5, "S2": 2}}, "out": 5},
+        {"name": "six", "in": {"value": 6, "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "error": true},
+        {"name": "negative", "in": {"value": -1, "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "error": true},
+        {"name": "unknown severity", "in": {"value": "p4", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "error": true},
+        {"name": "unknown word", "in": {"value": "extremely", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "error": true},
+        {"name": "boolean", "in": {"value": true, "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "error": true},
+        {"name": "fraction", "in": {"value": 2.5, "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "error": true}
+      ]
+    },
+    {
+      "op": "relation_kind",
+      "about": "The kind of a relation and the kind that Vikunja files on the other task.",
+      "cases": [
+        {"name": "related", "in": {"value": "related"}, "out": {"kind": "related", "inverse": "related"}},
+        {"name": "blocking, padded", "in": {"value": " Blocking "}, "out": {"kind": "blocking", "inverse": "blocked"}},
+        {"name": "blocked", "in": {"value": "blocked"}, "out": {"kind": "blocked", "inverse": "blocking"}},
+        {"name": "duplicate of", "in": {"value": "duplicateof"}, "out": {"kind": "duplicateof", "inverse": "duplicates"}},
+        {"name": "subtask", "in": {"value": "subtask"}, "out": {"kind": "subtask", "inverse": "parenttask"}},
+        {"name": "parent task", "in": {"value": "parenttask"}, "out": {"kind": "parenttask", "inverse": "subtask"}},
+        {"name": "kind that is not offered", "in": {"value": "precedes"}, "error": true}
+      ]
+    },
+    {
+      "op": "label_key",
+      "about": "Two titles with one key are one label: compatibility decomposition, no combining marks, case folded, trimmed.",
+      "cases": [
+        {"name": "case and spaces", "in": {"title": "  Bug "}, "out": "bug"},
+        {"name": "accent", "in": {"title": "Café"}, "out": "cafe"},
+        {"name": "case folding", "in": {"title": "Straße"}, "out": "strasse"},
+        {"name": "compatibility form", "in": {"title": "ｂｕｇ"}, "out": "bug"}
+      ]
+    }
+  ]
+}

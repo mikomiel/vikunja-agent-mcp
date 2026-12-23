@@ -1,0 +1,84 @@
+{
+  "about": "Dates and durations. `now` is the current instant and `tz` the zone of the caller: an implementation takes both as arguments. Times are RFC 3339 and compared as text.",
+  "groups": [
+    {
+      "op": "parse_duration",
+      "about": "A whole number and one unit, s m h d w, in seconds.",
+      "cases": [
+        {"name": "minutes", "in": {"value": "30m"}, "out": 1800},
+        {"name": "hours", "in": {"value": "2h"}, "out": 7200},
+        {"name": "days", "in": {"value": "1d"}, "out": 86400},
+        {"name": "weeks", "in": {"value": "1w"}, "out": 604800},
+        {"name": "spaces around", "in": {"value": " 45s "}, "out": 45},
+        {"name": "space and capital unit", "in": {"value": "1 D"}, "out": 86400},
+        {"name": "word", "in": {"value": "soon"}, "error": true},
+        {"name": "empty", "in": {"value": ""}, "error": true},
+        {"name": "fraction", "in": {"value": "1.5h"}, "error": true},
+        {"name": "negative", "in": {"value": "-1d"}, "error": true},
+        {"name": "year is no unit", "in": {"value": "1y"}, "error": true},
+        {"name": "no unit", "in": {"value": "10"}, "error": true}
+      ]
+    },
+    {
+      "op": "parse_datetime",
+      "about": "The value of a due, start, end or reminder date. A date without a time is 09:00 in tz. `today` and `tomorrow` are 09:00, `tonight` is 21:00. `+N<unit>` counts from now on the wall clock of tz.",
+      "cases": [
+        {"name": "bare date is 09:00", "in": {"value": "2026-08-01", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-01T09:00:00+02:00"},
+        {"name": "bare date in winter", "in": {"value": "2026-01-15", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-01-15T09:00:00+01:00"},
+        {"name": "stated midnight stays", "in": {"value": "2026-08-01T00:00:00", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-01T00:00:00+02:00"},
+        {"name": "time with a space", "in": {"value": "2026-08-01 14:30", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-01T14:30:00+02:00"},
+        {"name": "UTC marker is kept", "in": {"value": "2026-08-01T14:30:00Z", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-01T14:30:00+00:00"},
+        {"name": "stated offset is kept", "in": {"value": "2026-08-01T14:30:00-04:00", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-01T14:30:00-04:00"},
+        {"name": "today", "in": {"value": "today", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-01T09:00:00+02:00"},
+        {"name": "tomorrow in any case", "in": {"value": "Tomorrow", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-02T09:00:00+02:00"},
+        {"name": "tonight is the evening", "in": {"value": "tonight", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-01T21:00:00+02:00"},
+        {"name": "days ahead keep the time", "in": {"value": "+3d", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-04T15:30:00+02:00"},
+        {"name": "hours ahead", "in": {"value": "+2h", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-01T17:30:00+02:00"},
+        {"name": "a day ahead over the end of summer time keeps the wall time", "in": {"value": "+1d", "tz": "Europe/Berlin", "now": "2026-10-24T12:00:00+02:00"}, "out": "2026-10-25T12:00:00+01:00"},
+        {"name": "today is the date in tz, not in the offset of now", "in": {"value": "today", "tz": "America/New_York", "now": "2026-08-02T02:00:00+02:00"}, "out": "2026-08-01T09:00:00-04:00"},
+        {"name": "empty", "in": {"value": "", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "error": true},
+        {"name": "words", "in": {"value": "next week", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "error": true},
+        {"name": "month 13", "in": {"value": "2026-13-01", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "error": true},
+        {"name": "day first", "in": {"value": "01.08.2026", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "error": true},
+        {"name": "years ahead", "in": {"value": "+1y", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "error": true}
+      ]
+    },
+    {
+      "op": "due_before_bound",
+      "about": "The bound of the filter `due_date < bound`. A value that names a day (today, tonight, tomorrow, a date, +Nd, +Nw) includes that whole day. A value that names an instant is the bound itself.",
+      "cases": [
+        {"name": "today includes today", "in": {"value": "today", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-02T00:00:00+02:00"},
+        {"name": "tonight includes today", "in": {"value": "tonight", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-02T00:00:00+02:00"},
+        {"name": "tomorrow includes tomorrow", "in": {"value": "tomorrow", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-03T00:00:00+02:00"},
+        {"name": "a date includes that date", "in": {"value": "2026-08-05", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-06T00:00:00+02:00"},
+        {"name": "days ahead include the last day", "in": {"value": "+7d", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-09T00:00:00+02:00"},
+        {"name": "weeks ahead include the last day", "in": {"value": "+1w", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-09T00:00:00+02:00"},
+        {"name": "hours ahead are an instant", "in": {"value": "+2h", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-01T17:30:00+02:00"},
+        {"name": "a time is an instant", "in": {"value": "2026-08-01T12:00:00+02:00", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-01T12:00:00+02:00"},
+        {"name": "words", "in": {"value": "soon", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "error": true}
+      ]
+    },
+    {
+      "op": "render_date",
+      "about": "A date that Vikunja returns. Its zero date means that no date is set.",
+      "cases": [
+        {"name": "zero date", "in": {"value": "0001-01-01T00:00:00Z"}, "out": null},
+        {"name": "empty", "in": {"value": ""}, "out": null},
+        {"name": "null", "in": {"value": null}, "out": null},
+        {"name": "a date passes", "in": {"value": "2026-08-01T09:00:00Z"}, "out": "2026-08-01T09:00:00Z"}
+      ]
+    },
+    {
+      "op": "days_since",
+      "about": "Whole days from value to now, never below 0. A value without an offset is UTC.",
+      "cases": [
+        {"name": "a week", "in": {"value": "2026-07-25T15:30:00+02:00", "now": "2026-08-01T15:30:00+02:00"}, "out": 7},
+        {"name": "same day", "in": {"value": "2026-08-01T00:00:00Z", "now": "2026-08-01T15:30:00+02:00"}, "out": 0},
+        {"name": "no offset is UTC", "in": {"value": "2026-07-31T13:00:00", "now": "2026-08-01T15:30:00+02:00"}, "out": 1},
+        {"name": "zero date", "in": {"value": "0001-01-01T00:00:00Z", "now": "2026-08-01T15:30:00+02:00"}, "out": 0},
+        {"name": "unreadable", "in": {"value": "garbage", "now": "2026-08-01T15:30:00+02:00"}, "out": 0},
+        {"name": "future", "in": {"value": "2026-09-01T00:00:00Z", "now": "2026-08-01T15:30:00+02:00"}, "out": 0}
+      ]
+    }
+  ]
+}
