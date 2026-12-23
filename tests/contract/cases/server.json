@@ -87,6 +87,17 @@
       "after": {"projects": {"Website": {"users": {"${other}": 2}}}}
     },
     {
+      "name": "an unknown username is refused with what a username is",
+      "difference": 39,
+      "account": "user",
+      "admin": true,
+      "board": {"projects": [{"title": "Website", "shared": false}]},
+      "steps": [
+        {"tool": "vikunja_share_project", "args": {"project": "Website", "username": "Nobody Here"}, "error": ["is the Vikunja username"]}
+      ],
+      "after": {"projects": {"Website": {"users": {"$length": 0}}}}
+    },
+    {
       "name": "a pinned server stays inside its project",
       "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
       "board": {"tasks": [{"title": "Inside"}], "projects": [{"title": "Garden", "identifier": "GRD", "tasks": [{"title": "Outside"}]}]},

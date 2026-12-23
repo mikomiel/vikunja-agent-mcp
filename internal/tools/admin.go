@@ -149,8 +149,8 @@ func runShareProject(ctx context.Context, s *board.Session, in shareProjectArgs)
 		return shareProjectResult{project.ID, shared}, err
 	}
 	// As written: a display name of an actor can be the username of another person.
-	return shareProjectResult{project.ID, share{Username: person, Right: in.Right}}, s.Write(ctx, vikunja.ShareWithUser.With(project.ID),
-		map[string]any{"username": person, "permission": slices.Index(rights, in.Right)}, nil)
+	return shareProjectResult{project.ID, share{Username: person, Right: in.Right}}, aboutUsername(s.Write(ctx,
+		vikunja.ShareWithUser.With(project.ID), map[string]any{"username": person, "permission": slices.Index(rights, in.Right)}, nil))
 }
 
 func shareWithTeam(ctx context.Context, s *board.Session, projectID int64, team vikunja.Team, right string) (share, error) {
@@ -229,10 +229,21 @@ func runManageTeam(ctx context.Context, s *board.Session, in manageTeamArgs) (ma
 	}
 	if in.Action == "add_member" {
 		return manageTeamResult{Team: name, Added: person},
-			s.Write(ctx, vikunja.AddMember.With(found.ID), map[string]string{"username": person}, nil)
+			aboutUsername(s.Write(ctx, vikunja.AddMember.With(found.ID), map[string]string{"username": person}, nil))
 	}
 	return manageTeamResult{Team: name, Removed: person},
-		s.Write(ctx, vikunja.RemoveMember.ForMember(found.ID, person), nil, nil)
+		aboutUsername(s.Write(ctx, vikunja.RemoveMember.ForMember(found.ID, person), nil, nil))
+}
+
+// noSuchUser is the number of Vikunja for a username that no account has.
+const noSuchUser = 1005
+
+// aboutUsername says what a username is, when Vikunja knows no account by the one of a call.
+func aboutUsername(err error) error {
+	if failed, ok := errors.AsType[*vikunja.Error](err); ok && failed.Number == noSuchUser {
+		return fmt.Errorf("%w. username is the Vikunja username of the person, not an actor or a display name", err)
+	}
+	return err
 }
 
 // findTeam returns the only team with this name, in any case of letters. Vikunja lets two teams

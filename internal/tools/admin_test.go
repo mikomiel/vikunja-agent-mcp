@@ -121,6 +121,38 @@ func TestAccessGoesToTheUsernameAsItIsWritten(t *testing.T) {
 	}
 }
 
+// A caller that passes an actor or a display name has to learn what is wanted.
+func TestAnUnknownUsernameSaysWhatIsWanted(t *testing.T) {
+	session := logged(t, nil, slog.DiscardHandler, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/projects"):
+			fmt.Fprint(w, `{"items":[{"id":4,"title":"Demo"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+		case r.Method == "GET":
+			fmt.Fprint(w, `{"items":[{"id":1,"name":"Design"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, `{"code":1005,"message":"The user does not exist."}`)
+		}
+	}, func(s *config.Settings) { s.AdminTools = true })
+	for _, one := range []struct {
+		tool      string
+		arguments map[string]any
+	}{
+		{"vikunja_share_project", map[string]any{"project": "Demo", "username": "Alex A."}},
+		{"vikunja_manage_team", map[string]any{"action": "add_member", "team": "Design", "username": "Alex A."}},
+		{"vikunja_manage_team", map[string]any{"action": "remove_member", "team": "Design", "username": "Alex A."}},
+	} {
+		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: one.tool, Arguments: one.arguments})
+		if err != nil || !result.IsError {
+			t.Fatalf("%v: got %+v and %v", one.arguments, result, err)
+		}
+		reply := result.Content[0].(*mcp.TextContent).Text
+		if !strings.Contains(reply, "http_404") || !strings.Contains(reply, "is the Vikunja username") {
+			t.Errorf("%v: got %s", one.arguments, reply)
+		}
+	}
+}
+
 // The id of a project that this account cannot see can be the title of another one.
 func TestANumberNamesOnlyTheProjectWithThatID(t *testing.T) {
 	var writes atomic.Int32
