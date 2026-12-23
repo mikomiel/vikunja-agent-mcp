@@ -1,9 +1,7 @@
 package tools
 
 import (
-	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"net/url"
 
@@ -160,13 +158,3 @@ var listProjects = tool[listProjectsArgs, listProjectsResult]{
 		return result, err
 	},
 }
-
-// limits checks the page that a list tool was asked for.
-func limits(page, limit args.Int) (int, int, error) {
-	if page < 1 || limit < 1 {
-		return 0, 0, errors.New("page and limit must be above zero")
-	}
-	return int(page), min(int(limit), vikunja.PerPage), nil
-}
-
-func text(value *string) string { return *cmp.Or(value, new(string)) }

@@ -47,6 +47,9 @@ func (s *Session) Projects(ctx context.Context) ([]vikunja.Project, error) {
 // named returns the project with this id, or else those with exactly this title or identifier. The
 // settings name projects, and a guess there would apply to every call.
 func named(all []vikunja.Project, name string) []vikunja.Project {
+	if name == "" { // Not the projects without an identifier.
+		return nil
+	}
 	id, isID := args.Ref(name).ID()
 	var found []vikunja.Project
 	for _, one := range all {
