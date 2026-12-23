@@ -59,12 +59,20 @@ func newHTTPServer(server *mcp.Server, settings config.Settings, log *slog.Logge
 	}
 }
 
-// serveHTTP serves MCP until ctx ends, and then lets the calls in flight finish.
+// serveHTTP serves MCP until ctx ends, and then lets the calls in flight finish. It does not serve
+// without a token on an address that others can reach: the settings see only the name of the host,
+// and a name such as localhost can resolve to such an address.
 func serveHTTP(ctx context.Context, listener net.Listener, server *mcp.Server, settings config.Settings, log *slog.Logger) error {
+	address, ok := listener.Addr().(*net.TCPAddr)
+	exposed := !ok || !address.IP.IsLoopback()
+	if exposed && settings.AuthToken == "" {
+		return errors.Join(fmt.Errorf("the server would listen on %s, which others can reach: set VIKUNJA_MCP_AUTH_TOKEN",
+			listener.Addr()), listener.Close())
+	}
 	serving := newHTTPServer(server, settings, log)
 	log.Info("serving MCP over HTTP", "address", listener.Addr().String(), "path", mcpPath,
 		"token_required", settings.AuthToken != "")
-	if address, ok := listener.Addr().(*net.TCPAddr); ok && !address.IP.IsLoopback() {
+	if exposed {
 		log.Warn("this server speaks plain HTTP, so others on the network can read the token: " +
 			"put a proxy with TLS in front of it")
 	}

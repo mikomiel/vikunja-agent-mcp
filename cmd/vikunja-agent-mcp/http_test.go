@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -65,6 +66,72 @@ func TestOnlyTheTokenOpensTheServer(t *testing.T) {
 		if response.StatusCode != one.status || strings.Contains(string(body), "synthetic") {
 			t.Errorf("%q on %s gave %d: %s", one.authorization, one.path, response.StatusCode, body)
 		}
+	}
+}
+
+// reached is a listener on an address that others can reach, whatever its name in the settings was.
+type reached struct{ net.Listener }
+
+func (reached) Addr() net.Addr { return &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 8000} }
+
+// The settings see only the name of the host, and localhost can resolve to any address.
+func TestAnAddressThatOthersReachNeedsAToken(t *testing.T) {
+	server, settings, err := newServer(empty, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := listen(t.Context(), "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithTimeout(t.Context(), time.Second)
+	defer stop()
+	err = serveHTTP(ctx, reached{listener}, server, settings, slog.New(slog.DiscardHandler))
+	if err == nil || !strings.Contains(err.Error(), "VIKUNJA_MCP_AUTH_TOKEN") {
+		t.Errorf("got %v", err)
+	}
+	if _, err := listener.Accept(); !errors.Is(err, net.ErrClosed) {
+		t.Errorf("the listener is still open: %v", err)
+	}
+}
+
+func TestOnlyASmallPostIsTaken(t *testing.T) {
+	server, _, err := newServer(empty, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	serving := httptest.NewServer(httpHandler(server, ""))
+	t.Cleanup(serving.Close)
+	large := strings.Repeat(" ", maxRequestBytes) + hello
+	for name, one := range map[string]struct {
+		method string
+		body   io.Reader
+		status int
+	}{
+		"a call":                 {http.MethodPost, strings.NewReader(hello), http.StatusOK},
+		"a large body":           {http.MethodPost, strings.NewReader(large), http.StatusRequestEntityTooLarge},
+		"a large body in chunks": {http.MethodPost, struct{ io.Reader }{strings.NewReader(large)}, http.StatusRequestEntityTooLarge},
+		"a GET":                  {http.MethodGet, nil, http.StatusMethodNotAllowed},
+		"a DELETE":               {http.MethodDelete, nil, http.StatusMethodNotAllowed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			request, err := http.NewRequestWithContext(t.Context(), one.method, serving.URL+mcpPath, one.body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("Accept", "application/json, text/event-stream")
+			response, err := serving.Client().Do(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := response.Body.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if response.StatusCode != one.status {
+				t.Errorf("got %d, want %d", response.StatusCode, one.status)
+			}
+		})
 	}
 }
 
