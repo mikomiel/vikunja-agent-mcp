@@ -24,6 +24,12 @@ type Project struct {
 	IsFavorite      bool   `json:"is_favorite"`
 }
 
+type Team struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	Members []User `json:"members"`
+}
+
 type View struct {
 	ID       int64  `json:"id"`
 	Title    string `json:"title"`
@@ -77,4 +83,5 @@ func (p Project) RowID() int64 { return p.ID }
 func (v View) RowID() int64    { return v.ID }
 func (l Label) RowID() int64   { return l.ID }
 func (t Task) RowID() int64    { return t.ID }
+func (t Team) RowID() int64    { return t.ID }
 func (c Comment) RowID() int64 { return c.ID }

@@ -42,6 +42,13 @@ var (
 	RemoveAssignee = Route{"DELETE", "/tasks/%v/assignees/%v", "tasks_assignees.delete"}
 	SetAssignees   = Route{"PUT", "/tasks/%v/assignees/bulk", "tasks_assignees.update_bulk"}
 
+	ShareWithUser = Route{"POST", "/projects/%v/users", "projects_users.create"}
+	ShareWithTeam = Route{"POST", "/projects/%v/teams", "projects_teams.create"}
+	ListTeams     = Route{"GET", "/teams", "teams.read_all"}
+	CreateTeam    = Route{"POST", "/teams", "teams.create"}
+	AddMember     = Route{"POST", "/teams/%v/members", "teams_members.create"}
+	RemoveMember  = Route{"DELETE", "/teams/%v/members/%v", "teams_members.delete"}
+
 	// testToken answers any valid token, whatever its permissions are.
 	testToken = Route{"GET", "/token/test", ""}
 )
@@ -55,6 +62,7 @@ func Routes() []Route {
 		CreateLabel, AttachLabel, DetachLabel, ListComments, CreateRelation,
 		AddAssignee, SetAssignees, RemoveAssignee, DeleteTask, CreateComment,
 		DeleteLabel, DeleteRelation,
+		ShareWithUser, ShareWithTeam, ListTeams, CreateTeam, AddMember, RemoveMember,
 	}
 }
 
@@ -71,6 +79,12 @@ func (r Route) With(ids ...int64) Route {
 // ForRelation fills in DeleteRelation, whose path names the kind of the relation between two tasks.
 func (r Route) ForRelation(taskID int64, kind string, otherID int64) Route {
 	r.Path = fmt.Sprintf(r.Path, taskID, url.PathEscape(kind), otherID)
+	return r
+}
+
+// ForMember fills in RemoveMember, whose path names the person.
+func (r Route) ForMember(teamID int64, username string) Route {
+	r.Path = fmt.Sprintf(r.Path, teamID, url.PathEscape(username))
 	return r
 }
 

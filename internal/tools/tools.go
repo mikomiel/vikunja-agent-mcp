@@ -43,7 +43,15 @@ func NewServer(program *mcp.Implementation, backend Backend) (*mcp.Server, error
 		Instructions: strings.TrimSpace(instructions + " " + backend.Policy.Instructions),
 		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 	})
-	return server, errors.Join(
+	var admin error
+	if backend.Settings.AdminTools {
+		admin = errors.Join(
+			add(server, backend, createProject),
+			add(server, backend, shareProject),
+			add(server, backend, manageTeam),
+		)
+	}
+	return server, errors.Join(admin,
 		add(server, backend, whoami),
 		add(server, backend, listProjects),
 		add(server, backend, listTasks),

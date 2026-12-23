@@ -66,6 +66,29 @@ func named(all []vikunja.Project, name string) []vikunja.Project {
 	return found
 }
 
+// ProjectByWholeName finds a project by its id, identifier or whole title, for a change of access,
+// which these tools cannot take back. Titles that differ only by white space at an end count as one.
+func (s *Session) ProjectByWholeName(ctx context.Context, ref args.Ref) (vikunja.Project, error) {
+	none := vikunja.Project{}
+	projects, err := s.Projects(ctx)
+	if err != nil {
+		return none, err
+	}
+	trimmed := slices.Clone(projects)
+	for i, one := range trimmed {
+		trimmed[i].Title = strings.TrimSpace(one.Title)
+	}
+	switch found := named(trimmed, string(ref)); len(found) {
+	case 1:
+		return found[0], nil
+	case 0:
+		return none, Fail(NotFound, "no project has the id, identifier or whole title %q (visible projects: %s)",
+			ref, listed(projects))
+	default:
+		return none, Fail(Ambiguous, "the project %q is ambiguous: %s", ref, listed(found))
+	}
+}
+
 // OfPolicy returns the projects that this call can see and that the config file names. That should be
 // one.
 func (s *Session) OfPolicy(ctx context.Context) ([]vikunja.Project, error) {
