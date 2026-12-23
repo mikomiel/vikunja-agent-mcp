@@ -31,7 +31,7 @@
         {"name": "stated offset is kept", "in": {"value": "2026-08-01T14:30:00-04:00", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-01T14:30:00-04:00"},
         {"name": "today", "in": {"value": "today", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-01T09:00:00+02:00"},
         {"name": "tomorrow in any case", "in": {"value": "Tomorrow", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-02T09:00:00+02:00"},
-        {"name": "tonight is the evening", "in": {"value": "tonight", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-01T21:00:00+02:00"},
+        {"name": "tonight is the evening", "difference": 25, "in": {"value": "tonight", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-01T21:00:00+02:00"},
         {"name": "days ahead keep the time", "in": {"value": "+3d", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-04T15:30:00+02:00"},
         {"name": "hours ahead", "in": {"value": "+2h", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-01T17:30:00+02:00"},
         {"name": "a day ahead over the end of summer time keeps the wall time", "in": {"value": "+1d", "tz": "Europe/Berlin", "now": "2026-10-24T12:00:00+02:00"}, "out": "2026-10-25T12:00:00+01:00"},
@@ -46,7 +46,7 @@
         {"name": "month 13", "in": {"value": "2026-13-01", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "error": true},
         {"name": "day first", "in": {"value": "01.08.2026", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "error": true},
         {"name": "years ahead", "in": {"value": "+1y", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "error": true},
-        {"name": "tonight in a repeated hour is the first instant", "in": {"value": "tonight", "tz": "Antarctica/Casey", "now": "2021-03-13T10:00:00+11:00"}, "out": "2021-03-13T21:00:00+11:00"},
+        {"name": "tonight in a repeated hour is the first instant", "difference": 25, "in": {"value": "tonight", "tz": "Antarctica/Casey", "now": "2021-03-13T10:00:00+11:00"}, "out": "2021-03-13T21:00:00+11:00"},
         {"name": "a date whose midnight is skipped keeps its day", "in": {"value": "2026-09-06", "tz": "America/Santiago", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-09-06T09:00:00-03:00"},
         {"name": "a skipped time counts with the offset from before", "in": {"value": "2026-09-06T00:30", "tz": "America/Santiago", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-09-06T01:30:00-03:00"},
         {"name": "a skipped time east of Greenwich", "in": {"value": "2026-03-29T02:30", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-03-29T03:30:00+02:00"}
@@ -56,17 +56,17 @@
       "op": "due_before_bound",
       "about": "The bound of the filter `due_date < bound`. A value that names a day (today, tonight, tomorrow, a date, +Nd, +Nw) includes that whole day. A value that names an instant is the bound itself.",
       "cases": [
-        {"name": "today includes today", "in": {"value": "today", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-02T00:00:00+02:00"},
-        {"name": "tonight includes today", "in": {"value": "tonight", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-02T00:00:00+02:00"},
-        {"name": "tomorrow includes tomorrow", "in": {"value": "tomorrow", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-03T00:00:00+02:00"},
-        {"name": "a date includes that date", "in": {"value": "2026-08-05", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-06T00:00:00+02:00"},
-        {"name": "days ahead include the last day", "in": {"value": "+7d", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-09T00:00:00+02:00"},
-        {"name": "weeks ahead include the last day", "in": {"value": "+1w", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-09T00:00:00+02:00"},
+        {"name": "today includes today", "difference": 26, "in": {"value": "today", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-02T00:00:00+02:00"},
+        {"name": "tonight includes today", "difference": 26, "in": {"value": "tonight", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-02T00:00:00+02:00"},
+        {"name": "tomorrow includes tomorrow", "difference": 26, "in": {"value": "tomorrow", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-03T00:00:00+02:00"},
+        {"name": "a date includes that date", "difference": 26, "in": {"value": "2026-08-05", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-06T00:00:00+02:00"},
+        {"name": "days ahead include the last day", "difference": 26, "in": {"value": "+7d", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-09T00:00:00+02:00"},
+        {"name": "weeks ahead include the last day", "difference": 26, "in": {"value": "+1w", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-09T00:00:00+02:00"},
         {"name": "hours ahead are an instant", "in": {"value": "+2h", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-01T17:30:00+02:00"},
         {"name": "a time is an instant", "in": {"value": "2026-08-01T12:00:00+02:00", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-01T12:00:00+02:00"},
         {"name": "words", "in": {"value": "soon", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "error": true},
-        {"name": "the day ends at the first of a repeated midnight", "in": {"value": "2020-10-23", "tz": "Asia/Gaza", "now": "2026-08-01T15:30:00+02:00"}, "out": "2020-10-24T00:00:00+03:00"},
-        {"name": "the day ends where a skipped midnight would be", "in": {"value": "2026-09-05", "tz": "America/Santiago", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-09-06T01:00:00-03:00"}
+        {"name": "the day ends at the first of a repeated midnight", "difference": 26, "in": {"value": "2020-10-23", "tz": "Asia/Gaza", "now": "2026-08-01T15:30:00+02:00"}, "out": "2020-10-24T00:00:00+03:00"},
+        {"name": "the day ends where a skipped midnight would be", "difference": 26, "in": {"value": "2026-09-05", "tz": "America/Santiago", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-09-06T01:00:00-03:00"}
       ]
     },
     {
