@@ -87,7 +87,9 @@ func (a *Actors) Choose(requested string) (Actor, error) {
 func (a *Actors) Token(actor Actor) (vikunja.Token, error) {
 	value := strings.TrimSpace(a.getenv(actor.TokenEnv))
 	if value == "" {
-		return vikunja.Token{}, fmt.Errorf("no API token for actor %q: set %s", actor.Name, actor.TokenEnv)
+		return vikunja.Token{}, &vikunja.Error{
+			Kind: vikunja.NoToken, Message: fmt.Sprintf("no API token for actor %q: set %s", actor.Name, actor.TokenEnv),
+		}
 	}
 	return vikunja.Token{Name: actor.TokenEnv, Value: value}, nil
 }

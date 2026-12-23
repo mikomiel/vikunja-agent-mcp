@@ -44,6 +44,32 @@ func TestANewLabelIsMadeOnce(t *testing.T) {
 	}
 }
 
+// Everybody sees a new label, so a call that could not attach it says that it is there.
+func TestALabelThatIsNotAttachedIsNamed(t *testing.T) {
+	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/tasks/7/labels"):
+			w.WriteHeader(http.StatusInternalServerError)
+		case r.Method == "POST":
+			fmt.Fprint(w, `{"id":5,"title":"docs"}`)
+		case r.URL.Path == "/api/v2/labels":
+			fmt.Fprint(w, `{"items":[],"page":1,"per_page":50,"total":0,"total_pages":0}`)
+		default:
+			fmt.Fprint(w, `{"id":7,"project_id":3,"identifier":"DEMO-1"}`)
+		}
+	})
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{
+		Name: "vikunja_update_task", Arguments: map[string]any{"task_id": 7, "labels": []string{"docs"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := json.Marshal(result.StructuredContent)
+	if err != nil || !strings.Contains(string(got), `the label \"docs\" (id 5) was created`) || !strings.Contains(string(got), `"code":"http_500"`) {
+		t.Errorf("got %s and %v", got, err)
+	}
+}
+
 func TestAMissingProjectIsMadeOnce(t *testing.T) {
 	var made atomic.Int32
 	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
