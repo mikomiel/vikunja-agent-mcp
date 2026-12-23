@@ -13,6 +13,9 @@ a throwaway Vikunja that these variables describe:
                                a bot of the first account, with the two sets of permissions of
                                permissions.json; without them the cases run for a person only
 
+With `--check-boards` it starts no server: it builds the board of each case on that Vikunja and on
+the fake, and fails when the two do not read back the same.
+
 README.md describes the format of the cases.
 """
 
@@ -42,7 +45,7 @@ FAKE_ONLY = ("faults", "max_requests", "not_requested")
 
 
 class Failure(Exception):
-    """The server did not do what the case expects."""
+    """The server, or the Vikunja under it, did not do what the case expects."""
 
 
 def request(
@@ -104,7 +107,7 @@ class Vikunja:
         headers["Content-Type"] = "application/json"
         status, _, content = request(method, target, headers, body)
         if status >= 400:
-            raise RuntimeError(f"{method} {path} answered {status}: {content[:300]!r}")
+            raise Failure(f"the driver's {method} {path} answered {status}: {content[:300]!r}")
         return json.loads(content) if content else None
 
     def control(self, method: str, name: str, body: Any = None) -> Any:
@@ -632,6 +635,18 @@ class Runner:
             raise Failure(f"{at} took {took:.1f} s, the limit is {step['within']} s")
         names[step.get("save", "_")] = result
 
+    def check_board(self, case: dict[str, Any], fake: Vikunja) -> None:
+        """Compare what this Vikunja and the fake make of the same board."""
+        states = []
+        for vikunja in (fake, self.vikunja):
+            vikunja.clear()
+            vikunja.seed(case.get("board", {}))
+            state = json.dumps(vikunja.state())
+            for name, username in (("me", vikunja.me), ("other", vikunja.other)):
+                state = state.replace(json.dumps(username), json.dumps(name))
+            states.append(json.loads(state))
+        check({"$exact": states[0]}, states[1], "the board differs from the fake")
+
     @staticmethod
     def check_requests(case: dict[str, Any], log: list[Any]) -> None:
         made = [f"{one['method']} {one['path']}" for one in log]
@@ -654,7 +669,7 @@ def start_fake() -> tuple[subprocess.Popen[str], Vikunja, list[Account]]:
     return process, vikunja, [Account("user", "alex"), Account("bot", "bot-example")]
 
 
-def real() -> tuple[None, Vikunja, list[Account]]:
+def real() -> tuple[Vikunja, list[Account]]:
     given = os.environ
     vikunja = Vikunja(
         given["VIKUNJA_URL"].rstrip("/"),
@@ -669,7 +684,7 @@ def real() -> tuple[None, Vikunja, list[Account]]:
     if given.get("VIKUNJA_BOT_TOKEN"):
         names = ("VIKUNJA_BOT_USERNAME", "VIKUNJA_BOT_TOKEN", "VIKUNJA_BOT_ADMIN_TOKEN")
         accounts.append(Account("bot", *(given[one] for one in names)))
-    return None, vikunja, accounts
+    return vikunja, accounts
 
 
 def needs_fake(case: dict[str, Any]) -> bool:
@@ -692,9 +707,15 @@ def main() -> int:
     parser.add_argument("--only", default="", help="run the cases whose name matches this regex")
     parser.add_argument("--actor", help="add this actor to every call that names none")
     parser.add_argument("--env", action="append", default=[], help="NAME=VALUE for the server")
-    parser.add_argument("command", nargs="+", help="the command that starts the server")
+    parser.add_argument("--check-boards", action="store_true", help="compare --real and the fake")
+    parser.add_argument("command", nargs="*", help="the command that starts the server")
     options = parser.parse_args()
-    process, vikunja, accounts = real() if options.real else start_fake()
+    if options.check_boards != (not options.command) or options.check_boards > options.real:
+        parser.error("give the command of a server, or --real --check-boards")
+    process, fake, accounts = start_fake()
+    vikunja = fake
+    if options.real:
+        vikunja, accounts = real()
     runner, failed, skipped = Runner(options, vikunja), 0, 0
     runs = [
         (account, case)
@@ -706,11 +727,14 @@ def main() -> int:
     try:
         for vikunja.account, case in runs:
             name = f"{vikunja.account.kind}: {case['name']}"
-            if not vikunja.fake and needs_fake(case):
+            if not vikunja.fake and not options.check_boards and needs_fake(case):
                 skipped += 1
                 continue
             try:
-                runner.run(case)
+                if options.check_boards:
+                    runner.check_board(case, fake)
+                else:
+                    runner.run(case)
             except Failure as failure:
                 failed += 1
                 print(f"FAIL {name}\n     {failure}", flush=True)
@@ -718,11 +742,10 @@ def main() -> int:
                 print(f"PASS {name}", flush=True)
         vikunja.clear()
     finally:
-        if process:
-            process.stdin.close()
-            process.wait()
+        process.stdin.close()
+        process.wait()
     unseen = runner.snapshot.unseen()
-    if unseen and not options.only and not skipped:
+    if unseen and options.command and not options.only and not skipped:
         print(f"No case has produced these result fields: {', '.join(unseen)}")
     print(f"{len(runs) - failed - skipped} passed, {failed} failed, {skipped} skipped")
     return 1 if failed or not runs else 0

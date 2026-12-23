@@ -389,6 +389,13 @@ class Vikunja:
         self.project(user, project, 2)["users"][other["id"]] = body.get("permission", 0)
         return {"id": self.new_id(), **body}
 
+    @route("DELETE", "/projects/{project}/users/{username}", "projects_users.delete")
+    def unshare(self, user: Any, query: Any, body: Any, project: str, username: str) -> Any:
+        shares = self.project(user, project, 2)["users"]
+        other = next((one for one in self.users if one["username"] == username), {"id": 0})
+        if shares.pop(other["id"], None) is None:
+            raise Refusal(404, "This user does not have access to the project.", 7003)
+
     @route("GET", "/projects/{project}/users/search", "projects.users_search")
     def search_users(self, user: Any, query: Any, body: Any, project: str) -> Any:
         number = self.project(user, project)["id"]
@@ -661,10 +668,6 @@ class Vikunja:
         del self.labels[number]
         for task in self.tasks.values():
             task["labels"] = [one for one in task["labels"] if one != number]
-
-    @route("GET", "/tasks/{task}/labels", "tasks_labels.read_all")
-    def list_task_labels(self, user: Any, query: Any, body: Any, task: str) -> Any:
-        return page_of([self.labels[one] for one in self.task(user, task)["labels"]], query)
 
     @route("POST", "/tasks/{task}/labels", "tasks_labels.create")
     def attach_label(self, user: Any, query: Any, body: Any, task: str) -> Any:

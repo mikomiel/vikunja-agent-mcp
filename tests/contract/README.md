@@ -18,6 +18,7 @@ python3 tests/contract/run.py -- vikunja-agent-mcp                    # stdio, o
 python3 tests/contract/run.py --http -- vikunja-agent-mcp             # the same cases over HTTP
 python3 tests/contract/run.py --only 'bugs: .*duplicate' -- vikunja-agent-mcp
 python3 tests/contract/run.py --real -- vikunja-agent-mcp             # on a throwaway Vikunja
+python3 tests/contract/run.py --real --check-boards                   # is the fake like the real one?
 ```
 
 `--real` deletes every project and label of the account after each case, and empties its Inbox. It
