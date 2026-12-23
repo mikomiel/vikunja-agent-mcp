@@ -12,7 +12,7 @@ import (
 func TestReferences(t *testing.T) {
 	projects := []vikunja.Project{
 		{ID: 3, Title: "Demo", Identifier: "DEMO"}, {ID: 4, Title: "P0 archive", Identifier: "OLD"}, {ID: 5, Title: "Plan-1"},
-		{ID: 6, Title: "0"},
+		{ID: 6, Title: "0"}, {ID: 7, Title: "2026"}, {ID: 8, Title: "3"},
 	}
 	names := func(one vikunja.Project) (int64, []string) { return one.ID, []string{one.Title, one.Identifier} }
 	for _, one := range []struct {
@@ -25,7 +25,8 @@ func TestReferences(t *testing.T) {
 		{"P0", []int64{4}, nil},
 		{"0", []int64{6}, []int64{6}},
 		{"-1", nil, nil},
-		{"7", nil, nil},
+		{"2026", []int64{7}, []int64{7}},
+		{"202", nil, nil},
 	} {
 		if got := match(args.Ref(one.ref), projects, strings.ToLower, names); !slices.Equal(ids(got), one.guessed) {
 			t.Errorf("%q names %v, want %v", one.ref, ids(got), one.guessed)

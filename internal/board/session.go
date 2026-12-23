@@ -44,13 +44,16 @@ func (s *Session) Projects(ctx context.Context) ([]vikunja.Project, error) {
 	return all, nil
 }
 
-// named returns the projects with exactly this id, title or identifier. The settings name projects,
-// and a guess there would apply to every call.
+// named returns the project with this id, or else those with exactly this title or identifier. The
+// settings name projects, and a guess there would apply to every call.
 func named(all []vikunja.Project, name string) []vikunja.Project {
 	id, isID := args.Ref(name).ID()
 	var found []vikunja.Project
 	for _, one := range all {
-		if isID && one.ID == id || !isID && (strings.EqualFold(one.Title, name) || strings.EqualFold(one.Identifier, name)) {
+		if isID && one.ID == id {
+			return []vikunja.Project{one}
+		}
+		if strings.EqualFold(one.Title, name) || strings.EqualFold(one.Identifier, name) {
 			found = append(found, one)
 		}
 	}
@@ -112,9 +115,9 @@ func (s *Session) Project(ctx context.Context, ref args.Ref) (vikunja.Project, e
 	return none, Fail(NotFound, "no project named %q (visible projects: %s)", ref, listed(projects))
 }
 
-// match returns the rows that a reference names: the one with its id, those with exactly its name,
-// or else those whose title, the first of their names, contains it. A number is never part of a
-// name: lane 0 is not P0, but it can be the lane "0".
+// match returns the rows that a reference names: the one with its id, or else those with exactly its
+// name, or else those whose title, the first of their names, contains it. A number is never part of a
+// name: lane 0 is not P0, but it can be the lane "0", and 2026 can be the project "2026".
 func match[T any](ref args.Ref, rows []T, key func(string) string, names func(T) (int64, []string)) []T {
 	wanted, isID := ref.ID()
 	word := key(string(ref))
@@ -122,10 +125,8 @@ func match[T any](ref args.Ref, rows []T, key func(string) string, names func(T)
 	for _, row := range rows {
 		id, all := names(row)
 		switch {
-		case isID:
-			if id == wanted {
-				return []T{row}
-			}
+		case isID && id == wanted:
+			return []T{row}
 		case word == "":
 		case slices.ContainsFunc(all, func(one string) bool { return key(one) == word }):
 			exact = append(exact, row)

@@ -25,8 +25,8 @@ type whoamiResult struct {
 	Board           *policyBoard `json:"board,omitempty"`
 }
 
-// policyBoard is the project that the config file names. The rules of that file, for labels and
-// lanes, apply to this project only.
+// policyBoard is the project that the config file names. What that file says about the labels and
+// lanes of a write applies to this project only.
 type policyBoard struct {
 	Name    string `json:"name"`
 	Visible bool   `json:"visible"`
@@ -82,6 +82,9 @@ func readBoard(ctx context.Context, s *board.Session) (*policyBoard, error) {
 	found, err := s.OfPolicy(ctx)
 	shown := &policyBoard{Name: s.Policy.Project, Visible: len(found) > 0}
 	switch {
+	case len(found) == 0 && s.Settings.PinnedProject != "":
+		shown.Problem = "VIKUNJA_MCP_PINNED_PROJECT limits this server to another project, or the config file has a wrong name, " +
+			"so its rules for labels and lanes apply to no write."
 	case len(found) == 0:
 		shown.Problem = "This account can use no project with exactly this id, title or identifier, so its rules for labels and lanes " +
 			"apply to no write. Check the name and the access of the account."

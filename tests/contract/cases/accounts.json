@@ -64,6 +64,32 @@
       ]
     },
     {
+      "name": "whoami says that the pin hides the board of the config file",
+      "difference": 27,
+      "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
+      "config": ["project = 'Garden'"],
+      "board": {"projects": [{"title": "Garden", "identifier": "GARDEN"}]},
+      "steps": [
+        {
+          "tool": "vikunja_whoami",
+          "expect": {"board": {"visible": false, "problem": {"$contains": "VIKUNJA_MCP_PINNED_PROJECT"}}}
+        }
+      ]
+    },
+    {
+      "name": "the pin and the config file can name a project whose title is a number",
+      "difference": 27,
+      "env": {"VIKUNJA_MCP_PINNED_PROJECT": "2026"},
+      "config": ["project = '2026'"],
+      "board": {"projects": [{"title": "2026", "identifier": "YEAR"}]},
+      "steps": [
+        {
+          "tool": "vikunja_whoami",
+          "expect": {"projects_visible": 1, "board": {"$exact": {"name": "2026", "visible": true}}}
+        }
+      ]
+    },
+    {
       "name": "whoami shows no board when the config file names none",
       "board": {},
       "steps": [{"tool": "vikunja_whoami", "expect": {"board": {"$absent": true}}}]

@@ -10,7 +10,7 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// Policy is the rules of one issue board. They apply to Project and to no other project.
+// Policy is the rules of one issue board. A write in another project than Project is free of them.
 type Policy struct {
 	// Project is the board of the board and bug tools when a call names none. Without it, the
 	// pinned project is the board.
