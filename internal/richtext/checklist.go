@@ -78,7 +78,7 @@ func scan(document string) []taskItem {
 			}
 			open = append(open, len(found))
 			found = append(found, taskItem{
-				Item:  Item{Index: len(found), Checked: strings.EqualFold(values["data-checked"], "true")},
+				Index: len(found), Checked: strings.EqualFold(values["data-checked"], "true"),
 				start: start, end: offset, id: values["data-task-id"],
 			})
 			texts = append(texts, &strings.Builder{})
