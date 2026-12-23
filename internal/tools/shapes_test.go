@@ -99,3 +99,27 @@ func convert(t *testing.T, from, to any) {
 		t.Fatal(err)
 	}
 }
+
+func TestPullRequest(t *testing.T) {
+	for _, one := range []struct {
+		name, given, want string
+		allowed           []string
+	}{
+		{"a reference", " example/widget#7 ", "example/widget#7", nil},
+		{"an address with pulls", "https://git.example.com/example/widget/pulls/7", "example/widget#7", nil},
+		{"an address with pull", "https://git.example.com/example/widget/pull/7/", "example/widget#7", nil},
+		{"a listed repository", "example/widget#7", "example/widget#7", []string{"example/widget"}},
+		{"another repository", "example/other#7", "", []string{"example/widget"}},
+		{"a number alone", "#7", "", nil},
+		{"an issue", "https://git.example.com/example/widget/issues/7", "", nil},
+		{"text after it", "example/widget#7 and more", "", nil},
+		{"nothing", "", "", nil},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			got, err := pullRequest(one.given, one.allowed)
+			if got != one.want || (err != nil) != (one.want == "") {
+				t.Errorf("got %q and %v, want %q", got, err, one.want)
+			}
+		})
+	}
+}

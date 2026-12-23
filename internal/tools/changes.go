@@ -35,6 +35,7 @@ type changes struct {
 	RepeatAfter *int64      `json:"repeat_after,omitzero"`
 	RepeatMode  *int        `json:"repeat_mode,omitzero"`
 	ProjectID   *int64      `json:"project_id,omitzero"`
+	Done        *bool       `json:"done,omitzero"`
 }
 
 type idRef struct {
@@ -143,9 +144,11 @@ func (f fields) changes(c clock, severities map[string]int) (changes, error) {
 
 var (
 	errNothing  = errors.New("nothing to update: pass at least one field")
+	errConfirm  = errors.New("deleting a task needs confirm=true. To close finished work, use vikunja_complete_task")
 	errNoTitle  = errors.New("title is required and cannot be empty")
 	errReminder = errors.New("reminders takes dates. To remove the reminders of a task, use vikunja_update_task with clear_reminders=true")
 	errPercent  = errors.New("percent_done must be between 0 and 100")
+	errChanged  = board.Fail(board.Conflict, "somebody changed the task during this call. Nothing was written: read it again")
 	errTaskList = board.Fail(board.Refused, "CHECKLIST_OVERWRITE_REFUSED: this task has a checklist, which a new description would replace. "+
-		"Pass replace_checklist=true to replace it")
+		"Tick single items with vikunja_check_item, or pass replace_checklist=true to replace it")
 )

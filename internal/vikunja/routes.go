@@ -32,9 +32,12 @@ var (
 	CreateLabel    = Route{"POST", "/labels", "labels.create"}
 	AttachLabel    = Route{"POST", "/tasks/%v/labels", "tasks_labels.create"}
 	DetachLabel    = Route{"DELETE", "/tasks/%v/labels/%v", "tasks_labels.delete"}
+	DeleteTask     = Route{"DELETE", "/tasks/%v", "tasks.delete"}
+	CreateComment  = Route{"POST", "/tasks/%v/comments", "tasks_comments.create"}
 	ListComments   = Route{"GET", "/tasks/%v/comments", "tasks_comments.read_all"}
 	CreateRelation = Route{"POST", "/tasks/%v/relations", "tasks_relations.create"}
 	AddAssignee    = Route{"POST", "/tasks/%v/assignees", "tasks_assignees.create"}
+	RemoveAssignee = Route{"DELETE", "/tasks/%v/assignees/%v", "tasks_assignees.delete"}
 	SetAssignees   = Route{"PUT", "/tasks/%v/assignees/bulk", "tasks_assignees.update_bulk"}
 
 	// testToken answers any valid token, whatever its permissions are.
@@ -48,7 +51,7 @@ func Routes() []Route {
 		ListViews, ListBuckets, MoveTask, ListTasks, ListTasksIn,
 		CreateTask, ReadTask, ReadTaskIndex, PatchTask, ListLabels,
 		CreateLabel, AttachLabel, DetachLabel, ListComments, CreateRelation,
-		AddAssignee, SetAssignees,
+		AddAssignee, SetAssignees, RemoveAssignee, DeleteTask, CreateComment,
 	}
 }
 

@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -54,6 +55,27 @@ type relation struct {
 	OtherTaskID int64  `json:"other_task_id"`
 	Kind        string `json:"kind"`
 	Inverse     string `json:"inverse_on_other_task"`
+}
+
+// The error number of Vikunja for a relation that is already there.
+const relationAlreadyExists = 4008
+
+// relate makes a relation. One that is already there is what the caller asked for.
+func relate(ctx context.Context, s *board.Session, link relation) error {
+	refused := s.Write(ctx, vikunja.CreateRelation.With(link.TaskID),
+		map[string]any{"task_id": link.TaskID, "other_task_id": link.OtherTaskID, "relation_kind": link.Kind}, nil)
+	if failed, ok := errors.AsType[*vikunja.Error](refused); !ok || failed.Number != relationAlreadyExists {
+		return refused
+	}
+	// The error does not say which relation is in the way, so it may be another one.
+	task, err := s.TaskByID(ctx, link.TaskID)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(task.Related[link.Kind], func(one vikunja.Task) bool { return one.ID == link.OtherTaskID }) {
+		return nil
+	}
+	return refused
 }
 
 var createTask = tool[createTaskArgs, createTaskResult]{
@@ -162,9 +184,7 @@ func runCreateTask(ctx context.Context, s *board.Session, in createTaskArgs) (cr
 		step = "relations"
 		for _, one := range wanted {
 			one.TaskID = made.ID
-			err := s.Write(ctx, vikunja.CreateRelation.With(made.ID),
-				map[string]any{"other_task_id": one.OtherTaskID, "relation_kind": one.Kind}, nil)
-			if err != nil {
+			if err := relate(ctx, s, one); err != nil {
 				return err
 			}
 			result.Relations = append(result.Relations, one)
@@ -258,7 +278,7 @@ var updateTask = tool[updateTaskArgs, updateTaskResult]{
 	name: "vikunja_update_task",
 	description: `Change fields, people, labels and lane of a task in one call. What you do not pass stays as it is.
 
-"none" clears due_date, start_date or repeat_every. project moves the task and keeps its id, comments and relations. assignees replaces the people, and an empty list changes nobody; labels adds and remove_labels removes; several names go in an array, or in one text with commas. priority is 0 to 5, a name such as high, or a severity such as P1. A new description for a task with a checklist is refused unless replace_checklist is true.`,
+"none" clears due_date, start_date or repeat_every. project moves the task and keeps its id, comments and relations. assignees replaces the people, and an empty list changes nobody: vikunja_assign with mode set and an empty list removes all. labels adds and remove_labels removes; several names go in an array, or in one text with commas. priority is 0 to 5, a name such as high, or a severity such as P1. A new description for a task with a checklist is refused unless replace_checklist is true. To finish a task, use vikunja_complete_task.`,
 	run: runUpdateTask,
 }
 
