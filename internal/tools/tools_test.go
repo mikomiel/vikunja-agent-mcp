@@ -145,6 +145,9 @@ func TestCallsThatAreRefused(t *testing.T) {
 	}{
 		{"an unknown argument", "vikunja_list_projects", nil, map[string]any{"lable": "bug"}, `vikunja_list_projects: unknown argument \"lable\"`},
 		{"no actor", "vikunja_whoami", two, nil, "actor is required"},
+		{"page zero", "vikunja_list_tasks", nil, map[string]any{"page": 0}, "above zero"},
+		{"a lane without a project", "vikunja_list_tasks", nil, map[string]any{"lane": "Doing"}, "lane needs a project"},
+		{"no task", "vikunja_get_task", nil, nil, "argument task_id is required"},
 	} {
 		t.Run(one.name, func(t *testing.T) {
 			session := connected(t, one.actors, func(_ http.ResponseWriter, r *http.Request) {
@@ -158,6 +161,34 @@ func TestCallsThatAreRefused(t *testing.T) {
 			if err != nil || !result.IsError || !strings.Contains(string(content), one.contains) ||
 				!strings.Contains(string(content), `"code":"invalid_argument"`) {
 				t.Errorf("got %s and %v, want an error with %q", content, err, one.contains)
+			}
+		})
+	}
+}
+
+func TestGetTaskNamesTheLaneOfTheFirstKanbanView(t *testing.T) {
+	const task = `{"id":7,"identifier":"DEMO-1","project_id":3%s}`
+	for _, one := range []struct{ name, buckets, lane string }{
+		{"two kanban views", `,"buckets":[{"title":"Doing","project_view_id":10},{"title":"Later","project_view_id":20}]`, `"Later"`},
+		{"one kanban view", `,"buckets":[{"title":"Doing","project_view_id":20}]`, `"Doing"`},
+		{"no lane", `,"buckets":[]`, "null"},
+		{"a reply without lanes", "", "null"},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/projects/3/views") {
+					fmt.Fprint(w, `{"items":[{"id":5,"view_kind":"list"},{"id":20,"view_kind":"kanban"},{"id":10,"view_kind":"kanban"}],`+
+						`"page":1,"per_page":50,"total":3,"total_pages":1}`)
+					return
+				}
+				fmt.Fprintf(w, task, one.buckets)
+			})
+			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_get_task", Arguments: map[string]any{"task_id": 7}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if content, err := json.Marshal(result.StructuredContent); err != nil || !strings.Contains(string(content), `"lane":`+one.lane) {
+				t.Errorf("got %s and %v, want the lane %s", content, err, one.lane)
 			}
 		})
 	}

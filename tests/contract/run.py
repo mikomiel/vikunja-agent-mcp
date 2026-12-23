@@ -508,8 +508,8 @@ def match_special(matcher: str, value: Any, have: Any, at: str) -> bool:
     if matcher == "$any":
         return have is not ABSENT and have is not None
     if matcher == "$contains":
-        texts = value if isinstance(value, list) else [value]
-        return isinstance(have, str) and all(one.casefold() in have.casefold() for one in texts)
+        texts = [str(one).casefold() for one in (value if isinstance(value, list) else [value])]
+        return isinstance(have, str) and all(one in have.casefold() for one in texts)
     if matcher == "$length":
         return isinstance(have, list | dict) and len(have) == value
     if matcher != "$exact":

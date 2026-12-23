@@ -42,6 +42,9 @@ func NewServer(program *mcp.Implementation, backend Backend) (*mcp.Server, error
 	return server, errors.Join(
 		add(server, backend, whoami),
 		add(server, backend, listProjects),
+		add(server, backend, listTasks),
+		add(server, backend, getTask),
+		add(server, backend, listComments),
 	)
 }
 

@@ -25,6 +25,8 @@
       "cases": [
         {"name": "grouped by kind, empty kinds left out", "in": {"task": {"id": 7, "identifier": "DEMO-12", "index": 12, "project_id": 3, "related_tasks": {"blocked": [{"id": 8, "title": "First", "done": false, "project_id": 3, "index": 13, "identifier": ""}], "related": [{"id": 9, "title": "Elsewhere", "done": true, "project_id": 4, "identifier": "OTHER-1", "description": "long"}], "subtask": []}}, "pinned_project": null}, "out": {"blocked": [{"id": 8, "title": "First", "done": false, "identifier": "DEMO-13"}], "related": [{"id": 9, "title": "Elsewhere", "done": true, "identifier": "OTHER-1"}]}},
         {"name": "pinned project", "in": {"task": {"id": 7, "identifier": "DEMO-12", "index": 12, "project_id": 3, "related_tasks": {"blocked": [{"id": 8, "title": "First", "done": false, "project_id": 3, "index": 13, "identifier": ""}], "related": [{"id": 9, "title": "Elsewhere", "done": true, "project_id": 4, "identifier": "OTHER-1", "description": "long"}], "subtask": []}}, "pinned_project": 3}, "out": {"blocked": [{"id": 8, "title": "First", "done": false, "identifier": "DEMO-13"}]}},
+        {"name": "a project identifier with a hyphen", "in": {"task": {"id": 7, "identifier": "MY-APP-1", "index": 1, "project_id": 3, "related_tasks": {"subtask": [{"id": 8, "title": "First", "done": false, "project_id": 3, "index": 2, "identifier": ""}]}}, "pinned_project": null}, "out": {"subtask": [{"id": 8, "title": "First", "done": false, "identifier": "MY-APP-2"}]}},
+        {"name": "a project without an identifier", "in": {"task": {"id": 7, "identifier": "#1", "index": 1, "project_id": 3, "related_tasks": {"subtask": [{"id": 8, "title": "First", "done": false, "project_id": 3, "index": 2, "identifier": ""}]}}, "pinned_project": null}, "out": {"subtask": [{"id": 8, "title": "First", "done": false, "identifier": ""}]}},
         {"name": "no relations", "in": {"task": {"id": 7, "related_tasks": null}, "pinned_project": null}, "out": {}}
       ]
     },
@@ -33,6 +35,7 @@
       "about": "A comment with its author.",
       "cases": [
         {"name": "full comment", "in": {"comment": {"id": 5, "comment": "Done.", "author": {"id": 1, "username": "alex", "name": "", "email": "alex@example.com"}, "created": "2026-08-01T09:00:00Z", "updated": "2026-08-01T09:00:00Z"}}, "out": {"id": 5, "comment": "Done.", "author": {"id": 1, "username": "alex"}, "created": "2026-08-01T09:00:00Z", "updated": "2026-08-01T09:00:00Z"}},
+        {"name": "author with a name", "in": {"comment": {"id": 7, "comment": "x", "author": {"id": 1, "username": "alex", "name": "Alex Example"}}}, "out": {"id": 7, "comment": "x", "author": {"id": 1, "username": "alex", "name": "Alex Example"}}},
         {"name": "zero dates and no author", "in": {"comment": {"id": 6, "comment": "x", "author": null, "created": "0001-01-01T00:00:00Z", "updated": "0001-01-01T00:00:00Z"}}, "out": {"id": 6, "comment": "x"}}
       ]
     },
