@@ -54,7 +54,8 @@ func FormatDateTime(t time.Time) string { return t.Format(layoutOut) }
 
 // ParseDateTime reads the value of a due, start, end or reminder date. A date
 // without a time is 09:00 in zone, as are "today" and "tomorrow"; "tonight" is
-// 21:00. "+N<unit>" counts from now on the wall clock of zone.
+// 21:00. "+N<unit>" counts from now and is never before it: seconds, minutes
+// and hours as time that passes, days and weeks on the wall clock of zone.
 func ParseDateTime(text string, now time.Time, zone *time.Location) (time.Time, error) {
 	text = strings.TrimSpace(text)
 	local := now.In(zone)
@@ -73,8 +74,16 @@ func ParseDateTime(text string, now time.Time, zone *time.Location) (time.Time, 
 		if err != nil {
 			return time.Time{}, err
 		}
+		if !namesADay(lower) {
+			return local.Add(time.Duration(seconds) * time.Second), nil
+		}
 		h, min, sec := local.Clock()
-		return first(time.Date(y, mon, d, h, min, sec+int(seconds), local.Nanosecond(), zone)), nil
+		t := first(time.Date(y, mon, d, h, min, sec+int(seconds), local.Nanosecond(), zone))
+		// No days at all, in a repeated hour, would give the hour before now.
+		if t.Before(now) {
+			return local, nil
+		}
+		return t, nil
 	}
 	if day, err := time.ParseInLocation(time.DateOnly, text, zone); err == nil {
 		return time.Date(day.Year(), day.Month(), day.Day(), dayStartHour, 0, 0, 0, zone), nil
@@ -85,10 +94,17 @@ func ParseDateTime(text string, now time.Time, zone *time.Location) (time.Time, 
 	return time.Time{}, fmt.Errorf("cannot read date %q: use ISO-8601, e.g. 2026-08-01 or 2026-08-01T09:00:00+02:00", text)
 }
 
-// first returns the earlier instant when t has a wall clock that the end of
-// summer time repeats.
+// first returns the earlier instant when a change of the offset, the end of
+// summer time for one, repeats the wall clock of t.
 func first(t time.Time) time.Time {
-	if earlier := t.Add(-time.Hour); earlier.Format(time.DateTime) == t.Format(time.DateTime) {
+	start, _ := t.ZoneBounds()
+	if start.IsZero() {
+		return t
+	}
+	_, offset := t.Zone()
+	_, previous := start.Add(-time.Nanosecond).Zone()
+	// Before the change, the same wall clock stands this much earlier.
+	if earlier := t.Add(time.Duration(offset-previous) * time.Second); earlier.Before(start) {
 		return earlier
 	}
 	return t

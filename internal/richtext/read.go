@@ -73,16 +73,25 @@ func parse(document string) *html.Node {
 func paragraphs(document string) []*html.Node {
 	var text strings.Builder
 	z := html.NewTokenizer(strings.NewReader(document))
-	skip := false
+	// The dropped element that is open, and how many of its name are.
+	skipped, depth := "", 0
 	for kind := z.Next(); kind != html.ErrorToken; kind = z.Next() {
 		token := z.Token()
 		switch {
-		case kind == html.TextToken && !skip:
+		case depth > 0:
+			if token.Data == skipped && kind == html.StartTagToken {
+				depth++
+			} else if token.Data == skipped && kind == html.EndTagToken {
+				depth--
+			}
+		// An input has no content, and a browser ignores a head in a body.
+		case kind == html.StartTagToken && dropped[token.Data] && token.Data != "input" && token.Data != "head":
+			skipped, depth = token.Data, 1
+		case kind == html.TextToken:
 			text.WriteString(token.Data)
-		case kind != html.TextToken && (blockTags[token.Data] || token.Data == "br"):
+		case blockTags[token.Data] || token.Data == "br":
 			text.WriteByte('\n')
 		}
-		skip = kind == html.StartTagToken && dropped[token.Data] && token.Data != "input"
 	}
 	var out []*html.Node
 	for line := range strings.SplitSeq(text.String(), "\n") {
@@ -145,7 +154,12 @@ var dropped = map[string]bool{
 	"noscript": true, "input": true, "head": true, "title": true,
 }
 
+// holdsBlock reports a block inside n. What a dropped element holds is no part
+// of the document.
 func holdsBlock(n *html.Node) bool {
+	if dropped[n.Data] {
+		return false
+	}
 	for c := range n.ChildNodes() {
 		if c.Type == html.ElementNode && (blockTags[c.Data] || holdsBlock(c)) {
 			return true
@@ -304,15 +318,19 @@ func list(n *html.Node, avoid byte) block {
 }
 
 func textContent(n *html.Node) string {
-	if n.Type == html.TextNode {
-		return n.Data
-	}
 	var b strings.Builder
-	for c := range n.Descendants() {
-		if c.Type == html.TextNode {
-			b.WriteString(c.Data)
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		switch {
+		case n.Type == html.TextNode:
+			b.WriteString(n.Data)
+		case !dropped[n.Data]:
+			for c := range n.ChildNodes() {
+				walk(c)
+			}
 		}
 	}
+	walk(n)
 	return b.String()
 }
 
@@ -374,15 +392,19 @@ func oneLine(pieces []piece) []piece {
 	return trimmed(pieces)
 }
 
-// table returns the table, or nothing when it has no cell. The first row is
-// the header: Markdown has no table without one.
+// table returns the captions of a table as paragraphs, then the table. The
+// first row is the header: Markdown has no table without one.
 func table(n *html.Node) []block {
+	var captions []block
 	var rows [][][]piece
 	width := 0
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
 		for c := range n.ChildNodes() {
 			switch {
+			case c.Type != html.ElementNode || dropped[c.Data]:
+			case c.Data == "caption":
+				captions = append(captions, blocks(c)...)
 			case c.Data == "tr":
 				var cells [][]piece
 				for cell := range c.ChildNodes() {
@@ -401,7 +423,7 @@ func table(n *html.Node) []block {
 				}
 				width = max(width, len(cells))
 				rows = append(rows, cells)
-			case c.Type == html.ElementNode:
+			default:
 				walk(c)
 			}
 		}
@@ -427,7 +449,7 @@ func table(n *html.Node) []block {
 			out = append(out, syntax("\n|"+strings.Repeat(" --- |", width)))
 		}
 	}
-	return []block{{pieces: out}}
+	return append(captions, block{pieces: out})
 }
 
 // trimmed drops the white space around the pieces and around line breaks.

@@ -320,3 +320,59 @@ func TestDeepNestingKeepsTheText(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestTableKeepsEveryWord(t *testing.T) {
+	const row = "<tr><td>x</td></tr>"
+	for name, document := range map[string]string{
+		"caption":                 "<table><caption>kept</caption>" + row + "</table>",
+		"caption after the rows":  "<table>" + row + "<caption>kept</caption></table>",
+		"caption with blocks":     "<table><caption><p>kept</p></caption>" + row + "</table>",
+		"second caption":          "<table><caption>a</caption><caption>kept</caption>" + row + "</table>",
+		"caption without rows":    "<table><caption>kept</caption></table>",
+		"caption of an inner one": "<table><tr><td><table><caption>kept</caption>" + row + "</table></td></tr></table>",
+		"text in the table":       "<table>kept" + row + "</table>",
+		"text in the body":        "<table><tbody>kept" + row + "</tbody></table>",
+		"text in a row":           "<table><tr>kept<td>x</td></tr></table>",
+		"text in a column group":  "<table><colgroup>kept</colgroup>" + row + "</table>",
+		"block in the table":      "<table><div>kept</div>" + row + "</table>",
+		"drawing in the table":    "<table><svg><text>kept</text></svg>" + row + "</table>",
+	} {
+		t.Run(name, func(t *testing.T) {
+			read := richtext.ToMarkdown(document)
+			if !strings.Contains(read, "kept") {
+				t.Fatalf("read %q", read)
+			}
+			if out := richtext.WriteOver(document, read); !strings.Contains(out, "kept") {
+				t.Errorf("written %q", out)
+			}
+		})
+	}
+}
+
+func TestDroppedElementsStayDropped(t *testing.T) {
+	deep := func(s string) string { return strings.Repeat("<div>", 600) + s + strings.Repeat("</div>", 600) }
+	for name, element := range map[string]string{
+		"template":        "<template><p>hidden</p></template>",
+		"nested template": "<template><template></template><p>hidden</p></template>",
+		"object":          "<object><p>hidden</p></object>",
+		"script":          "<script>hidden</script>",
+		"in a list item":  "<ul><li><template><p>hidden</p></template></li></ul>",
+		"in a heading":    "<h2><template><p>hidden</p></template></h2>",
+		"in a table cell": "<table><tr><td><template><p>hidden</p></template></td></tr></table>",
+		"rows of a table": "<table><template><tr><td>hidden</td></tr></template></table>",
+		"in a code span":  "<p><code>a<template>hidden</template></code></p>",
+		"in a code block": "<pre><code>a<template>hidden</template></code></pre>",
+		"void element":    "<input type=checkbox>",
+		"ignored tag":     "<head>",
+	} {
+		document := element + "<p>kept</p>"
+		for depth, in := range map[string]string{"shallow": document, "deep": deep(document)} {
+			t.Run(name+"/"+depth, func(t *testing.T) {
+				got := richtext.ToMarkdown(in)
+				if !strings.Contains(got, "kept") || strings.Contains(got, "hidden") {
+					t.Errorf("got %q", got)
+				}
+			})
+		}
+	}
+}

@@ -21,7 +21,7 @@
     },
     {
       "op": "parse_datetime",
-      "about": "The value of a due, start, end or reminder date. A date without a time is 09:00 in tz. `today` and `tomorrow` are 09:00, `tonight` is 21:00. `+N<unit>` counts from now on the wall clock of tz.",
+      "about": "The value of a due, start, end or reminder date. A date without a time is 09:00 in tz. `today` and `tomorrow` are 09:00, `tonight` is 21:00. `+N<unit>` counts from now and is never before it: s, m and h count the time that passes, d and w keep the wall clock of tz. A wall clock that a change of the offset repeats is the first of the two instants.",
       "cases": [
         {"name": "bare date is 09:00", "in": {"value": "2026-08-01", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-01T09:00:00+02:00"},
         {"name": "bare date in winter", "in": {"value": "2026-01-15", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-01-15T09:00:00+01:00"},
@@ -36,6 +36,11 @@
         {"name": "hours ahead", "in": {"value": "+2h", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-01T17:30:00+02:00"},
         {"name": "a day ahead over the end of summer time keeps the wall time", "in": {"value": "+1d", "tz": "Europe/Berlin", "now": "2026-10-24T12:00:00+02:00"}, "out": "2026-10-25T12:00:00+01:00"},
         {"name": "today is the date in tz, not in the offset of now", "in": {"value": "today", "tz": "America/New_York", "now": "2026-08-02T02:00:00+02:00"}, "out": "2026-08-01T09:00:00-04:00"},
+        {"name": "minutes ahead in the repeated hour are not before now", "in": {"value": "+30m", "tz": "Europe/Berlin", "now": "2026-10-25T02:15:00+01:00"}, "out": "2026-10-25T02:45:00+01:00"},
+        {"name": "hours ahead over the end of summer time count the time that passes", "in": {"value": "+2h", "tz": "Europe/Berlin", "now": "2026-10-25T01:30:00+02:00"}, "out": "2026-10-25T02:30:00+01:00"},
+        {"name": "no days ahead in the repeated hour is now", "in": {"value": "+0d", "tz": "Europe/Berlin", "now": "2026-10-25T02:15:00+01:00"}, "out": "2026-10-25T02:15:00+01:00"},
+        {"name": "a day ahead into the repeated hour is the first one", "in": {"value": "+1d", "tz": "Europe/Berlin", "now": "2026-10-24T02:15:00+02:00"}, "out": "2026-10-25T02:15:00+02:00"},
+        {"name": "a repeated half hour is the first one", "in": {"value": "2026-04-05 01:45", "tz": "Australia/Lord_Howe", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-04-05T01:45:00+11:00"},
         {"name": "empty", "in": {"value": "", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "error": true},
         {"name": "words", "in": {"value": "next week", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "error": true},
         {"name": "month 13", "in": {"value": "2026-13-01", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "error": true},

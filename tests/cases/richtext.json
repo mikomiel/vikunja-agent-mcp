@@ -105,7 +105,9 @@
         {"name": "relative address stays as text", "in": {"html": "<p><a href=\"/tasks/7\">task</a></p>"}, "out": "task (/tasks/7)"},
         {"name": "event handler is not carried", "in": {"html": "<p><a href=\"https://example.com\" onclick=\"alert(1)\">x</a></p>"}, "out": "[x](https://example.com)"},
         {"name": "handler on a block", "in": {"html": "<p onmouseover=\"alert(1)\">a</p>"}, "out": "a"},
-        {"name": "script and style are not text", "in": {"html": "<p>a</p><script>alert(1)</script><style>p{}</style>"}, "out": "a"}
+        {"name": "script and style are not text", "in": {"html": "<p>a</p><script>alert(1)</script><style>p{}</style>"}, "out": "a"},
+        {"name": "a table caption is a paragraph before the table", "in": {"html": "<table><caption>Budget</caption><tr><td>x</td></tr></table>"}, "out": "Budget\n\n| x |\n| --- |"},
+        {"name": "a caption that reads like a row tag adds no row", "in": {"html": "<table><caption>tr</caption><tr><td>x</td></tr></table>"}, "out": "tr\n\n| x |\n| --- |"}
       ]
     },
     {
