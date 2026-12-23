@@ -8,11 +8,13 @@ in any language can be tested with its output:
     VIKUNJA_URL, VIKUNJA_TOKEN, VIKUNJA_SETUP_TOKEN, VIKUNJA_USERNAME, VIKUNJA_SECOND_USERNAME,
     VIKUNJA_BOT_USERNAME, VIKUNJA_BOT_TOKEN, VIKUNJA_BOT_ADMIN_TOKEN
 
-CALLS lists the REST calls the server makes and the token permissions each one needs;
-ADMIN_CALLS lists those of the opt-in tools. VIKUNJA_TOKEN, for the server under test, gets the
-permissions of CALLS only. VIKUNJA_SETUP_TOKEN, for a test driver, holds those of CALLS,
-ADMIN_CALLS and SETUP_CALLS. VIKUNJA_BOT_TOKEN and VIKUNJA_BOT_ADMIN_TOKEN belong to a bot of
-the first account. Neither person holds a project besides their Inbox, and the bot holds none.
+tests/contract/permissions.json owns the permissions of the server's token: "workflow", and what
+"admin", the opt-in tools, needs on top. CALLS and ADMIN_CALLS try each of them with the REST
+calls the server makes, and the script stops when the calls and the file name different sets.
+VIKUNJA_TOKEN, for the server under test, gets "workflow" only. VIKUNJA_SETUP_TOKEN, for a test
+driver, also holds "admin" and what SETUP_CALLS needs. VIKUNJA_BOT_TOKEN and
+VIKUNJA_BOT_ADMIN_TOKEN belong to a bot of the first account. Neither person holds a project
+besides their Inbox, and the bot holds none.
 
 --probe uses other accounts to check that each listed permission is needed by exactly the calls
 that name it, for a personal token and for a bot token, and how refusals and bots behave.
@@ -24,6 +26,7 @@ import argparse
 import datetime
 import json
 import os
+import pathlib
 import secrets
 import sys
 import time
@@ -31,6 +34,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+TABLE = pathlib.Path(__file__).parent.parent / "tests" / "contract" / "permissions.json"
 OWNER = "contract-owner"
 SECOND = "alex"
 BOT = "bot-contract"
@@ -97,6 +101,8 @@ SETUP_CALLS = [
      {"title": "Demo"}),
     ("DELETE", "/projects/{project}/views/{view}", "projects_views.delete", None),
     ("DELETE", "/projects/{project}", "projects.delete", None),
+    # A deleted project goes to the trash and keeps its identifier there.
+    ("DELETE", "/projects/{project}/permanent", "projects.permanent", None),
 ]
 
 # No proxy: the instance is on this machine, and the requests carry credentials.
@@ -111,6 +117,15 @@ def permissions(calls) -> dict[str, list[str]]:
             group, name = need.split(".")
             wanted.setdefault(group, set()).add(name)
     return {group: sorted(names) for group, names in sorted(wanted.items())}
+
+
+def check_documented() -> None:
+    """Fail unless the calls need exactly the permissions of the file."""
+    table = json.loads(TABLE.read_text(encoding="utf-8"))
+    for name, calls in (("workflow", CALLS), ("admin", ADMIN_CALLS)):
+        listed = {group: sorted(names) for group, names in sorted(table[name].items())}
+        if listed != permissions(calls):
+            fail(f"{TABLE.name} {name} differs: the calls need {json.dumps(permissions(calls))}")
 
 
 def call(base: str, method: str, path: str, *, token: str | None = None, body=None):
@@ -301,13 +316,16 @@ def check_refusals(base: str, session: str) -> list[str]:
         ("unknown token", "tk_" + "0" * 40, 401),
         ("expired token", expired, 401),
     ]
-    lines = []
+    lines, answers = [], set()
     for label, token, test_status in cases:
         status, answer = call(base, "GET", "/api/v2/projects", token=token)
         tested = call(base, "GET", "/api/v2/token/test", token=token)[0]
         if (status, tested) != (401, test_status):
             fail(f"{label}: call {status}, token/test {tested}")
+        answers.add(json.dumps(answer, sort_keys=True))
         lines.append(f"{label}: 401, token/test {tested}, body {json.dumps(answer)}")
+    if len(answers) != 1:
+        fail(f"the 401 answers differ: {sorted(answers)}")
     return lines
 
 
@@ -316,10 +334,11 @@ def check_bot(base: str, session: str, bot_id: int, owner: str) -> None:
     wanted = {"other": ["user"], "projects": ["create", "read_all", "read_one"]}
     bot = create_token(base, session, wanted, bot_id)
     person = create_token(base, session, wanted)
-    if not request(base, "GET", "/api/v2/user", token=bot).get("bot_owner_id"):
-        fail("GET /user does not name the owner of a bot")
-    if request(base, "GET", "/api/v2/user", token=person).get("bot_owner_id"):
+    account = request(base, "GET", "/api/v2/user", token=person)
+    if account.get("bot_owner_id"):
         fail("GET /user names a bot owner for a regular account")
+    if request(base, "GET", "/api/v2/user", token=bot).get("bot_owner_id") != account["id"]:
+        fail("GET /user does not name the owner of a bot")
     projects = request(base, "GET", "/api/v2/projects", token=bot)["items"] or []
     if "Inbox" in [project["title"] for project in projects]:
         fail("the bot sees an Inbox")
@@ -382,13 +401,9 @@ def main() -> int:
     parser.add_argument("--url", default="http://127.0.0.1:3456", help="instance on this machine")
     parser.add_argument("--env-file", help="append the variables to this file")
     parser.add_argument("--probe", action="store_true", help="make every call with the token")
-    parser.add_argument("--print-permissions", action="store_true", help="print them and exit")
     args = parser.parse_args()
 
-    if args.print_permissions:
-        both = {"workflow": permissions(CALLS), "admin": permissions(ADMIN_CALLS)}
-        print(json.dumps(both, indent=2))
-        return 0
+    check_documented()
     base = args.url.rstrip("/")
     if urllib.parse.urlsplit(base).hostname not in {"127.0.0.1", "::1", "localhost"}:
         raise SystemExit("refusing to seed an instance that is not on this machine")
