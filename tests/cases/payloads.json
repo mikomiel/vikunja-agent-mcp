@@ -1,0 +1,68 @@
+{
+  "about": "Compact replies and write bodies. A reply leaves out what is null, an empty string or an empty list, unless its group says otherwise. A description passes through here; rich text is in richtext.json.",
+  "groups": [
+    {
+      "op": "task_summary",
+      "about": "One task, as the tools that return one task show it. It states id, identifier, title, done, project_id, priority, percent_done, repeat_after, due_date, start_date, labels, assignees, reminders and url also when they are not set. due_date and start_date are then null; priority, percent_done and repeat_after are 0, and labels, assignees and reminders are empty lists. Only due_date, start_date, description and lane can be null. With include_description, as vikunja_get_task reads, an empty description is stated as null; without it, as the tools that write reply, there is no description key. lane is stated when the task was read with its buckets, and is null when no bucket with a title holds it.",
+      "cases": [
+        {"name": "what is not set is stated", "in": {"task": {"id": 7, "identifier": "DEMO-12", "index": 12, "title": "Buy milk", "description": "Two bottles", "done": false, "project_id": 3, "priority": 0, "percent_done": 0, "repeat_after": 0, "due_date": "0001-01-01T00:00:00Z", "start_date": "0001-01-01T00:00:00Z", "labels": null, "assignees": [{"id": 1, "username": "alex", "name": "Alex", "email": "alex@example.com"}], "reminders": null, "position": 65536, "bucket_id": 0, "created_by": {"id": 1, "username": "alex"}}, "base_url": "https://vikunja.example.com", "include_description": true}, "out": {"id": 7, "identifier": "DEMO-12", "title": "Buy milk", "done": false, "project_id": 3, "priority": 0, "percent_done": 0, "repeat_after": 0, "due_date": null, "start_date": null, "labels": [], "assignees": [{"id": 1, "username": "alex"}], "reminders": [], "url": "https://vikunja.example.com/tasks/7", "description": "Two bottles"}},
+        {"name": "an empty description and no lane are null", "in": {"task": {"id": 7, "identifier": "DEMO-12", "index": 12, "title": "Buy milk", "description": "", "done": false, "project_id": 3, "priority": 0, "percent_done": 0, "repeat_after": 0, "due_date": "0001-01-01T00:00:00Z", "start_date": "0001-01-01T00:00:00Z", "labels": null, "assignees": [{"id": 1, "username": "alex", "name": "Alex", "email": "alex@example.com"}], "reminders": null, "position": 65536, "bucket_id": 0, "created_by": {"id": 1, "username": "alex"}, "buckets": []}, "base_url": "https://vikunja.example.com", "include_description": true}, "out": {"id": 7, "identifier": "DEMO-12", "title": "Buy milk", "done": false, "project_id": 3, "priority": 0, "percent_done": 0, "repeat_after": 0, "due_date": null, "start_date": null, "labels": [], "assignees": [{"id": 1, "username": "alex"}], "reminders": [], "url": "https://vikunja.example.com/tasks/7", "description": null, "lane": null}},
+        {"name": "a write reply has no description", "in": {"task": {"id": 7, "identifier": "DEMO-12", "index": 12, "title": "Buy milk", "description": "Two bottles", "done": false, "project_id": 3, "priority": 0, "percent_done": 0, "repeat_after": 0, "due_date": "0001-01-01T00:00:00Z", "start_date": "0001-01-01T00:00:00Z", "labels": null, "assignees": [{"id": 1, "username": "alex", "name": "Alex", "email": "alex@example.com"}], "reminders": null, "position": 65536, "bucket_id": 0, "created_by": {"id": 1, "username": "alex"}, "buckets": []}, "base_url": "https://vikunja.example.com", "include_description": false}, "out": {"id": 7, "identifier": "DEMO-12", "title": "Buy milk", "done": false, "project_id": 3, "priority": 0, "percent_done": 0, "repeat_after": 0, "due_date": null, "start_date": null, "labels": [], "assignees": [{"id": 1, "username": "alex"}], "reminders": [], "url": "https://vikunja.example.com/tasks/7", "lane": null}},
+        {"name": "all fields set", "in": {"task": {"id": 7, "identifier": "DEMO-12", "index": 12, "title": "Buy milk", "description": "Two bottles", "done": true, "project_id": 3, "priority": 3, "percent_done": 0.5, "repeat_after": 86400, "due_date": "2026-08-01T09:00:00+02:00", "start_date": "2026-07-30T09:00:00+02:00", "labels": [{"id": 4, "title": "chore", "hex_color": "ff0000", "created_by": null}], "assignees": [{"id": 1, "username": "alex", "name": "Alex", "email": "alex@example.com"}], "reminders": [{"reminder": "2026-08-01T08:00:00+02:00"}], "position": 65536, "bucket_id": 0, "created_by": {"id": 1, "username": "alex"}, "buckets": [{"id": 9, "title": "Doing", "project_view_id": 2}]}, "base_url": "https://vikunja.example.com", "include_description": true}, "out": {"id": 7, "identifier": "DEMO-12", "title": "Buy milk", "done": true, "project_id": 3, "priority": 3, "assignees": [{"id": 1, "username": "alex"}], "url": "https://vikunja.example.com/tasks/7", "percent_done": 0.5, "repeat_after": 86400, "due_date": "2026-08-01T09:00:00+02:00", "start_date": "2026-07-30T09:00:00+02:00", "labels": [{"id": 4, "title": "chore"}], "reminders": [{"reminder": "2026-08-01T08:00:00+02:00"}], "description": "Two bottles", "lane": "Doing"}}
+      ]
+    },
+    {
+      "op": "task_row",
+      "about": "One row of a list. It states id, identifier, title, done, project_id, priority and url, and leaves out what is empty.",
+      "cases": [
+        {"name": "a row leaves out empty fields", "in": {"task": {"id": 7, "identifier": "DEMO-12", "index": 12, "title": "Buy milk", "description": "Two bottles", "done": false, "project_id": 3, "priority": 0, "percent_done": 0, "repeat_after": 0, "due_date": "0001-01-01T00:00:00Z", "start_date": "0001-01-01T00:00:00Z", "labels": null, "assignees": [{"id": 1, "username": "alex", "name": "Alex", "email": "alex@example.com"}], "reminders": null, "position": 65536, "bucket_id": 0, "created_by": {"id": 1, "username": "alex"}}, "base_url": "https://vikunja.example.com", "include_description": false}, "out": {"id": 7, "identifier": "DEMO-12", "title": "Buy milk", "done": false, "project_id": 3, "priority": 0, "assignees": [{"id": 1, "username": "alex"}], "url": "https://vikunja.example.com/tasks/7"}},
+        {"name": "a row with its description", "in": {"task": {"id": 7, "identifier": "DEMO-12", "index": 12, "title": "Buy milk", "description": "Two bottles", "done": false, "project_id": 3, "priority": 0, "percent_done": 0, "repeat_after": 0, "due_date": "0001-01-01T00:00:00Z", "start_date": "0001-01-01T00:00:00Z", "labels": null, "assignees": [{"id": 1, "username": "alex", "name": "Alex", "email": "alex@example.com"}], "reminders": null, "position": 65536, "bucket_id": 0, "created_by": {"id": 1, "username": "alex"}}, "base_url": "https://vikunja.example.com", "include_description": true}, "out": {"id": 7, "identifier": "DEMO-12", "title": "Buy milk", "done": false, "project_id": 3, "priority": 0, "assignees": [{"id": 1, "username": "alex"}], "url": "https://vikunja.example.com/tasks/7", "description": "Two bottles"}}
+      ]
+    },
+    {
+      "op": "relations",
+      "about": "The related tasks by kind. A task without an identifier gets one from the prefix of its neighbour in the same project. Under a project pin, other projects are left out.",
+      "cases": [
+        {"name": "grouped by kind, empty kinds left out", "in": {"task": {"id": 7, "identifier": "DEMO-12", "index": 12, "project_id": 3, "related_tasks": {"blocked": [{"id": 8, "title": "First", "done": false, "project_id": 3, "index": 13, "identifier": ""}], "related": [{"id": 9, "title": "Elsewhere", "done": true, "project_id": 4, "identifier": "OTHER-1", "description": "long"}], "subtask": []}}, "pinned_project": null}, "out": {"blocked": [{"id": 8, "title": "First", "done": false, "identifier": "DEMO-13"}], "related": [{"id": 9, "title": "Elsewhere", "done": true, "identifier": "OTHER-1"}]}},
+        {"name": "pinned project", "in": {"task": {"id": 7, "identifier": "DEMO-12", "index": 12, "project_id": 3, "related_tasks": {"blocked": [{"id": 8, "title": "First", "done": false, "project_id": 3, "index": 13, "identifier": ""}], "related": [{"id": 9, "title": "Elsewhere", "done": true, "project_id": 4, "identifier": "OTHER-1", "description": "long"}], "subtask": []}}, "pinned_project": 3}, "out": {"blocked": [{"id": 8, "title": "First", "done": false, "identifier": "DEMO-13"}]}},
+        {"name": "no relations", "in": {"task": {"id": 7, "related_tasks": null}, "pinned_project": null}, "out": {}}
+      ]
+    },
+    {
+      "op": "comment_summary",
+      "about": "A comment with its author.",
+      "cases": [
+        {"name": "full comment", "in": {"comment": {"id": 5, "comment": "Done.", "author": {"id": 1, "username": "alex", "name": "", "email": "alex@example.com"}, "created": "2026-08-01T09:00:00Z", "updated": "2026-08-01T09:00:00Z"}}, "out": {"id": 5, "comment": "Done.", "author": {"id": 1, "username": "alex"}, "created": "2026-08-01T09:00:00Z", "updated": "2026-08-01T09:00:00Z"}},
+        {"name": "zero dates and no author", "in": {"comment": {"id": 6, "comment": "x", "author": null, "created": "0001-01-01T00:00:00Z", "updated": "0001-01-01T00:00:00Z"}}, "out": {"id": 6, "comment": "x"}}
+      ]
+    },
+    {
+      "op": "project_summary",
+      "about": "A project, with what a caller needs to file a task.",
+      "cases": [
+        {"name": "top project", "in": {"project": {"id": 3, "title": "Demo", "identifier": "DEMO", "description": "", "owner": {"id": 1, "username": "alex"}, "parent_project_id": 0, "is_archived": false, "is_favorite": false, "views": [], "position": 1}}, "out": {"id": 3, "title": "Demo", "identifier": "DEMO", "owner": "alex", "is_archived": false, "is_favorite": false}}
+      ]
+    },
+    {
+      "op": "task_payload",
+      "about": "The body of a create or update. It states only what the caller stated; `none` clears a date or a repetition.",
+      "cases": [
+        {"name": "only the title", "in": {"title": "x", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": {"title": "x"}},
+        {"name": "nothing", "in": {"tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": {}},
+        {"name": "done as a boolean", "in": {"done": true, "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": {"done": true}},
+        {"name": "dates", "in": {"due_date": "2026-08-02", "start_date": "today", "end_date": "tonight", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": {"due_date": "2026-08-02T09:00:00+02:00", "start_date": "2026-08-01T09:00:00+02:00", "end_date": "2026-08-01T21:00:00+02:00"}},
+        {"name": "none clears a date", "in": {"due_date": "none", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": {"due_date": "0001-01-01T00:00:00Z"}},
+        {"name": "severity as priority", "in": {"priority": "P1", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": {"priority": 3}},
+        {"name": "percent", "in": {"percent_done": 50, "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": {"percent_done": 0.5}},
+        {"name": "reminders, absolute and before due", "in": {"reminders": ["2026-08-01T08:00:00+02:00"], "remind_before_due": "30m", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": {"reminders": [{"reminder": "2026-08-01T08:00:00+02:00"}, {"relative_to": "due_date", "relative_period": -1800}]}},
+        {"name": "clearing reminders wins", "in": {"clear_reminders": true, "remind_before_due": "1h", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": {"reminders": []}},
+        {"name": "repetition", "in": {"repeat_every": "1w", "repeat_mode": "monthly", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": {"repeat_after": 604800, "repeat_mode": 1}},
+        {"name": "none stops the repetition", "in": {"repeat_every": "none", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": {"repeat_after": 0}},
+        {"name": "other repeat modes", "in": {"repeat_mode": "from_current_date", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": {"repeat_mode": 2}},
+        {"name": "percent above 100", "in": {"percent_done": 101, "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "error": true},
+        {"name": "unknown repeat mode", "in": {"repeat_mode": "yearly", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "error": true},
+        {"name": "unreadable date", "in": {"due_date": "someday", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "error": true}
+      ]
+    }
+  ]
+}

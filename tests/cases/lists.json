@@ -1,0 +1,44 @@
+{
+  "about": "A list argument as callers really send it. kind `names` (labels, users) splits a string at commas and line breaks, never at spaces. `sentences` (checklist items) splits at line breaks only. `refs` (task references) also splits at spaces and gives digits as numbers.",
+  "groups": [
+    {
+      "op": "list_argument",
+      "about": "`<item>` tags and a JSON string are read in every kind.",
+      "cases": [
+        {"name": "null stays null", "in": {"value": null, "kind": "names"}, "out": null},
+        {"name": "a list passes", "in": {"value": ["chore", "kb"], "kind": "names"}, "out": ["chore", "kb"]},
+        {"name": "entries are trimmed, blanks dropped", "in": {"value": ["a", " b ", "", "  "], "kind": "names"}, "out": ["a", "b"]},
+        {"name": "one string is one item", "in": {"value": "bug", "kind": "names"}, "out": ["bug"]},
+        {"name": "commas split", "in": {"value": "chore, kb,content", "kind": "names"}, "out": ["chore", "kb", "content"]},
+        {"name": "a string with spaces is one label", "in": {"value": "good first issue", "kind": "names"}, "out": ["good first issue"]},
+        {"name": "comma wins over space", "in": {"value": "a, b c", "kind": "names"}, "out": ["a", "b c"]},
+        {"name": "line breaks split", "in": {"value": "chore\nkb\n", "kind": "names"}, "out": ["chore", "kb"]},
+        {"name": "item tags", "in": {"value": "<item>chore</item><item>help wanted</item>", "kind": "names"}, "out": ["chore", "help wanted"]},
+        {"name": "JSON list in a string", "in": {"value": "[\"chore\",\"kb\"]", "kind": "names"}, "out": ["chore", "kb"]},
+        {"name": "JSON string in a string", "in": {"value": "\"chore\"", "kind": "names"}, "out": ["chore"]},
+        {"name": "JSON numbers become names", "in": {"value": "[20, 23]", "kind": "names"}, "out": ["20", "23"]},
+        {"name": "bracket that is no JSON", "in": {"value": "[WIP]", "kind": "names"}, "out": ["[WIP]"]},
+        {"name": "run of digits is one item", "in": {"value": "202330", "kind": "names"}, "out": ["202330"]},
+        {"name": "a number is one item", "in": {"value": 20, "kind": "names"}, "out": ["20"]},
+        {"name": "empty string", "in": {"value": "", "kind": "names"}, "out": []},
+        {"name": "only spaces", "in": {"value": "   ", "kind": "names"}, "out": []},
+        {"name": "boolean", "in": {"value": true, "kind": "names"}, "error": true},
+        {"name": "fraction", "in": {"value": 1.5, "kind": "names"}, "error": true},
+        {"name": "number in a list", "in": {"value": [20], "kind": "names"}, "error": true},
+        {"name": "object", "in": {"value": {"a": "b", "c": "d"}, "kind": "names"}, "error": true},
+        {"name": "sentence keeps commas and spaces", "in": {"value": "Run the tests, then open the PR", "kind": "sentences"}, "out": ["Run the tests, then open the PR"]},
+        {"name": "sentences split at line breaks", "in": {"value": "first step\nsecond, step\n\n", "kind": "sentences"}, "out": ["first step", "second, step"]},
+        {"name": "sentences from JSON", "in": {"value": "[\"Run, then check\", \"Open the PR\"]", "kind": "sentences"}, "out": ["Run, then check", "Open the PR"]},
+        {"name": "sentences from item tags", "in": {"value": "<item>Run, then check</item><item>Open</item>", "kind": "sentences"}, "out": ["Run, then check", "Open"]},
+        {"name": "only spaces, sentences", "in": {"value": "   ", "kind": "sentences"}, "out": []},
+        {"name": "refs split at spaces", "in": {"value": "12 13", "kind": "refs"}, "out": [12, 13]},
+        {"name": "identifiers and commas", "in": {"value": "DEMO-1, DEMO-2 DEMO-3", "kind": "refs"}, "out": ["DEMO-1", "DEMO-2", "DEMO-3"]},
+        {"name": "one number", "in": {"value": 12, "kind": "refs"}, "out": [12]},
+        {"name": "one digit string", "in": {"value": "12", "kind": "refs"}, "out": [12]},
+        {"name": "mixed list", "in": {"value": [12, "DEMO-3", "14"], "kind": "refs"}, "out": [12, "DEMO-3", 14]},
+        {"name": "JSON refs", "in": {"value": "[12, \"DEMO-3\"]", "kind": "refs"}, "out": [12, "DEMO-3"]},
+        {"name": "boolean ref", "in": {"value": [true], "kind": "refs"}, "error": true}
+      ]
+    }
+  ]
+}
