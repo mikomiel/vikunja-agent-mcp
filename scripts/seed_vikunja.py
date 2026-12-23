@@ -143,7 +143,14 @@ def wait_until_up(base: str, seconds: int) -> None:
 def register(base: str, username: str) -> str:
     password = secrets.token_urlsafe(24)
     body = {"username": username, "email": f"{username}@example.com", "password": password}
-    request(base, "POST", "/api/v1/register", body=body)
+    for attempt in range(1, 6):
+        status, answer = call(base, "POST", "/api/v1/register", body=body)
+        if status != 500:
+            break
+        print(f"::warning title=register::{username} got 500 on attempt {attempt}")
+        time.sleep(1)
+    if status >= 300:
+        fail(f"register {username} -> {status}: {json.dumps(answer)[:500]}")
     return password
 
 
