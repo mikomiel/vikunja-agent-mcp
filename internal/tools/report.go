@@ -70,6 +70,7 @@ func runFileBug(ctx context.Context, s *board.Session, in fileBugArgs) (fileBugR
 	if err != nil {
 		return none, err
 	}
+	in.Project, in.Parent, in.DuplicateOf = given(in.Project), given(in.Parent), given(in.DuplicateOf)
 	title, err := bugTitle(in.Component, in.Summary)
 	if err != nil {
 		return none, err
@@ -93,15 +94,22 @@ func runFileBug(ctx context.Context, s *board.Session, in fileBugArgs) (fileBugR
 	}
 	body := newTask{Title: &title, Description: &description, Priority: &severity.Priority}
 	result := fileBugResult{Severity: name, Priority: severity.Priority, Relations: wanted}
+	var place func(taskID int64)
 	if severity.Lane != "" {
-		lane, err := s.Lane(ctx, project.ID, args.Ref(severity.Lane))
+		lane, err := s.PolicyLane(ctx, project.ID, severity.Lane)
 		// The bug counts more than its lane, so a board without this lane still gets it.
 		if refusal, ok := errors.AsType[*board.Error](err); ok {
 			result.LaneMove = &laneMove{Error: refusal.Error()}
 		} else if err != nil {
 			return none, err
 		} else {
-			result.LaneMove, body.BucketID = &laneMove{Title: lane.Title, BucketID: lane.ID}, &lane.ID
+			// Only a bug may be in such a lane, so the bug gets its label first.
+			place = func(taskID int64) {
+				result.LaneMove = &laneMove{Title: lane.Title, BucketID: lane.ID}
+				if err := s.Move(ctx, taskID, lane); err != nil {
+					result.LaneMove = &laneMove{Error: err.Error()}
+				}
+			}
 		}
 	}
 	result.PossibleDuplicates = possibleDuplicates(ctx, s, project.ID, title)
@@ -109,7 +117,7 @@ func runFileBug(ctx context.Context, s *board.Session, in fileBugArgs) (fileBugR
 	if err := s.Write(ctx, vikunja.CreateTask.With(project.ID), body, &made); err != nil {
 		return none, err
 	}
-	if result.Labels, made, err = finishTask(ctx, s, made, labels, wanted); err != nil {
+	if result.Labels, made, err = finishTask(ctx, s, made, labels, place, wanted); err != nil {
 		return none, err
 	}
 	result.Task = showTask(s, made)
@@ -148,7 +156,7 @@ func bugDescription(in fileBugArgs) (string, error) {
 		if strings.TrimSpace(one.text) == "" {
 			return "", fmt.Errorf("%s must not be blank", one.argument)
 		}
-		b.WriteString("<h3>" + one.heading + "</h3>" + richtext.ToHTML(one.text))
+		b.WriteString("<h3>" + one.heading + "</h3>" + richtext.SectionHTML(one.text))
 	}
 	steps := list(in.DoneWhen)
 	if len(steps) == 0 {
@@ -221,6 +229,7 @@ resolution says what was done, or why nothing is done. resolution_kind is fixed,
 
 func runResolveBug(ctx context.Context, s *board.Session, in resolveBugArgs) (resolveBugResult, error) {
 	var none resolveBugResult
+	in.DuplicateOf = given(in.DuplicateOf)
 	reason, kind := strings.TrimSpace(in.Resolution), strings.ToLower(strings.TrimSpace(in.ResolutionKind))
 	switch {
 	case reason == "":

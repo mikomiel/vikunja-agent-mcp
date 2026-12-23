@@ -88,7 +88,7 @@ func runFindDuplicates(ctx context.Context, s *board.Session, in findDuplicatesA
 	if in.Offset < 0 || in.MaxPairs < 1 || in.MaxPairs > maxPairs {
 		return none, fmt.Errorf("offset must not be negative, and max_pairs goes from 1 to %d", maxPairs)
 	}
-	project, err := s.ProjectOrBoard(ctx, in.Project)
+	project, err := s.ProjectOrBoard(ctx, given(in.Project))
 	if err != nil {
 		return none, err
 	}

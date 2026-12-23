@@ -46,7 +46,7 @@ func joined(pieces []piece) string {
 func ToMarkdown(document string) string {
 	// The Markdown is judged as WriteOver will read it.
 	stored := storedImages(document)
-	check := func(m string) string { return render(m, stored) }
+	check := func(m string) string { return render(m, writer{stored: stored}) }
 	var out []string
 	for _, b := range blocks(parse(document)) {
 		out = append(out, escape(b.pieces, check))

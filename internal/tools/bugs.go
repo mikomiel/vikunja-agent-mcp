@@ -91,7 +91,7 @@ func runListBugs(ctx context.Context, s *board.Session, in listBugsArgs) (listBu
 	}
 	component := strings.ToLower(strings.TrimSpace(text(in.Component)))
 	search := strings.ToLower(strings.TrimSpace(text(in.Search)))
-	project, err := s.ProjectOrBoard(ctx, in.Project)
+	project, err := s.ProjectOrBoard(ctx, given(in.Project))
 	if err != nil {
 		return none, err
 	}
