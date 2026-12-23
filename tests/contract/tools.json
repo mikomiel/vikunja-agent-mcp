@@ -1,0 +1,476 @@
+{
+  "tools": {
+    "vikunja_whoami": {
+      "read_only": true,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null}
+      },
+      "result": {
+        "actor": "string",
+        "vikunja_username": "string",
+        "display_name": "string",
+        "secret_key": "string",
+        "token_source": "string",
+        "token_length": "integer",
+        "projects_visible": "integer",
+        "vikunja_url": "string",
+        "account": "Account"
+      }
+    },
+    "vikunja_list_projects": {
+      "read_only": true,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "include_archived": {"types": ["boolean"], "default": false}
+      },
+      "result": {
+        "actor": "string",
+        "count": "integer",
+        "page": "integer",
+        "per_page": "integer",
+        "total": "integer",
+        "total_pages": "integer",
+        "truncated": "boolean",
+        "projects": "Project[]"
+      }
+    },
+    "vikunja_create_project": {
+      "admin": true,
+      "read_only": false,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "title": {"types": ["string"], "required": true},
+        "description": {"types": ["null", "string"], "default": null},
+        "parent_project_id": {"types": ["integer", "null"], "default": null},
+        "share_with_team": {"types": ["null", "string"], "default": null}
+      },
+      "result": {
+        "actor": "string",
+        "project": "Project",
+        "shared": "Share"
+      }
+    },
+    "vikunja_share_project": {
+      "admin": true,
+      "read_only": false,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "project": {"types": ["integer", "string"], "required": true},
+        "team": {"types": ["null", "string"], "default": null},
+        "username": {"types": ["null", "string"], "default": null},
+        "right": {"types": ["string"], "default": "admin"}
+      },
+      "result": {
+        "actor": "string",
+        "project_id": "integer",
+        "shared": "Share"
+      }
+    },
+    "vikunja_manage_team": {
+      "admin": true,
+      "read_only": false,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "action": {"types": ["string"], "default": "list"},
+        "team": {"types": ["null", "string"], "default": null},
+        "username": {"types": ["null", "string"], "default": null},
+        "description": {"types": ["null", "string"], "default": null}
+      },
+      "result": {
+        "actor": "string",
+        "teams": "Team[]",
+        "created": "TaskRef",
+        "team": "string",
+        "added": "string",
+        "removed": "string"
+      }
+    },
+    "vikunja_list_lanes": {
+      "read_only": true,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "project": {"types": ["integer", "null", "string"], "default": null}
+      },
+      "result": {
+        "actor": "string",
+        "project_id": "integer",
+        "view": "View",
+        "lanes": "Lane[]"
+      }
+    },
+    "vikunja_move_task": {
+      "read_only": false,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "task_id": {"types": ["integer", "string"], "required": true},
+        "lane": {"types": ["integer", "string"], "required": true},
+        "project": {"types": ["integer", "null", "string"], "default": null},
+        "comment": {"types": ["null", "string"], "default": null}
+      },
+      "result": {
+        "actor": "string",
+        "task": "Task",
+        "lane": "string",
+        "priority": "integer",
+        "comment_id": "integer"
+      }
+    },
+    "vikunja_list_tasks": {
+      "read_only": true,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "project": {"types": ["integer", "null", "string"], "default": null},
+        "include_done": {"types": ["boolean"], "default": false},
+        "due_before": {"types": ["null", "string"], "default": null},
+        "filter": {"types": ["null", "string"], "default": null},
+        "sort_by": {"types": ["string"], "default": "due_date"},
+        "page": {"types": ["integer"], "default": 1},
+        "limit": {"types": ["integer"], "default": 50},
+        "ready_only": {"types": ["boolean"], "default": false},
+        "search": {"types": ["null", "string"], "default": null},
+        "label": {"types": ["null", "string"], "default": null},
+        "lane": {"types": ["integer", "null", "string"], "default": null},
+        "parent": {"types": ["integer", "null", "string"], "default": null}
+      },
+      "result": {
+        "actor": "string",
+        "count": "integer",
+        "page": "integer",
+        "per_page": "integer",
+        "total": "integer",
+        "total_pages": "integer",
+        "truncated": "boolean",
+        "filter": "string",
+        "tasks": "Task[]",
+        "skipped_blocked": "Skipped[]"
+      }
+    },
+    "vikunja_get_task": {
+      "read_only": true,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "task_id": {"types": ["integer", "string"], "required": true}
+      },
+      "result": {
+        "actor": "string",
+        "task": "Task",
+        "relations": "object",
+        "subtask_progress": "string",
+        "checklist": "ChecklistItem[]",
+        "checklist_progress": "string",
+        "updated": "string"
+      }
+    },
+    "vikunja_create_task": {
+      "read_only": false,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "title": {"types": ["string"], "required": true},
+        "project": {"types": ["integer", "null", "string"], "default": null},
+        "description": {"types": ["null", "string"], "default": null},
+        "due_date": {"types": ["null", "string"], "default": null},
+        "priority": {"types": ["null", "string"], "default": null},
+        "labels": {"types": ["array", "null", "string"], "default": null},
+        "assignees": {"types": ["array", "null", "string"], "default": null},
+        "reminders": {"types": ["array", "null", "string"], "default": null},
+        "remind_before_due": {"types": ["null", "string"], "default": null},
+        "repeat_every": {"types": ["null", "string"], "default": null},
+        "repeat_mode": {"types": ["null", "string"], "default": null},
+        "lane": {"types": ["integer", "null", "string"], "default": null},
+        "create_project_if_missing": {"types": ["boolean"], "default": false},
+        "checklist": {"types": ["array", "null", "string"], "default": null},
+        "parent": {"types": ["integer", "null", "string"], "default": null},
+        "related_to": {"types": ["array", "integer", "null", "string"], "default": null},
+        "blocked_by": {"types": ["array", "integer", "null", "string"], "default": null}
+      },
+      "result": {
+        "actor": "string",
+        "created_project": "Project",
+        "labels": "AttachedLabel[]",
+        "assignees": "AssigneeChange",
+        "lane": "string",
+        "relations": "Relation[]",
+        "task": "Task"
+      }
+    },
+    "vikunja_update_task": {
+      "read_only": false,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "task_id": {"types": ["integer", "string"], "required": true},
+        "title": {"types": ["null", "string"], "default": null},
+        "description": {"types": ["null", "string"], "default": null},
+        "due_date": {"types": ["null", "string"], "default": null},
+        "start_date": {"types": ["null", "string"], "default": null},
+        "priority": {"types": ["null", "string"], "default": null},
+        "percent_done": {"types": ["integer", "null"], "default": null},
+        "reminders": {"types": ["array", "null", "string"], "default": null},
+        "remind_before_due": {"types": ["null", "string"], "default": null},
+        "clear_reminders": {"types": ["boolean"], "default": false},
+        "repeat_every": {"types": ["null", "string"], "default": null},
+        "repeat_mode": {"types": ["null", "string"], "default": null},
+        "project": {"types": ["integer", "null", "string"], "default": null},
+        "assignees": {"types": ["array", "null", "string"], "default": null},
+        "labels": {"types": ["array", "null", "string"], "default": null},
+        "remove_labels": {"types": ["array", "null", "string"], "default": null},
+        "lane": {"types": ["integer", "null", "string"], "default": null},
+        "replace_checklist": {"types": ["boolean"], "default": false}
+      },
+      "result": {
+        "actor": "string",
+        "assignees": "AssigneeChange",
+        "detached": "string[]",
+        "labels": "AttachedLabel[]",
+        "lane": "string",
+        "task": "Task"
+      }
+    },
+    "vikunja_complete_task": {
+      "read_only": false,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "task_id": {"types": ["integer", "string"], "required": true},
+        "done": {"types": ["boolean"], "default": true},
+        "comment": {"types": ["null", "string"], "default": null},
+        "pr": {"types": ["null", "string"], "default": null},
+        "force": {"types": ["boolean"], "default": false}
+      },
+      "result": {
+        "actor": "string",
+        "task": "Task",
+        "comment_id": "integer",
+        "pr": "string"
+      }
+    },
+    "vikunja_check_item": {
+      "read_only": false,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "task_id": {"types": ["integer", "string"], "required": true},
+        "item": {"types": ["integer", "string"], "required": true},
+        "checked": {"types": ["boolean"], "default": true},
+        "if_unchanged_since": {"types": ["null", "string"], "default": null}
+      },
+      "result": {
+        "actor": "string",
+        "task_id": "integer",
+        "task": "TaskRef",
+        "item": "ChecklistItem",
+        "changed": "boolean",
+        "checklist": "ChecklistItem[]",
+        "checklist_progress": "string",
+        "updated": "string"
+      }
+    },
+    "vikunja_delete_task": {
+      "read_only": false,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "task_id": {"types": ["integer", "string"], "required": true},
+        "confirm": {"types": ["boolean"], "default": false}
+      },
+      "result": {
+        "actor": "string",
+        "deleted": "TaskRef"
+      }
+    },
+    "vikunja_assign": {
+      "read_only": false,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "task_id": {"types": ["integer", "string"], "required": true},
+        "usernames": {"types": ["array"], "required": true},
+        "mode": {"types": ["string"], "default": "add"}
+      },
+      "result": {
+        "actor": "string",
+        "requested_mode": "string",
+        "changed": "string[]",
+        "task": "Task"
+      }
+    },
+    "vikunja_manage_labels": {
+      "read_only": false,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "action": {"types": ["string"], "default": "list"},
+        "task_id": {"types": ["integer", "null", "string"], "default": null},
+        "labels": {"types": ["array", "null", "string"], "default": null},
+        "confirm": {"types": ["boolean"], "default": false}
+      },
+      "result": {
+        "actor": "string",
+        "labels": "Label[]",
+        "task_id": "integer",
+        "task": "TaskRef",
+        "attached": "AttachedLabel[]",
+        "detached": "string[]",
+        "deleted": "Label[]",
+        "already_absent": "string[]"
+      }
+    },
+    "vikunja_comment": {
+      "read_only": false,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "task_id": {"types": ["integer", "string"], "required": true},
+        "comment": {"types": ["string"], "required": true}
+      },
+      "result": {
+        "actor": "string",
+        "task_id": "integer",
+        "task": "TaskRef",
+        "comment_id": "integer"
+      }
+    },
+    "vikunja_list_comments": {
+      "read_only": true,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "task_id": {"types": ["integer", "string"], "required": true},
+        "page": {"types": ["integer"], "default": 1},
+        "limit": {"types": ["integer"], "default": 50}
+      },
+      "result": {
+        "actor": "string",
+        "task_id": "integer",
+        "task": "TaskRef",
+        "count": "integer",
+        "page": "integer",
+        "per_page": "integer",
+        "total": "integer",
+        "total_pages": "integer",
+        "truncated": "boolean",
+        "comments": "Comment[]"
+      }
+    },
+    "vikunja_relate_tasks": {
+      "read_only": false,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "task_id": {"types": ["integer", "string"], "required": true},
+        "other_task_id": {"types": ["integer", "string"], "required": true},
+        "kind": {"types": ["string"], "default": "related"},
+        "remove": {"types": ["boolean"], "default": false}
+      },
+      "result": {
+        "actor": "string",
+        "related": "Relation",
+        "removed": "Relation",
+        "task": "TaskRef",
+        "other_task": "TaskRef"
+      }
+    },
+    "vikunja_find_duplicates": {
+      "read_only": true,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "project": {"types": ["integer", "null", "string"], "default": null},
+        "offset": {"types": ["integer"], "default": 0},
+        "max_pairs": {"types": ["integer"], "default": 30},
+        "label": {"types": ["string"], "default": "bug"}
+      },
+      "result": {
+        "status": "string"
+      }
+    },
+    "vikunja_file_bug": {
+      "read_only": false,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "component": {"types": ["string"], "required": true},
+        "summary": {"types": ["string"], "required": true},
+        "severity": {"types": ["string"], "required": true},
+        "evidence": {"types": ["string"], "required": true},
+        "impact": {"types": ["string"], "required": true},
+        "fix": {"types": ["string"], "required": true},
+        "found_while": {"types": ["string"], "required": true},
+        "labels": {"types": ["array", "null", "string"], "default": null},
+        "related_to": {"types": ["array", "integer", "null", "string"], "default": null},
+        "duplicate_of": {"types": ["integer", "null", "string"], "default": null},
+        "project": {"types": ["integer", "null", "string"], "default": null},
+        "done_when": {"types": ["array", "null", "string"], "default": null},
+        "parent": {"types": ["integer", "null", "string"], "default": null}
+      },
+      "result": {
+        "actor": "string",
+        "severity": "string",
+        "priority": "integer",
+        "labels_attached": "AttachedLabel[]",
+        "lane_move": "LaneMove",
+        "relations": "Relation[]",
+        "possible_duplicates": "object",
+        "task": "Task"
+      }
+    },
+    "vikunja_list_bugs": {
+      "read_only": true,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "severity": {"types": ["null", "string"], "default": null},
+        "component": {"types": ["null", "string"], "default": null},
+        "include_done": {"types": ["boolean"], "default": false},
+        "include_description": {"types": ["boolean"], "default": false},
+        "project": {"types": ["integer", "null", "string"], "default": null},
+        "page": {"types": ["integer"], "default": 1},
+        "limit": {"types": ["integer"], "default": 100},
+        "ready_only": {"types": ["boolean"], "default": false},
+        "search": {"types": ["null", "string"], "default": null}
+      },
+      "result": {
+        "actor": "string",
+        "project_id": "integer",
+        "count": "integer",
+        "page": "integer",
+        "per_page": "integer",
+        "total": "integer",
+        "total_pages": "integer",
+        "truncated": "boolean",
+        "by_severity": "object",
+        "by_severity_partial": "boolean",
+        "stale_in_progress": "integer",
+        "bugs": "Bug[]",
+        "skipped_blocked": "Skipped[]"
+      }
+    },
+    "vikunja_resolve_bug": {
+      "read_only": false,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "task_id": {"types": ["integer", "string"], "required": true},
+        "resolution": {"types": ["string"], "required": true},
+        "resolution_kind": {"types": ["string"], "default": "fixed"},
+        "duplicate_of": {"types": ["integer", "null", "string"], "default": null},
+        "reopen": {"types": ["boolean"], "default": false},
+        "pr": {"types": ["null", "string"], "default": null}
+      },
+      "result": {
+        "actor": "string",
+        "resolution_kind": "string",
+        "comment_id": "integer",
+        "relations": "Relation[]",
+        "pr": "string",
+        "task": "Task"
+      }
+    }
+  },
+  "shapes": {
+    "Account": ["id", "username", "kind", "owner_id"],
+    "Task": ["id", "title", "done", "project_id", "due_date", "start_date", "priority", "percent_done", "repeat_after", "labels", "assignees", "reminders", "identifier", "url", "description", "lane"],
+    "TaskRef": ["id", "identifier", "title", "name"],
+    "Project": ["id", "title", "identifier", "description", "owner", "parent_project_id", "is_archived", "is_favorite"],
+    "Share": ["team", "team_id", "username", "right"],
+    "Team": ["id", "name", "members"],
+    "View": ["id", "title"],
+    "Lane": ["id", "title", "count", "position"],
+    "Label": ["id", "title"],
+    "AttachedLabel": ["id", "title", "created"],
+    "AssigneeChange": ["mode", "usernames"],
+    "Relation": ["task_id", "other_task_id", "kind", "inverse_on_other_task"],
+    "Skipped": ["identifier", "lane", "blocked_by", "reason"],
+    "ChecklistItem": ["index", "text", "checked"],
+    "Comment": ["id", "author", "comment", "created", "updated"],
+    "LaneMove": ["title", "bucket_id"],
+    "Bug": ["id", "identifier", "title", "component", "severity", "done", "labels", "url", "lane", "age_days", "last_activity_days", "description"]
+  }
+}
