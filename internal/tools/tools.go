@@ -59,6 +59,11 @@ func NewServer(program *mcp.Implementation, backend Backend) (*mcp.Server, error
 		add(server, backend, fileBug),
 		add(server, backend, resolveBug),
 		add(server, backend, findDuplicates),
+		add(server, backend, addComment),
+		add(server, backend, moveTask),
+		add(server, backend, relateTasks),
+		add(server, backend, manageLabels),
+		add(server, backend, listLanes),
 	)
 }
 
@@ -144,6 +149,7 @@ func call[A, R any](ctx context.Context, backend Backend, tool tool[A, R], raw [
 		Actors:   backend.Actors,
 		Actor:    actor,
 		Turns:    backend.turns,
+		Log:      backend.Log.With("tool", tool.name),
 	}, in.Own)
 	return result, err
 }

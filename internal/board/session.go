@@ -4,6 +4,7 @@ package board
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -21,6 +22,7 @@ type Session struct {
 	Actors   *config.Actors
 	Actor    config.Actor
 	Turns    *Turns
+	Log      *slog.Logger // The log of the server, which names the tool of this call.
 
 	projects []vikunja.Project // Those this call may see, once they are read.
 }

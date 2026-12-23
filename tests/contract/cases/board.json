@@ -23,6 +23,40 @@
       "after": {"tasks": {"DEMO-1": {"done": true, "lane": "Done", "comments": {"$exact": ["<p>Started</p>"]}}}}
     },
     {
+      "name": "an empty reference of a lane or a label call is the same as none",
+      "difference": 35,
+      "config": ["project = 'Demo'"],
+      "board": {"tasks": [{"title": "Work"}]},
+      "steps": [
+        {"tool": "vikunja_list_lanes", "args": {"project": ""}, "expect": {"project_id": "${Demo}"}},
+        {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "Doing", "project": ""}, "expect": {"lane": "Doing"}},
+        {"tool": "vikunja_manage_labels", "args": {"action": "attach", "task_id": "", "labels": ["bug"]}, "error": ["needs task_id and labels"]}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing"}}}
+    },
+    {
+      "name": "move_task takes the board of the config file only by its whole name",
+      "difference": 23,
+      "config": ["project = 'Gard'"],
+      "board": {"projects": [{"title": "Garden", "identifier": "GRD", "tasks": [{"title": "Elsewhere"}]}]},
+      "steps": [
+        {"tool": "vikunja_move_task", "args": {"task_id": "GRD-1", "lane": "Doing"},
+         "error": ["Gard"], "expect": {"code": "configuration"}}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "move_task refuses a task that belongs to another project than the lanes",
+      "difference": 15,
+      "config": ["project = 'Demo'"],
+      "board": {"projects": [{"title": "Garden", "identifier": "GRD", "tasks": [{"title": "Elsewhere"}]}]},
+      "steps": [
+        {"tool": "vikunja_move_task", "args": {"task_id": "GRD-1", "lane": "Doing"}, "error": ["GRD-1", "Garden", "Demo"]},
+        {"tool": "vikunja_move_task", "args": {"task_id": "GRD-1", "lane": "Doing", "project": "Garden"}, "expect": {"lane": "Doing"}}
+      ],
+      "after": {"tasks": {"GRD-1": {"lane": "Doing"}}}
+    },
+    {
       "name": "the lane of a severity sets its priority",
       "config": ["[severities.P1]", "priority = 3", "lane = 'P1'"],
       "board": {"lanes": ["P1"], "tasks": [{"title": "Crash", "labels": ["bug"]}]},
@@ -48,7 +82,7 @@
           "task_id": "${DEMO-1}", "task": {"identifier": "DEMO-1"}, "count": 2, "page": 1, "per_page": 50, "total": 2, "total_pages": 1, "truncated": false,
           "comments": {"$exact": [{"comment": "First", "author": {"username": "${me}"}}, {"comment": "Second"}]}
         }},
-        {"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1", "limit": 1, "page": 2}, "expect": {"count": 1, "comments": [{"comment": "Second"}]}}
+        {"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1", "limit": 1, "page": 2}, "expect": {"count": 1, "page": 2, "total": 2, "total_pages": 2}}
       ]
     },
     {
@@ -63,6 +97,17 @@
         {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["fresh", "never was"], "confirm": true}, "expect": {"deleted": [{"title": "fresh"}], "already_absent": ["never was"]}}
       ],
       "after": {"labels": {"$exact": ["docs", "old"]}, "tasks": {"DEMO-1": {"labels": {"$exact": ["old"]}}}}
+    },
+    {
+      "name": "a label spelled exactly as given wins over a similar one",
+      "difference": 21,
+      "account": "user",
+      "board": {"labels": ["Docs", "docs"], "tasks": [{"title": "Work", "labels": ["Docs", "docs"]}]},
+      "steps": [
+        {"tool": "vikunja_manage_labels", "args": {"action": "detach", "task_id": "DEMO-1", "labels": ["docs"]}, "expect": {"detached": ["docs"]}},
+        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["docs"], "confirm": true}, "expect": {"deleted": [{"title": "docs"}]}}
+      ],
+      "after": {"labels": {"$exact": ["Docs"]}, "tasks": {"DEMO-1": {"labels": {"$exact": ["Docs"]}}}}
     },
     {
       "name": "a bot cannot delete a label that its owner made",
