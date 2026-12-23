@@ -147,6 +147,55 @@
       ]
     },
     {
+      "name": "the pin hides the tasks of other projects, but not that they are open",
+      "difference": 33,
+      "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
+      "board": {
+        "tasks": [{"title": "Waits"}],
+        "projects": [
+          {
+            "title": "Garden",
+            "identifier": "GRD",
+            "tasks": [{"title": "Far away"}, {"title": "Closed far away", "done": true}]
+          }
+        ]
+      },
+      "steps": [
+        {"api": ["POST", "/tasks/${DEMO-1}/relations", {"other_task_id": "${GRD-1}", "relation_kind": "blocked"}]},
+        {"api": ["POST", "/tasks/${DEMO-1}/relations", {"other_task_id": "${GRD-1}", "relation_kind": "subtask"}]},
+        {"api": ["POST", "/tasks/${DEMO-1}/relations", {"other_task_id": "${GRD-2}", "relation_kind": "subtask"}]},
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"ready_only": true},
+          "expect": {
+            "count": 0,
+            "skipped_blocked": {"$exact": [{"identifier": "DEMO-1", "blocked_by": {"$exact": [{"$contains": "1 outside"}]}}]}
+          }
+        },
+        {
+          "tool": "vikunja_get_task",
+          "args": {"task_id": "DEMO-1"},
+          "expect": {"relations": {"$exact": {}}, "subtask_progress": "1/2"}
+        }
+      ]
+    },
+    {
+      "name": "a parent lists its subtasks in all projects, and those of its project with ready_only",
+      "board": {
+        "tasks": [{"title": "Epic", "relations": {"subtask": ["Near"]}}, {"title": "Near"}],
+        "projects": [{"title": "Garden", "identifier": "GRD", "tasks": [{"title": "Far away"}]}]
+      },
+      "steps": [
+        {"api": ["POST", "/tasks/${DEMO-1}/relations", {"other_task_id": "${GRD-1}", "relation_kind": "subtask"}]},
+        {"tool": "vikunja_list_tasks", "args": {"parent": "DEMO-1"}, "expect": {"count": 2}},
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"parent": "DEMO-1", "ready_only": true},
+          "expect": {"tasks": {"$exact": [{"identifier": "DEMO-2"}]}}
+        }
+      ]
+    },
+    {
       "name": "an empty reference is the same as none, and a number is never part of a name",
       "board": {"lanes": ["P0"], "tasks": [{"title": "One"}]},
       "steps": [
