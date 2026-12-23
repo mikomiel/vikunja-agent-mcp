@@ -131,8 +131,11 @@ class Vikunja:
         if self.fake:
             self.control("DELETE", "state")
             return
-        for project in self.projects():
-            self.api("DELETE", f"/projects/{project['id']}")
+        # A project in the trash keeps its identifier, so the next case could not use it. A
+        # project goes to the trash with those below it, so the newest one goes first.
+        for number in sorted((one["id"] for one in self.projects()), reverse=True):
+            self.api("DELETE", f"/projects/{number}")
+            self.api("DELETE", f"/projects/{number}/permanent")
         for label in self.rows("/labels"):
             self.api("DELETE", f"/labels/{label['id']}")
         for inbox in self.projects(inbox=True):
