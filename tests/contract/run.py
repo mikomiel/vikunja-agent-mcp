@@ -362,7 +362,7 @@ class Server:
     def tools(self) -> list[Any]:
         return self.send("tools/list", {})["tools"]
 
-    def call(self, tool: str, args: dict[str, Any]) -> tuple[Any, bool]:
+    def call(self, tool: str, args: dict[str, Any] | None) -> tuple[Any, bool]:
         """What the tool answered, and whether it is an error."""
         result = self.send("tools/call", {"name": tool, "arguments": args})
         failed = bool(result.get("isError"))
@@ -670,7 +670,7 @@ class Runner:
     def call(self, server: Server, step: dict[str, Any], names: dict[str, Any], at: str) -> None:
         args = fill(step.get("args", {}), names)
         if self.options.actor:
-            args.setdefault("actor", self.options.actor)
+            args = {"actor": self.options.actor} | (args or {})
         started = time.monotonic()
         result, failed = server.call(step["tool"], args)
         took = time.monotonic() - started

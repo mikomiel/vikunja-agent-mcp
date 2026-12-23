@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"runtime/debug"
 	"strings"
 	"time"
@@ -31,10 +32,13 @@ type Backend struct {
 	Actors   *config.Actors
 	Client   *vikunja.Client
 	Log      *slog.Logger
+
+	turns *board.Turns
 }
 
 // NewServer returns a server with all tools. It reads nothing from Vikunja.
 func NewServer(program *mcp.Implementation, backend Backend) (*mcp.Server, error) {
+	backend.turns = board.NewTurns()
 	server := mcp.NewServer(program, &mcp.ServerOptions{
 		Instructions: strings.TrimSpace(instructions + " " + backend.Policy.Instructions),
 		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
@@ -45,6 +49,8 @@ func NewServer(program *mcp.Implementation, backend Backend) (*mcp.Server, error
 		add(server, backend, listTasks),
 		add(server, backend, getTask),
 		add(server, backend, listComments),
+		add(server, backend, createTask),
+		add(server, backend, updateTask),
 	)
 }
 
@@ -129,8 +135,37 @@ func call[A, R any](ctx context.Context, backend Backend, tool tool[A, R], raw [
 		Policy:   backend.Policy,
 		Actors:   backend.Actors,
 		Actor:    actor,
+		Turns:    backend.turns,
 	}, in.Own)
 	return result, err
+}
+
+// partialError is a failure after the first change, with fields that say what is there now.
+type partialError struct {
+	cause  error
+	fields map[string]any
+}
+
+func (e *partialError) Error() string { return e.cause.Error() }
+func (e *partialError) Unwrap() error { return e.cause }
+
+// partial names the task and the step at which a call stopped.
+func partial(task vikunja.Task, step string, cause error) *partialError {
+	return &partialError{cause, map[string]any{"task_id": task.ID, "identifier": task.Identifier, "failed_step": step}}
+}
+
+// stopped explains an error after the changes in made. An error before the first change stays as it
+// is.
+func stopped(task vikunja.Task, step string, made []string, err error) error {
+	if err == nil || len(made) == 0 {
+		return err
+	}
+	advice := "Read the task, and then do only what is missing"
+	if step == "read" {
+		advice = "Everything was written, so do not repeat the call"
+	}
+	return partial(task, step, fmt.Errorf("%s was changed (%s), but the step %q failed: %w. %s",
+		task.Identifier, strings.Join(made, ", "), step, err, advice))
 }
 
 // codeOf names a failure for a program. A failure that states no code is a mistake in the arguments.
@@ -146,7 +181,12 @@ func codeOf(err error) string {
 }
 
 func failure(err error) (*mcp.CallToolResult, error) {
-	return reply(map[string]string{"error": err.Error(), "code": codeOf(err)}, true)
+	fields := map[string]any{}
+	if partial, ok := errors.AsType[*partialError](err); ok {
+		maps.Copy(fields, partial.fields)
+	}
+	fields["error"], fields["code"] = err.Error(), codeOf(err)
+	return reply(fields, true)
 }
 
 func reply(fields any, failed bool) (*mcp.CallToolResult, error) {

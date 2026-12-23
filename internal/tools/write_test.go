@@ -1,0 +1,140 @@
+package tools_test
+
+import (
+	json "encoding/json/v2"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// Calls that use a new label at the same time make it once.
+func TestANewLabelIsMadeOnce(t *testing.T) {
+	var made atomic.Int32
+	var seen atomic.Bool // Vikunja shows a new label to other accounts when it is on a task.
+	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/tasks/7"):
+			fmt.Fprint(w, `{"id":7,"project_id":3,"identifier":"DEMO-1"}`)
+		case r.Method == "POST" && r.URL.Path == "/api/v2/labels":
+			time.Sleep(20 * time.Millisecond)
+			fmt.Fprintf(w, `{"id":%d,"title":"docs"}`, 4+made.Add(1))
+		case strings.HasSuffix(r.URL.Path, "/tasks/7/labels"):
+			time.Sleep(20 * time.Millisecond)
+			seen.Store(true)
+			fmt.Fprint(w, `{}`)
+		case r.Method == "GET" && seen.Load():
+			fmt.Fprint(w, `{"items":[{"id":5,"title":"docs"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+		case r.Method == "GET":
+			fmt.Fprint(w, `{"items":[],"page":1,"per_page":50,"total":0,"total_pages":0}`)
+		default:
+			fmt.Fprint(w, `{}`)
+		}
+	})
+	docs := call{"vikunja_update_task", map[string]any{"task_id": 7, "labels": []string{"docs"}}}
+	together(t, session, docs, docs, docs)
+	if made.Load() != 1 {
+		t.Errorf("the label was made %d times", made.Load())
+	}
+}
+
+func TestAMissingProjectIsMadeOnce(t *testing.T) {
+	var made atomic.Int32
+	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "POST" && r.URL.Path == "/api/v2/projects":
+			time.Sleep(20 * time.Millisecond)
+			fmt.Fprintf(w, `{"id":%d,"title":"Garden"}`, 4+made.Add(1))
+		case r.URL.Path == "/api/v2/projects" && made.Load() > 0:
+			fmt.Fprint(w, `{"items":[{"id":5,"title":"Garden"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+		case r.URL.Path == "/api/v2/projects":
+			fmt.Fprint(w, `{"items":[],"page":1,"per_page":50,"total":0,"total_pages":0}`)
+		default:
+			fmt.Fprint(w, `{"id":7,"project_id":5,"identifier":"GARDEN-1"}`)
+		}
+	})
+	water := call{"vikunja_create_task", map[string]any{"title": "Water", "project": "Garden", "create_project_if_missing": true}}
+	together(t, session, water, water, water)
+	if made.Load() != 1 {
+		t.Errorf("the project was made %d times", made.Load())
+	}
+}
+
+// oneTask is a Vikunja with one task and the lanes P1 and P2. A write lands some time after its
+// request, and one whose body contains late lands last.
+type oneTask struct {
+	lock   sync.Mutex
+	fields map[string]any
+	late   string
+}
+
+func (o *oneTask) field(name string) any {
+	o.lock.Lock()
+	defer o.lock.Unlock()
+	return o.fields[name]
+}
+
+func (o *oneTask) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	content, _ := io.ReadAll(r.Body)
+	switch strings.TrimPrefix(r.URL.Path, "/api/v2") {
+	case "/projects/3/views":
+		fmt.Fprint(w, `{"items":[{"id":9,"view_kind":"kanban"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+		return
+	case "/projects/3/views/9/buckets/tasks":
+		fmt.Fprint(w, `{"items":[{"id":1,"title":"P1"},{"id":2,"title":"P2"}]}`)
+		return
+	}
+	if r.Method != "GET" {
+		time.Sleep(30 * time.Millisecond)
+		if strings.Contains(string(content), o.late) {
+			time.Sleep(60 * time.Millisecond)
+		}
+	}
+	o.lock.Lock()
+	defer o.lock.Unlock()
+	if r.Method != "GET" {
+		_ = json.Unmarshal(content, &o.fields) // The test then misses the change.
+	}
+	_ = json.MarshalWrite(w, o.fields)
+}
+
+// A lane is two writes, and nobody asked for the lane of one call with the priority of another one.
+func TestALaneKeepsItsPriority(t *testing.T) {
+	stored := &oneTask{late: `"bucket_id":1`, fields: map[string]any{
+		"id": 7, "project_id": 3, "identifier": "DEMO-1", "labels": []any{map[string]any{"id": 4, "title": "bug"}},
+	}}
+	session := connected(t, nil, stored.ServeHTTP)
+	together(t, session,
+		call{"vikunja_update_task", map[string]any{"task_id": 7, "lane": "P1"}},
+		call{"vikunja_update_task", map[string]any{"task_id": 7, "lane": "P2"}})
+	if got := fmt.Sprint(stored.field("bucket_id"), stored.field("priority")); got != "1 3" && got != "2 2" {
+		t.Errorf("the lane and the priority are %s", got)
+	}
+}
+
+type call struct {
+	tool      string
+	arguments map[string]any
+}
+
+// together makes calls that overlap, in this order, and all have to succeed.
+func together(t *testing.T, session *mcp.ClientSession, calls ...call) {
+	t.Helper()
+	var running sync.WaitGroup
+	for i, one := range calls {
+		running.Go(func() {
+			time.Sleep(time.Duration(i) * 5 * time.Millisecond)
+			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: one.tool, Arguments: one.arguments})
+			if err != nil || result.IsError {
+				t.Errorf("got %+v and %v", result, err)
+			}
+		})
+	}
+	running.Wait()
+}

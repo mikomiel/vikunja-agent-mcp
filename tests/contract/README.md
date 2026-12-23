@@ -82,7 +82,7 @@ Its tasks are `DEMO-1`, `DEMO-2` and so on, in the order of the list. Descriptio
 
 ## A step
 
-- `tool` with `args`, and `expect` for the result. `save` keeps the result under a name.
+- `tool` with `args` (which may be `null`), and `expect` for the result. `save` keeps the result under a name.
 - With `error`, the call must fail and its message must contain each of the texts. `expect` then
   looks at the other fields of the error, such as `code`. The texts are codes, identifiers and names from the call,
   so that a server can choose its own wording.

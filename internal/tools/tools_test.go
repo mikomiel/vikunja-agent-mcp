@@ -143,9 +143,13 @@ func TestCallsThatAreRefused(t *testing.T) {
 		arguments  map[string]any
 		contains   string
 	}{
-		{"an unknown argument", "vikunja_list_projects", nil, map[string]any{"lable": "bug"}, `vikunja_list_projects: unknown argument \"lable\"`},
+		{"an unknown argument", "vikunja_create_task", nil, map[string]any{"title": "x", "lable": "bug"}, `vikunja_create_task: unknown argument \"lable\"`},
 		{"no actor", "vikunja_whoami", two, nil, "actor is required"},
 		{"page zero", "vikunja_list_tasks", nil, map[string]any{"page": 0}, "above zero"},
+		{"a blank title", "vikunja_create_task", nil, map[string]any{"title": " "}, "title is required"},
+		{"an unreadable date", "vikunja_create_task", nil, map[string]any{"title": "x", "due_date": "someday"}, "due_date"},
+		{"no reminder in a new task", "vikunja_create_task", nil, map[string]any{"title": "x", "reminders": "none"}, "clear_reminders"},
+		{"no reminder among others", "vikunja_update_task", nil, map[string]any{"task_id": 1, "reminders": []string{"tomorrow", "Null"}}, "clear_reminders"},
 		{"a lane without a project", "vikunja_list_tasks", nil, map[string]any{"lane": "Doing"}, "lane needs a project"},
 		{"no task", "vikunja_get_task", nil, nil, "argument task_id is required"},
 	} {
