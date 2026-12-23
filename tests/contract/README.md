@@ -27,6 +27,9 @@ that there is nothing to lose, and refuses to start, before any change, unless t
 exactly one project, the Inbox, without tasks and shares, and no labels and no projects in the
 trash. Teams, saved filters and the trash for tasks are neither checked nor emptied.
 
+CI runs that throwaway Vikunja on Postgres, not on SQLite, because on SQLite a request that meets
+one of Vikunja's background writes can fail with `database is locked`.
+
 It leaves out the cases that need the fake to misbehave; a run that leaves out every case fails.
 The docstring of `run.py` lists the variables that it reads. The driver removes the tokens that it
 knows from the server log and from the reasons it prints.
