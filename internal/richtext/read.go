@@ -73,20 +73,11 @@ func parse(document string) *html.Node {
 func paragraphs(document string) []*html.Node {
 	var text strings.Builder
 	z := html.NewTokenizer(strings.NewReader(document))
-	// The dropped element that is open, and how many of its name are.
-	skipped, depth := "", 0
+	var hidden hiding
 	for kind := z.Next(); kind != html.ErrorToken; kind = z.Next() {
 		token := z.Token()
 		switch {
-		case depth > 0:
-			if token.Data == skipped && kind == html.StartTagToken {
-				depth++
-			} else if token.Data == skipped && kind == html.EndTagToken {
-				depth--
-			}
-		// An input has no content, and a browser ignores a head in a body.
-		case kind == html.StartTagToken && dropped[token.Data] && token.Data != "input" && token.Data != "head":
-			skipped, depth = token.Data, 1
+		case hidden.hides(kind, token):
 		case kind == html.TextToken:
 			text.WriteString(token.Data)
 		case blockTags[token.Data] || token.Data == "br":
@@ -152,6 +143,31 @@ var blockTags = map[string]bool{
 var dropped = map[string]bool{
 	"script": true, "style": true, "template": true, "iframe": true, "object": true,
 	"noscript": true, "input": true, "head": true, "title": true,
+}
+
+// hiding follows the tokens of a document through its dropped elements.
+type hiding struct {
+	// The dropped element that is open, and how many of its name are.
+	name  string
+	depth int
+}
+
+// hides reports whether the token belongs to a dropped element.
+func (h *hiding) hides(kind html.TokenType, token html.Token) bool {
+	switch {
+	case h.depth > 0:
+		if token.Data == h.name && kind == html.StartTagToken {
+			h.depth++
+		} else if token.Data == h.name && kind == html.EndTagToken {
+			h.depth--
+		}
+		return true
+	// An input has no content, and a browser ignores a head in a body.
+	case kind == html.StartTagToken && dropped[token.Data] && token.Data != "input" && token.Data != "head":
+		h.name, h.depth = token.Data, 1
+		return true
+	}
+	return false
 }
 
 // holdsBlock reports a block inside n. What a dropped element holds is no part

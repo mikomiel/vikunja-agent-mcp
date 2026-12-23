@@ -46,7 +46,8 @@ func scan(document string) []taskItem {
 		return open[len(open)-1]
 	}
 	z := html.NewTokenizer(strings.NewReader(document))
-	offset, skip := 0, false
+	offset := 0
+	var hidden hiding
 	for {
 		kind := z.Next()
 		if kind == html.ErrorToken {
@@ -55,14 +56,16 @@ func scan(document string) []taskItem {
 		start := offset
 		offset += len(z.Raw())
 		token := z.Token()
+		if hidden.hides(kind, token) {
+			continue
+		}
 		if i := innermost(); i >= 0 {
-			if kind == html.TextToken && !skip {
+			if kind == html.TextToken {
 				texts[i].WriteString(token.Data)
 			} else if kind != html.TextToken && slices.Contains(itemTags, token.Data) {
 				texts[i].WriteByte(' ')
 			}
 		}
-		skip = kind == html.StartTagToken && (token.Data == "script" || token.Data == "style")
 		if token.Data != "li" {
 			continue
 		}
