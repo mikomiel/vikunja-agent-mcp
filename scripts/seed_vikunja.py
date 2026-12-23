@@ -5,12 +5,14 @@ Run it only against an instance you are going to delete: it registers users with
 passwords. It needs Python 3.12 and nothing outside the standard library, so a server written
 in any language can be tested with its output:
 
-    VIKUNJA_URL, VIKUNJA_TOKEN, VIKUNJA_SETUP_TOKEN, VIKUNJA_USERNAME, VIKUNJA_SECOND_USERNAME
+    VIKUNJA_URL, VIKUNJA_TOKEN, VIKUNJA_SETUP_TOKEN, VIKUNJA_USERNAME, VIKUNJA_SECOND_USERNAME,
+    VIKUNJA_BOT_USERNAME, VIKUNJA_BOT_TOKEN, VIKUNJA_BOT_ADMIN_TOKEN
 
 CALLS lists the REST calls the server makes and the token permissions each one needs;
 ADMIN_CALLS lists those of the opt-in tools. VIKUNJA_TOKEN, for the server under test, gets the
-permissions of CALLS only. VIKUNJA_SETUP_TOKEN, for a test driver, can also create, share and
-delete projects. Neither account holds a project besides its Inbox.
+permissions of CALLS only. VIKUNJA_SETUP_TOKEN, for a test driver, holds those of CALLS,
+ADMIN_CALLS and SETUP_CALLS. VIKUNJA_BOT_TOKEN and VIKUNJA_BOT_ADMIN_TOKEN belong to a bot of
+the first account. Neither person holds a project besides their Inbox, and the bot holds none.
 
 --probe uses other accounts to check that each listed permission is needed by exactly the calls
 that name it, for a personal token and for a bot token, and how refusals and bots behave.
@@ -31,6 +33,7 @@ import urllib.request
 
 OWNER = "contract-owner"
 SECOND = "alex"
+BOT = "bot-contract"
 
 # (method, path, permissions, body), in an order in which each call can run.
 # {name} in a path, or "{name}" as a body value, is an id saved by the setup or an earlier call.
@@ -81,8 +84,18 @@ ADMIN_CALLS = [
      {"username": "{second}", "permission": 1}),
 ]
 
-# What a test driver needs on top, to remove the projects it made.
-SETUP_CALLS = [("DELETE", "/projects/{project}", "projects.delete", None)]
+# What a test driver needs on top, to prepare a board and to remove the projects it made.
+SETUP_CALLS = [
+    ("GET", "/projects/{project}/users", "projects_users.read_all", None),
+    ("DELETE", "/projects/{project}/users/{second}", "projects_users.delete", None),
+    ("GET", "/projects/{project}/teams", "projects_teams.read_all", None),
+    ("GET", "/projects/{project}/views", "projects_views.read_all", None),
+    ("GET", "/projects/{project}/views/{view}/buckets", "projects.views_buckets", None),
+    ("POST", "/projects/{project}/views/{view}/buckets", "projects.views_buckets_create",
+     {"title": "Demo"}),
+    ("DELETE", "/projects/{project}/views/{view}", "projects_views.delete", None),
+    ("DELETE", "/projects/{project}", "projects.delete", None),
+]
 
 # No proxy: the instance is on this machine, and the requests carry credentials.
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -314,12 +327,16 @@ def check_bot(base: str, session: str, bot_id: int, owner: str) -> None:
         fail(f"a project that a bot creates belongs to {made['owner']['username']}")
 
 
+def create_bot(base: str, session: str, username: str) -> int:
+    body = {"username": username}
+    return request(base, "POST", "/api/v2/user/bots", token=session, body=body)["id"]
+
+
 def check_calls(base: str) -> None:
     """Check the listed permissions with tokens of a personal account and of its bot."""
     owner, second, bot = "probe-owner", "probe-alex", "bot-probe"
     session = open_session(base, owner, second)
-    body = {"username": bot}
-    bot_id = request(base, "POST", "/api/v2/user/bots", token=session, body=body)["id"]
+    bot_id = create_bot(base, session, bot)
     for owner_id in (None, bot_id):
         project = new_project(base, session, "Demo", second)
         if owner_id:
@@ -327,9 +344,10 @@ def check_calls(base: str) -> None:
         ids = {"project": project, "second": second}
         probe(base, create_token(base, session, permissions(CALLS), owner_id), CALLS, ids)
         check_table(base, session, CALLS, ids, owner_id)
-    admin, ids = ADMIN_CALLS + SETUP_CALLS, {"second": second}
-    probe(base, create_token(base, session, permissions(admin)), admin, ids)
-    check_table(base, session, admin, ids)
+    for calls, owner_id in ((ADMIN_CALLS + SETUP_CALLS, None), (ADMIN_CALLS, bot_id)):
+        ids = {"second": second}
+        probe(base, create_token(base, session, permissions(calls), owner_id), calls, ids)
+        check_table(base, session, calls, ids, owner_id)
     check_bot(base, session, bot_id, owner)
     lines = check_refusals(base, session)
     if os.environ.get("GITHUB_ACTIONS") == "true":
@@ -338,16 +356,22 @@ def check_calls(base: str) -> None:
 
 
 def seed(base: str) -> dict[str, str]:
-    """Register the two accounts for the tests and return the variables that describe them."""
+    """Create the accounts for the tests and return the variables that describe them."""
     session = open_session(base, OWNER, SECOND)
     everything = permissions(CALLS + ADMIN_CALLS + SETUP_CALLS)
     check_offered(base, session, everything)
+    bot_id = create_bot(base, session, BOT)
     return {
         "VIKUNJA_URL": base,
         "VIKUNJA_TOKEN": create_token(base, session, permissions(CALLS)),
         "VIKUNJA_SETUP_TOKEN": create_token(base, session, everything),
         "VIKUNJA_USERNAME": OWNER,
         "VIKUNJA_SECOND_USERNAME": SECOND,
+        "VIKUNJA_BOT_USERNAME": BOT,
+        "VIKUNJA_BOT_TOKEN": create_token(base, session, permissions(CALLS), bot_id),
+        "VIKUNJA_BOT_ADMIN_TOKEN": create_token(
+            base, session, permissions(CALLS + ADMIN_CALLS), bot_id
+        ),
     }
 
 
