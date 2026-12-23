@@ -989,10 +989,105 @@
       "after": {"tasks": {"DEMO-1": {"done": true, "comments": {"$length": 0}}, "DEMO-2": {"done": false}}}
     },
     {
+      "name": "complete counts the open subtasks that the pin hides",
+      "difference": 33,
+      "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
+      "board": {
+        "tasks": [
+          {"title": "Epic", "relations": {"subtask": ["Near"]}},
+          {"title": "Near"},
+          {"title": "Other epic"}
+        ],
+        "projects": [
+          {
+            "title": "Garden",
+            "identifier": "GRD",
+            "tasks": [{"title": "Far away"}, {"title": "Closed far away", "done": true}]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "api": [
+            "POST",
+            "/tasks/${DEMO-1}/relations",
+            {"other_task_id": "${GRD-1}", "relation_kind": "subtask"}
+          ]
+        },
+        {
+          "api": [
+            "POST",
+            "/tasks/${DEMO-1}/relations",
+            {"other_task_id": "${GRD-2}", "relation_kind": "subtask"}
+          ]
+        },
+        {
+          "api": [
+            "POST",
+            "/tasks/${DEMO-3}/relations",
+            {"other_task_id": "${GRD-1}", "relation_kind": "subtask"}
+          ]
+        },
+        {
+          "tool": "vikunja_complete_task",
+          "args": {"task_id": "DEMO-1"},
+          "error": ["EPIC_OPEN_SUBTASKS", "2 open", "DEMO-2", "1 outside"],
+          "expect": {"code": "refused"}
+        },
+        {
+          "tool": "vikunja_complete_task",
+          "args": {"task_id": "DEMO-3"},
+          "error": ["EPIC_OPEN_SUBTASKS", "1 open", "1 outside"],
+          "expect": {"code": "refused"}
+        },
+        {
+          "tool": "vikunja_complete_task",
+          "args": {"task_id": "DEMO-3", "force": true},
+          "expect": {"task": {"done": true}}
+        }
+      ]
+    },
+    {
       "name": "complete reopens a task",
       "board": {"tasks": [{"title": "Work", "done": true}]},
       "steps": [{"tool": "vikunja_complete_task", "args": {"task_id": "DEMO-1", "done": false}, "expect": {"task": {"done": false}}}],
       "after": {"tasks": {"DEMO-1": {"done": false, "lane": "To-Do"}}}
+    },
+    {
+      "name": "a task that is closed but cannot be read back is not closed again",
+      "board": {"tasks": [{"title": "Work"}]},
+      "faults": [
+        {
+          "method": "GET",
+          "path": "/tasks/\\d+",
+          "skip": 1,
+          "status": 500,
+          "body": {"title": "Broken", "status": 500, "detail": "database is locked"}
+        }
+      ],
+      "steps": [
+        {
+          "tool": "vikunja_complete_task",
+          "args": {"task_id": "DEMO-1", "comment": "Shipped"},
+          "error": ["DEMO-1", "database is locked"],
+          "expect": {"task_id": "${DEMO-1}", "comment_id": {"$any": true}, "failed_step": "read"}
+        }
+      ],
+      "after": {"tasks": {"DEMO-1": {"done": true, "comments": {"$exact": ["<p>Shipped</p>"]}}}}
+    },
+    {
+      "name": "a task whose state is not known is to be read first",
+      "board": {"tasks": [{"title": "Work"}]},
+      "faults": [{"method": "PATCH", "path": "/tasks/\\d+", "drop": true}],
+      "steps": [
+        {
+          "tool": "vikunja_complete_task",
+          "args": {"task_id": "DEMO-1", "comment": "Shipped"},
+          "error": ["DEMO-1", "comment", "only what is missing"],
+          "expect": {"comment_id": {"$any": true}, "failed_step": "done"}
+        }
+      ],
+      "after": {"tasks": {"DEMO-1": {"done": true, "comments": {"$exact": ["<p>Shipped</p>"]}}}}
     },
     {
       "name": "check ticks one item and leaves the rest of the description alone",
@@ -1011,11 +1106,192 @@
       "after": {"tasks": {"DEMO-1": {"description": {"$contains": "Intro"}}}}
     },
     {
-      "name": "check writes nothing over a change made during the call",
-      "board": {"tasks": [{"title": "Steps", "description": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"false\"><p>Write tests</p></li></ul>"}]},
-      "faults": [{"method": "GET", "path": "/tasks/\\d+", "skip": 1, "meanwhile": {"method": "PATCH", "path": "/tasks/${DEMO-1}", "body": {"description": "<p>Rewritten by someone else</p>"}}}],
-      "steps": [{"tool": "vikunja_check_item", "args": {"task_id": "${DEMO-1}", "item": 0}, "error": ["DEMO-1"]}],
-      "after": {"tasks": {"DEMO-1": {"description": "<p>Rewritten by someone else</p>"}}}
+      "name": "check writes an item again that somebody else opened at the same moment",
+      "difference": 24,
+      "board": {
+        "tasks": [
+          {
+            "title": "Steps",
+            "description": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"false\"><p>Write tests</p></li><li data-type=\"taskItem\" data-checked=\"false\"><p>Run them</p></li></ul>"
+          }
+        ]
+      },
+      "faults": [
+        {
+          "method": "GET",
+          "path": "/tasks/\\d+",
+          "skip": 1,
+          "meanwhile": {
+            "method": "PATCH",
+            "path": "/tasks/${DEMO-1}",
+            "body": {
+              "description": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"false\"><p>Write tests</p></li><li data-type=\"taskItem\" data-checked=\"true\"><p>Run them</p></li></ul>"
+            }
+          }
+        }
+      ],
+      "steps": [
+        {
+          "tool": "vikunja_check_item",
+          "args": {"task_id": "${DEMO-1}", "item": 0},
+          "expect": {"changed": true, "checklist_progress": "2/2"}
+        }
+      ],
+      "after": {"tasks": {"DEMO-1": {"description": {"$contains": ["data-checked=\"true\"><p>Write tests</p>", "data-checked=\"true\"><p>Run them</p>"]}}}}
+    },
+    {
+      "name": "check reports no tick that is gone",
+      "difference": 24,
+      "board": {
+        "tasks": [
+          {
+            "title": "Steps",
+            "description": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"false\"><p>Write tests</p></li><li data-type=\"taskItem\" data-checked=\"false\"><p>Run them</p></li></ul>"
+          }
+        ]
+      },
+      "faults": [
+        {
+          "method": "GET",
+          "path": "/tasks/\\d+",
+          "skip": 1,
+          "times": 9,
+          "meanwhile": {
+            "method": "PATCH",
+            "path": "/tasks/${DEMO-1}",
+            "body": {
+              "description": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"false\"><p>Write tests</p></li><li data-type=\"taskItem\" data-checked=\"false\"><p>Run them</p></li></ul>"
+            }
+          }
+        }
+      ],
+      "steps": [
+        {
+          "tool": "vikunja_check_item",
+          "args": {"task_id": "${DEMO-1}", "item": 0},
+          "error": ["DEMO-1", "Write tests"],
+          "expect": {"code": "conflict"}
+        }
+      ]
+    },
+    {
+      "name": "check with a version writes once, also when somebody else opens the item",
+      "difference": 24,
+      "board": {
+        "tasks": [
+          {
+            "title": "Steps",
+            "description": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"false\"><p>Write tests</p></li><li data-type=\"taskItem\" data-checked=\"false\"><p>Run them</p></li></ul>"
+          }
+        ]
+      },
+      "faults": [
+        {
+          "method": "GET",
+          "path": "/tasks/\\d+",
+          "skip": 2,
+          "meanwhile": {
+            "method": "PATCH",
+            "path": "/tasks/${DEMO-1}",
+            "body": {
+              "description": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"false\"><p>Write tests</p></li><li data-type=\"taskItem\" data-checked=\"false\"><p>Run them</p></li></ul>"
+            }
+          }
+        }
+      ],
+      "steps": [
+        {"api": ["GET", "/tasks/${DEMO-1}"], "save": "seen"},
+        {
+          "tool": "vikunja_check_item",
+          "args": {"task_id": "${DEMO-1}", "item": 0, "if_unchanged_since": "${seen.updated}"},
+          "error": ["Write tests", "was written"],
+          "expect": {"code": "conflict"}
+        }
+      ],
+      "after": {"tasks": {"DEMO-1": {"description": {"$contains": ["data-checked=\"false\"><p>Write tests</p>", "data-checked=\"false\"><p>Run them</p>"]}}}}
+    },
+    {
+      "name": "check with an old version is a conflict, also when the item is gone",
+      "board": {
+        "tasks": [
+          {
+            "title": "Steps",
+            "description": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"false\"><p>Write tests</p></li><li data-type=\"taskItem\" data-checked=\"false\"><p>Run them</p></li></ul>"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "tool": "vikunja_check_item",
+          "args": {"task_id": "DEMO-1", "item": 5, "if_unchanged_since": "2026-01-02T03:04:05Z"},
+          "error": ["DEMO-1", "Nothing was written"],
+          "expect": {"code": "conflict"}
+        }
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "a tick that cannot be read back is reported as written",
+      "difference": 24,
+      "board": {
+        "tasks": [
+          {
+            "title": "Steps",
+            "description": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"false\"><p>Write tests</p></li><li data-type=\"taskItem\" data-checked=\"false\"><p>Run them</p></li></ul>"
+          }
+        ]
+      },
+      "faults": [
+        {
+          "method": "GET",
+          "path": "/tasks/\\d+",
+          "skip": 1,
+          "times": 2,
+          "status": 500,
+          "body": {"title": "Broken", "status": 500, "detail": "database is locked"}
+        }
+      ],
+      "steps": [
+        {
+          "tool": "vikunja_check_item",
+          "args": {"task_id": "${DEMO-1}", "item": 0},
+          "error": ["DEMO-1", "was written", "can be repeated"],
+          "expect": {"failed_step": "read"}
+        }
+      ],
+      "after": {"tasks": {"DEMO-1": {"description": {"$contains": ["data-checked=\"true\"><p>Write tests</p>"]}}}}
+    },
+    {
+      "name": "a tick with a version that cannot be read back is not to be repeated as it is",
+      "difference": 24,
+      "board": {
+        "tasks": [
+          {
+            "title": "Steps",
+            "description": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"false\"><p>Write tests</p></li><li data-type=\"taskItem\" data-checked=\"false\"><p>Run them</p></li></ul>"
+          }
+        ]
+      },
+      "faults": [
+        {
+          "method": "GET",
+          "path": "/tasks/\\d+",
+          "skip": 2,
+          "times": 2,
+          "status": 500,
+          "body": {"title": "Broken", "status": 500, "detail": "database is locked"}
+        }
+      ],
+      "steps": [
+        {"api": ["GET", "/tasks/${DEMO-1}"], "save": "seen"},
+        {
+          "tool": "vikunja_check_item",
+          "args": {"task_id": "${DEMO-1}", "item": 0, "if_unchanged_since": "${seen.updated}"},
+          "error": ["was written", "only without if_unchanged_since"],
+          "expect": {"failed_step": "read"}
+        }
+      ],
+      "after": {"tasks": {"DEMO-1": {"description": {"$contains": ["data-checked=\"true\"><p>Write tests</p>"]}}}}
     },
     {
       "name": "check refuses a task whose description the policy protects",
@@ -1041,10 +1317,46 @@
         {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${me}", "${other}"]}, "expect": {"requested_mode": "add", "changed": ["${me}", "${other}"], "task": {"assignees": {"$length": 2}}}},
         {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${me}"], "mode": "remove"}, "expect": {"task": {"assignees": {"$exact": [{"username": "${other}"}]}}}},
         {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${me}"], "mode": "set"}, "expect": {"task": {"assignees": {"$exact": [{"username": "${me}"}]}}}},
+        {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": [], "mode": "set"}, "expect": {"changed": [], "task": {"assignees": {"$exact": []}}}},
+        {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${me}"]}},
         {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["nobody-here"]}, "error": ["nobody-here"]},
         {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${me}"], "mode": "swap"}, "error": ["swap"]}
       ],
       "after": {"tasks": {"DEMO-1": {"assignees": {"$exact": ["${me}"]}}}}
+    },
+    {
+      "name": "assign without people changes nobody",
+      "board": {"tasks": [{"title": "Work", "assignees": ["${other}"]}]},
+      "steps": [
+        {
+          "tool": "vikunja_assign",
+          "args": {"task_id": "DEMO-1", "mode": "set"},
+          "error": ["usernames"],
+          "expect": {"code": "invalid_argument"}
+        }
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "an assignment that stops half way says who has the task",
+      "board": {"tasks": [{"title": "Work"}]},
+      "faults": [
+        {
+          "method": "POST",
+          "path": "/tasks/\\d+/assignees",
+          "skip": 1,
+          "status": 500,
+          "body": {"title": "Broken", "status": 500, "detail": "database is locked"}
+        }
+      ],
+      "steps": [
+        {
+          "tool": "vikunja_assign",
+          "args": {"task_id": "DEMO-1", "usernames": ["${me}", "${other}"]},
+          "error": ["DEMO-1", "${me}", "database is locked"],
+          "expect": {"failed_step": "assignees"}
+        }
+      ]
     }
   ]
 }

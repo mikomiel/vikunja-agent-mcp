@@ -233,7 +233,7 @@ var getTask = tool[taskArgs, getTaskResult]{
 	name: "vikunja_get_task",
 	description: `Read one task in full, with its description, lane, relations and checklist. The rows of vikunja_list_tasks have none of these.
 
-task_id takes an identifier such as DEMO-12 or the id.`,
+task_id takes an identifier such as DEMO-12 or the id. To tick an item, pass updated as if_unchanged_since to vikunja_check_item.`,
 	readOnly: true,
 	run: func(ctx context.Context, s *board.Session, in taskArgs) (getTaskResult, error) {
 		found, err := s.Task(ctx, in.TaskID)

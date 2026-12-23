@@ -8,6 +8,7 @@ const (
 	Ambiguous     = "ambiguous"
 	OutOfScope    = "out_of_scope" // Outside of the pinned project.
 	Refused       = "refused"      // Against a rule of the board.
+	Conflict      = "conflict"     // Somebody else changed it first.
 	Misconfigured = "configuration"
 )
 

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/mikomiel/vikunja-agent-mcp/internal/args"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/richtext"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/values"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
 )
@@ -267,6 +268,13 @@ func (s *Session) Move(ctx context.Context, taskID int64, lane Lane) error {
 	return s.Write(ctx, vikunja.MoveTask.With(lane.projectID, lane.ProjectViewID, lane.ID), map[string]int64{
 		"task_id": taskID, "bucket_id": lane.ID, "project_view_id": lane.ProjectViewID,
 	}, nil)
+}
+
+// Comment writes a comment in Markdown and returns its id.
+func (s *Session) Comment(ctx context.Context, taskID int64, markdown string) (int64, error) {
+	var made vikunja.Comment
+	err := s.Write(ctx, vikunja.CreateComment.With(taskID), map[string]string{"comment": richtext.ToHTML(markdown)}, &made)
+	return made.ID, err
 }
 
 // People finds the accounts with these names among those who can see a project. A name is a

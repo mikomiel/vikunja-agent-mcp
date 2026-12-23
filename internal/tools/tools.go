@@ -51,6 +51,10 @@ func NewServer(program *mcp.Implementation, backend Backend) (*mcp.Server, error
 		add(server, backend, listComments),
 		add(server, backend, createTask),
 		add(server, backend, updateTask),
+		add(server, backend, completeTask),
+		add(server, backend, checkItem),
+		add(server, backend, deleteTask),
+		add(server, backend, assign),
 	)
 }
 
@@ -166,6 +170,14 @@ func stopped(task vikunja.Task, step string, made []string, err error) error {
 	}
 	return partial(task, step, fmt.Errorf("%s was changed (%s), but the step %q failed: %w. %s",
 		task.Identifier, strings.Join(made, ", "), step, err, advice))
+}
+
+// withComment adds the id of a comment that the call has written to an error after it.
+func withComment(id int64, err error) error {
+	if failed, ok := errors.AsType[*partialError](err); ok && id != 0 {
+		failed.fields["comment_id"] = id
+	}
+	return err
 }
 
 // codeOf names a failure for a program. A failure that states no code is a mistake in the arguments.
