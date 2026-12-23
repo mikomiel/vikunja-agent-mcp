@@ -184,6 +184,7 @@
     {
       "name": "a lookup that fails or is ambiguous makes no project",
       "difference": 9,
+      "permissions": {"add": ["projects.create"]},
       "board": {"projects": [{"title": "Garden north"}, {"title": "Garden south"}]},
       "steps": [
         {"tool": "vikunja_create_task", "args": {"title": "First", "project": "Garden", "create_project_if_missing": true}, "error": ["Garden north", "Garden south"]}
@@ -193,6 +194,7 @@
     {
       "name": "a project list that cannot be read makes no project",
       "difference": 9,
+      "permissions": {"add": ["projects.create"]},
       "faults": [{"method": "GET", "path": "/projects", "times": 9, "status": 500, "body": {"detail": "try later"}}],
       "steps": [
         {"tool": "vikunja_create_task", "args": {"title": "First", "project": "Garden", "create_project_if_missing": true}, "error": ["500"]}
