@@ -7,7 +7,9 @@ a throwaway Vikunja that these variables describe:
 
     VIKUNJA_URL, VIKUNJA_TOKEN, VIKUNJA_USERNAME    given to the server under test
     VIKUNJA_SETUP_TOKEN        the same account with more rights: the driver builds the boards
-                               with it, and the server gets it in the cases for admin tools
+                               with it, and the server gets it in the cases for admin tools;
+                               the check for an empty account needs `projects.deleted`,
+                               `projects_teams.read_all` and `projects_shares.read_all`
     VIKUNJA_SECOND_USERNAME    another account, to share with and to assign
     VIKUNJA_BOT_USERNAME, VIKUNJA_BOT_TOKEN, VIKUNJA_BOT_ADMIN_TOKEN
                                a bot of the first account, with the two sets of permissions of
@@ -42,10 +44,23 @@ DEMO = {"title": "Demo", "identifier": "DEMO"}
 START_SECONDS = 30
 CALL_SECONDS = 90
 FAKE_ONLY = ("faults", "max_requests", "not_requested")
+#: The tokens in use. `hide` keeps them out of everything that the driver prints.
+SECRETS: set[str] = set()
 
 
 class Failure(Exception):
     """The server, or the Vikunja under it, did not do what the case expects."""
+
+
+def hide(text: str) -> str:
+    """The text without the known tokens. Do this before a cut, which could leave half a token."""
+    for secret in sorted(SECRETS, key=len, reverse=True):
+        text = text.replace(secret, "<token>")
+    return text
+
+
+def excerpt(content: bytes) -> str:
+    return repr(hide(content.decode(errors="replace"))[:300])
 
 
 def request(
@@ -78,6 +93,7 @@ class Vikunja:
         self.url, self.setup_token = url, setup_token
         self.me, self.other, self.fake = me, other, fake
         self.account = Account("user", me)
+        SECRETS.add(setup_token)
 
     def token(self, case: dict[str, Any]) -> str:
         """The token for the server: the documented permissions, changed as the case says."""
@@ -107,7 +123,7 @@ class Vikunja:
         headers["Content-Type"] = "application/json"
         status, _, content = request(method, target, headers, body)
         if status >= 400:
-            raise Failure(f"the driver's {method} {path} answered {status}: {content[:300]!r}")
+            raise Failure(f"the driver's {method} {path} answered {status}: {excerpt(content)}")
         return json.loads(content) if content else None
 
     def control(self, method: str, name: str, body: Any = None) -> Any:
@@ -123,19 +139,40 @@ class Vikunja:
             page += 1
 
     def projects(self, inbox: bool = False) -> list[Any]:
-        """Every project but the Inbox, or only the Inbox."""
-        found = {one["id"]: one for one in self.rows("/projects", is_archived="true")}
-        return [one for key, one in found.items() if key > 0 and (one["title"] == "Inbox") == inbox]
+        """Every project but the Inbox, or only the Inbox: the oldest one with that title."""
+        rows = self.rows("/projects", is_archived="true")
+        found = {one["id"]: one for one in rows if one["id"] > 0}
+        first = min((key for key, one in found.items() if one["title"] == "Inbox"), default=0)
+        return [one for key, one in found.items() if (key == first) == inbox]
+
+    def in_use(self) -> list[str]:
+        """What the account holds besides an empty Inbox. `clear` would delete it."""
+        others = len(self.projects())
+        inboxes = self.projects(inbox=True)
+        if others or not inboxes:
+            return [f"{others} projects besides the Inbox" if inboxes else "no Inbox"]
+        path = f"/projects/{inboxes[0]['id']}"
+        places = {
+            "tasks in the Inbox": f"{path}/tasks",
+            "people who share the Inbox": f"{path}/users",
+            "teams that share the Inbox": f"{path}/teams",
+            "links that share the Inbox": f"{path}/shares",
+            "labels": "/labels",
+            "projects in the trash": "/projects/deleted",
+        }
+        return [name for name, place in places.items() if self.rows(place)]
 
     def clear(self) -> None:
         if self.fake:
             self.control("DELETE", "state")
             return
-        # A project in the trash keeps its identifier, so the next case could not use it. A
-        # project goes to the trash with those below it, so the newest one goes first.
+        # A project goes to the trash with those below it, so the newest one goes first.
         for number in sorted((one["id"] for one in self.projects()), reverse=True):
             self.api("DELETE", f"/projects/{number}")
-            self.api("DELETE", f"/projects/{number}/permanent")
+        # A project in the trash keeps its identifier, so the next case could not use it. The
+        # trash was empty at the start: what it holds comes from the cases.
+        for project in self.rows("/projects/deleted"):
+            self.api("DELETE", f"/projects/{project['id']}/permanent")
         for label in self.rows("/labels"):
             self.api("DELETE", f"/labels/{label['id']}")
         for inbox in self.projects(inbox=True):
@@ -273,6 +310,7 @@ class Server:
                 port = str(probe.getsockname()[1])
             settings = {"VIKUNJA_MCP_TRANSPORT": "http", "VIKUNJA_MCP_PORT": port} | settings
             self.url = f"http://127.0.0.1:{port}/mcp"
+        SECRETS.update(one for name, one in settings.items() if name.endswith("TOKEN") and one)
         token = settings.get("VIKUNJA_MCP_AUTH_TOKEN")
         self.headers = {"Authorization": f"Bearer {token}"} if token else {}
         pipe = subprocess.DEVNULL if http else subprocess.PIPE
@@ -297,7 +335,7 @@ class Server:
 
     def log(self) -> str:
         self.errors.seek(0)
-        return self.errors.read().decode(errors="replace")[-2000:]
+        return hide(self.errors.read().decode(errors="replace"))[-2000:]
 
     def wait_for_port(self) -> bool:
         """Whether the server listens. False when it stopped instead."""
@@ -342,6 +380,8 @@ class Server:
         message |= {"id": self.sent, "params": params}
         reply = self.post(message) if self.url else self.exchange(message)
         if "error" in reply:
+            if method != "tools/call":
+                raise Failure(f"{method} answered an error: {show(reply['error'])}")
             return {"isError": True, "content": [{"text": str(reply["error"].get("message"))}]}
         return reply["result"]
 
@@ -374,7 +414,7 @@ class Server:
         except OSError as error:
             raise Failure(f"{message['method']} got no answer: {error}") from error
         if status >= 400:
-            raise Failure(f"{message['method']} answered {status}: {content[:300]!r}")
+            raise Failure(f"{message['method']} answered {status}: {excerpt(content)}")
         if "mcp-session-id" in headers:
             self.headers["Mcp-Session-Id"] = headers["mcp-session-id"]
         if "id" not in message:
@@ -386,7 +426,7 @@ class Server:
                 reply = json.loads(line[5:])
                 if reply.get("id") == message["id"]:
                     return reply
-        raise Failure(f"no reply in the event stream: {content[:300]!r}")
+        raise Failure(f"no reply in the event stream: {excerpt(content)}")
 
 
 MCP_HEADERS = {
@@ -490,7 +530,7 @@ def matches(want: Any, have: Any) -> bool:
 
 
 def show(value: Any) -> str:
-    return "nothing" if value is ABSENT else json.dumps(value, ensure_ascii=False)[:600]
+    return "nothing" if value is ABSENT else hide(json.dumps(value, ensure_ascii=False))[:600]
 
 
 class Snapshot:
@@ -584,19 +624,22 @@ class Runner:
         return Server(self.options.command, settings, http)
 
     def run(self, case: dict[str, Any]) -> None:
+        refused = case.get("start") == "refused"
+        if refused and case.get("transport") != "http":
+            raise Failure('"start": "refused" needs "transport": "http" in the case')
         self.vikunja.clear()
         names = self.vikunja.seed(case.get("board", {}))
         before = self.vikunja.state() if case.get("after") == "unchanged" else None
         if self.vikunja.fake:
             self.vikunja.control("POST", "faults", fill(case.get("faults", []), names))
         with self.server(case, names) as server:
-            if case.get("start") == "refused":
+            if refused:
                 if server.wait_for_port():
                     raise Failure("the server started")
-                return
-            server.initialize()
-            for number, step in enumerate(case["steps"], 1):
-                self.step(server, step, names, f"step {number}")
+            else:
+                server.initialize()
+                for number, step in enumerate(case["steps"], 1):
+                    self.step(server, step, names, f"step {number}")
         if self.vikunja.fake:
             self.check_requests(case, self.vikunja.control("GET", "requests"))
             self.vikunja.control("POST", "faults", [])
@@ -640,6 +683,8 @@ class Runner:
 
     def check_board(self, case: dict[str, Any], fake: Vikunja) -> None:
         """Compare what this Vikunja and the fake make of the same board."""
+        bot = self.vikunja.account.kind == "bot"
+        fake.account = Account("bot", "bot-example") if bot else Account("user", fake.me)
         states = []
         for vikunja in (fake, self.vikunja):
             vikunja.clear()
@@ -681,12 +726,17 @@ def real() -> tuple[Vikunja, list[Account]]:
         given["VIKUNJA_SECOND_USERNAME"],
         False,
     )
-    if vikunja.projects() or vikunja.rows("/labels"):
-        raise SystemExit("This account has projects or labels. The cases delete them all: refused.")
+    try:
+        found = vikunja.in_use()
+    except Failure as failure:
+        raise SystemExit(f"Refused: cannot tell whether the account is empty: {failure}") from None
+    if found:
+        raise SystemExit(f"Refused: the cases would delete what the account has: {found}")
     accounts = [Account("user", vikunja.me, given["VIKUNJA_TOKEN"], vikunja.setup_token)]
     if given.get("VIKUNJA_BOT_TOKEN"):
         names = ("VIKUNJA_BOT_USERNAME", "VIKUNJA_BOT_TOKEN", "VIKUNJA_BOT_ADMIN_TOKEN")
         accounts.append(Account("bot", *(given[one] for one in names)))
+    SECRETS.update(token for one in accounts for token in (one.token, one.admin_token) if token)
     return vikunja, accounts
 
 
@@ -715,10 +765,10 @@ def main() -> int:
     options = parser.parse_args()
     if options.check_boards != (not options.command) or options.check_boards > options.real:
         parser.error("give the command of a server, or --real --check-boards")
+    # Nothing is written before `real` has found the account empty.
+    given = real() if options.real else None
     process, fake, accounts = start_fake()
-    vikunja = fake
-    if options.real:
-        vikunja, accounts = real()
+    vikunja, accounts = given or (fake, accounts)
     runner, failed, skipped = Runner(options, vikunja), 0, 0
     runs = [
         (account, case)
@@ -740,7 +790,7 @@ def main() -> int:
                     runner.run(case)
             except Failure as failure:
                 failed += 1
-                print(f"FAIL {name}\n     {failure}", flush=True)
+                print(f"FAIL {name}\n     {hide(str(failure))}", flush=True)
             else:
                 print(f"PASS {name}", flush=True)
         vikunja.clear()
@@ -751,7 +801,7 @@ def main() -> int:
     if unseen and options.command and not options.only and not skipped:
         print(f"No case has produced these result fields: {', '.join(unseen)}")
     print(f"{len(runs) - failed - skipped} passed, {failed} failed, {skipped} skipped")
-    return 1 if failed or not runs else 0
+    return 1 if failed or skipped == len(runs) else 0
 
 
 if __name__ == "__main__":
