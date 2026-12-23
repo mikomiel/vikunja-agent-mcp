@@ -99,6 +99,9 @@ SETUP_CALLS = [
     ("GET", "/projects/{project}/views/{view}/buckets", "projects.views_buckets", None),
     ("POST", "/projects/{project}/views/{view}/buckets", "projects.views_buckets_create",
      {"title": "Demo"}),
+    # The driver refuses an account that has something in the trash or a shared Inbox.
+    ("GET", "/projects/deleted", "projects.deleted", None),
+    ("GET", "/projects/{project}/shares", "projects_shares.read_all", None),
     ("DELETE", "/projects/{project}/views/{view}", "projects_views.delete", None),
     ("DELETE", "/projects/{project}", "projects.delete", None),
     # A deleted project goes to the trash and keeps its identifier there.
