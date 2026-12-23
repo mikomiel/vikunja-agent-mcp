@@ -49,7 +49,10 @@ func TestFailures(t *testing.T) {
 		}, "http_503", "no reason given", 2},
 		{"a write is tried once", true, func(w http.ResponseWriter, _ *http.Request) {
 			answer(w, 503, "")
-		}, "http_503", "HTTP 503", 1},
+		}, "http_503", "The change may have been made", 1},
+		{"a write that was made, with a reply that is no JSON", true, func(w http.ResponseWriter, _ *http.Request) {
+			answer(w, 200, "<html>")
+		}, "decode", "The change may have been made", 1},
 		{"a write without an answer", true, func(http.ResponseWriter, *http.Request) {
 			panic(http.ErrAbortHandler)
 		}, "network", "The change may have been made", 1},
@@ -90,6 +93,9 @@ func TestFailures(t *testing.T) {
 			var failed *vikunja.Error
 			if !errors.As(err, &failed) || failed.Code() != one.code || !strings.Contains(err.Error(), one.contains) {
 				t.Errorf("got %#v, want the code %s and the text %q", err, one.code, one.contains)
+			}
+			if !one.write && strings.Contains(err.Error(), "may have been made") {
+				t.Errorf("a read changes nothing: %v", err)
 			}
 			if strings.Contains(err.Error(), "secret-value") {
 				t.Error("the message shows the token")

@@ -97,10 +97,13 @@ func (c *Call) read(ctx context.Context, route Route, query url.Values, out any)
 // Write sends body to a route, once. It reads the reply into out, unless out is nil.
 func (c *Call) Write(ctx context.Context, route Route, body, out any) error {
 	content, err := c.request(ctx, route, nil, body)
-	if err != nil || out == nil {
-		return err
+	if err == nil && out != nil {
+		err = decode(route, content, out)
 	}
-	return decode(route, content, out)
+	if failed, ok := errors.AsType[*Error](err); ok && failed.Unsure() {
+		failed.Message += ". The change may have been made; read before you try again"
+	}
+	return err
 }
 
 func decode(route Route, content []byte, out any) error {
@@ -224,9 +227,6 @@ func (c *Call) unreachable(ctx context.Context, route Route, err error) *Error {
 		}
 	}
 	failed.Message = fmt.Sprintf("Vikunja did not answer %s at %s: %s", route, c.client.base, reason)
-	if route.Method != http.MethodGet {
-		failed.Message += ". The change may have been made; read before you try again"
-	}
 	return failed
 }
 

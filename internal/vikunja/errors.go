@@ -47,6 +47,12 @@ func (e *Error) transient() bool {
 	return e.Kind == Network || e.Kind == Timeout || slices.Contains([]int{502, 503, 504}, e.Status)
 }
 
+// Unsure reports whether Vikunja may have done what the failed request asked for. A proxy gives up on
+// requests that Vikunja still completes, so an answer of 500 or above says as little as none.
+func (e *Error) Unsure() bool {
+	return e.Status >= 500 || slices.Contains([]Kind{Network, Timeout, TooLarge, Unreadable}, e.Kind)
+}
+
 // problem returns the error code and a short text from the body of a refusal.
 func problem(content []byte) (int, string) {
 	var said struct {
