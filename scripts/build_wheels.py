@@ -144,6 +144,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Build the wheels of one release.")
     parser.add_argument("version", help="MAJOR.MINOR.PATCH, the tag without its v")
     parser.add_argument("out", type=Path, help="the directory for the wheels")
+    names = [f"{goos}/{goarch}" for goos, goarch in PLATFORMS]
+    parser.add_argument("--only", choices=names, help="build this platform only, for a check")
     options = parser.parse_args()
     if not VERSION.fullmatch(options.version):
         parser.error(f"{options.version!r} is not MAJOR.MINOR.PATCH")
@@ -153,6 +155,8 @@ def main() -> None:
     epoch = int(run("git", "log", "-1", "--format=%ct").strip())
     with tempfile.TemporaryDirectory() as work:
         for (goos, goarch), platform in PLATFORMS.items():
+            if options.only not in (None, f"{goos}/{goarch}"):
+                continue
             program, licenses = build(goos, goarch, options.version, Path(work))
             print(wheel(out, options.version, platform, program, licenses, readme, epoch).name)
 

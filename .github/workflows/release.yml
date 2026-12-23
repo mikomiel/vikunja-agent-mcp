@@ -63,17 +63,22 @@ jobs:
           cd "$RUNNER_TEMP"
           test "$(venv/bin/vikunja-agent-mcp --version)" = "vikunja-agent-mcp $VERSION"
 
-  # Only a program that starts shows that macOS accepts a program built on Linux.
-  macos:
+  # Only a program that starts shows that a platform accepts a program built on another one.
+  platforms:
     needs: [verify, wheels]
     strategy:
-      # One architecture must not cancel the other.
+      # One platform must not cancel the others.
       fail-fast: false
       matrix:
         include:
+          - runner: ubuntu-24.04-arm
+            os: manylinux
+            arch: aarch64
           - runner: macos-15-intel
+            os: macosx
             arch: x86_64
           - runner: macos-15
+            os: macosx
             arch: arm64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
@@ -86,18 +91,19 @@ jobs:
       - name: Install the wheel in a clean environment and run it
         env:
           VERSION: ${{ needs.verify.outputs.version }}
+          OS: ${{ matrix.os }}
           ARCH: ${{ matrix.arch }}
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check --no-index \
-            dist/*-macosx_*_"$ARCH".whl
+            dist/*-"$OS"_*_"$ARCH".whl
           test "$("$RUNNER_TEMP/venv/bin/vikunja-agent-mcp" --version)" = "vikunja-agent-mcp $VERSION"
 
   # PyPI trusts this file name, so this job cannot move to a shared workflow or
   # action. It runs no code of the repository. An upload cannot be taken back, so it
   # waits for everything that can fail.
   pypi:
-    needs: [wheels, macos]
+    needs: [wheels, platforms]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: pypi
@@ -114,7 +120,7 @@ jobs:
           skip-existing: true
 
   finalize:
-    needs: [verify, wheels, macos, pypi]
+    needs: [verify, wheels, platforms, pypi]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
