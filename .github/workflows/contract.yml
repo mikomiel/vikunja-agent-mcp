@@ -37,13 +37,10 @@ jobs:
           persist-credentials: false
       - name: Seed the instance and check the token permissions
         run: python3 scripts/seed_vikunja.py --probe --env-file "$GITHUB_ENV"
-      - name: Report open questions
-        if: github.event_name == 'pull_request'
-        run: python3 scripts/report_vikunja.py
       - name: Show the errors in the Vikunja log
-        if: always()
+        if: failure()
         env:
           CONTAINER: ${{ job.services.vikunja.id }}
         run: |
-          log=$(docker logs "$CONTAINER" 2>&1 | grep -E 'level=(ERROR|WARN)' | tail -n 8 | cut -c 1-450 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          log=$(docker logs "$CONTAINER" 2>&1 | grep 'level=ERROR' | tail -n 8 | cut -c 1-450 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
           if [ -n "$log" ]; then echo "::warning title=Vikunja errors::$log"; fi

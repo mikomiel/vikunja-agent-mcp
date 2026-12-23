@@ -7,11 +7,13 @@ in any language can be tested with its output:
 
     VIKUNJA_URL, VIKUNJA_TOKEN, VIKUNJA_SETUP_TOKEN, VIKUNJA_USERNAME, VIKUNJA_SECOND_USERNAME
 
-CALLS lists the REST calls the server makes and the token permission each one needs;
+CALLS lists the REST calls the server makes and the token permissions each one needs;
 ADMIN_CALLS lists those of the opt-in tools. VIKUNJA_TOKEN, for the server under test, gets the
 permissions of CALLS only. VIKUNJA_SETUP_TOKEN, for a test driver, can also create, share and
-delete projects. Neither account holds a project besides its Inbox. --probe proves with tokens
-of two other accounts that both sets of permissions are enough.
+delete projects. Neither account holds a project besides its Inbox.
+
+--probe uses other accounts to check that each listed permission is needed by exactly the calls
+that name it, for a personal token and for a bot token, and how refusals and bots behave.
 """
 
 from __future__ import annotations
@@ -30,54 +32,57 @@ import urllib.request
 OWNER = "contract-owner"
 SECOND = "alex"
 
-# (method, path, permission group, permission, body), in an order in which each call can run.
+# (method, path, permissions, body), in an order in which each call can run.
 # {name} in a path, or "{name}" as a body value, is an id saved by the setup or an earlier call.
 CALLS = [
-    ("GET", "/projects", "projects", "read_all", None),
-    ("GET", "/projects/{project}", "projects", "read_one", None),
-    ("GET", "/projects/{project}/users/search?q={second}", "projects", "users_search", None),
-    ("GET", "/projects/{project}/views", "projects_views", "read_all", None),
-    ("GET", "/labels", "labels", "read_all", None),
-    ("POST", "/labels", "labels", "create", {"title": "demo"}),
-    ("GET", "/projects/{project}/tasks", "tasks", "read_all", None),
-    ("POST", "/projects/{project}/tasks", "tasks", "create", {"title": "First"}),
-    ("POST", "/projects/{project}/tasks", "tasks", "create", {"title": "Second"}),
-    ("GET", "/tasks/{task}", "tasks", "read_one", None),
-    ("PUT", "/tasks/{task}", "tasks", "update", {"title": "First", "done": True}),
-    ("PATCH", "/tasks/{task}", "tasks", "update", {"done": False}),
-    ("GET", "/projects/{project}/views/{view}/buckets/tasks",
-     "projects", "views_buckets_tasks", None),
+    ("GET", "/user", "other.user", None),
+    ("GET", "/projects", "projects.read_all", None),
+    ("GET", "/projects/{project}", "projects.read_one", None),
+    ("GET", "/projects/{project}/users/search?q={second}", "projects.users_search", None),
+    ("GET", "/projects/{project}/views", "projects_views.read_all", None),
+    ("GET", "/labels", "labels.read_all", None),
+    ("POST", "/labels", "labels.create", {"title": "demo"}),
+    ("GET", "/projects/{project}/tasks", "tasks.read_all", None),
+    ("GET", "/projects/{project}/tasks?expand=buckets", "tasks.read_all", None),
+    ("POST", "/projects/{project}/tasks", "tasks.create", {"title": "First"}),
+    ("POST", "/projects/{project}/tasks", "tasks.create", {"title": "Second"}),
+    ("GET", "/tasks/{task}", "tasks.read_one", None),
+    ("GET", "/tasks/{task}?expand=buckets", "tasks.read_one", None),
+    ("GET", "/tasks/{task}?expand=comments", "tasks.read_one tasks_comments.read_all", None),
+    ("PUT", "/tasks/{task}", "tasks.update", {"title": "First", "done": True}),
+    ("PATCH", "/tasks/{task}", "tasks.update", {"done": False}),
+    ("GET", "/projects/{project}/views/{view}/buckets/tasks", "projects.views_buckets_tasks", None),
     ("PUT", "/projects/{project}/views/{view}/buckets/{bucket}/tasks",
-     "projects", "views_buckets_tasks_update", {"task_id": "{task}"}),
-    ("GET", "/tasks/{task}/comments", "tasks_comments", "read_all", None),
-    ("POST", "/tasks/{task}/comments", "tasks_comments", "create", {"comment": "Note"}),
-    ("POST", "/tasks/{task}/labels", "tasks_labels", "create", {"label_id": "{label}"}),
-    ("DELETE", "/tasks/{task}/labels/{label}", "tasks_labels", "delete", None),
-    ("POST", "/tasks/{task}/assignees", "tasks_assignees", "create", {"user_id": "{user}"}),
-    ("DELETE", "/tasks/{task}/assignees/{user}", "tasks_assignees", "delete", None),
-    ("PUT", "/tasks/{task}/assignees/bulk", "tasks_assignees", "update_bulk",
+     "projects.views_buckets_tasks_update", {"task_id": "{task}"}),
+    ("GET", "/tasks/{task}/comments", "tasks_comments.read_all", None),
+    ("POST", "/tasks/{task}/comments", "tasks_comments.create", {"comment": "Note"}),
+    ("POST", "/tasks/{task}/labels", "tasks_labels.create", {"label_id": "{label}"}),
+    ("DELETE", "/tasks/{task}/labels/{label}", "tasks_labels.delete", None),
+    ("POST", "/tasks/{task}/assignees", "tasks_assignees.create", {"user_id": "{user}"}),
+    ("DELETE", "/tasks/{task}/assignees/{user}", "tasks_assignees.delete", None),
+    ("PUT", "/tasks/{task}/assignees/bulk", "tasks_assignees.update_bulk",
      {"assignees": [{"id": "{user}"}]}),
-    ("POST", "/tasks/{task}/relations", "tasks_relations", "create",
+    ("POST", "/tasks/{task}/relations", "tasks_relations.create",
      {"other_task_id": "{other}", "relation_kind": "related"}),
-    ("DELETE", "/tasks/{task}/relations/related/{other}", "tasks_relations", "delete", None),
-    ("DELETE", "/tasks/{other}", "tasks", "delete", None),
-    ("DELETE", "/labels/{label}", "labels", "delete", None),
+    ("DELETE", "/tasks/{task}/relations/related/{other}", "tasks_relations.delete", None),
+    ("DELETE", "/tasks/{other}", "tasks.delete", None),
+    ("DELETE", "/labels/{label}", "labels.delete", None),
 ]
 
 ADMIN_CALLS = [
-    ("POST", "/projects", "projects", "create", {"title": "Demo admin"}),
-    ("GET", "/teams", "teams", "read_all", None),
-    ("POST", "/teams", "teams", "create", {"name": "Demo team"}),
-    ("POST", "/teams/{team}/members", "teams_members", "create", {"username": "{second}"}),
-    ("DELETE", "/teams/{team}/members/{second}", "teams_members", "delete", None),
-    ("POST", "/projects/{project}/teams", "projects_teams", "create",
+    ("POST", "/projects", "projects.create", {"title": "Demo admin"}),
+    ("GET", "/teams", "teams.read_all", None),
+    ("POST", "/teams", "teams.create", {"name": "Demo team"}),
+    ("POST", "/teams/{team}/members", "teams_members.create", {"username": "{second}"}),
+    ("DELETE", "/teams/{team}/members/{second}", "teams_members.delete", None),
+    ("POST", "/projects/{project}/teams", "projects_teams.create",
      {"team_id": "{team}", "permission": 1}),
-    ("POST", "/projects/{project}/users", "projects_users", "create",
+    ("POST", "/projects/{project}/users", "projects_users.create",
      {"username": "{second}", "permission": 1}),
 ]
 
 # What a test driver needs on top, to remove the projects it made.
-SETUP_CALLS = [("DELETE", "/projects/{project}", "projects", "delete", None)]
+SETUP_CALLS = [("DELETE", "/projects/{project}", "projects.delete", None)]
 
 # No proxy: the instance is on this machine, and the requests carry credentials.
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -86,8 +91,10 @@ OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 def permissions(calls) -> dict[str, list[str]]:
     """Return the token permissions that the calls need, in the shape Vikunja takes."""
     wanted: dict[str, set[str]] = {}
-    for _method, _path, group, permission, _body in calls:
-        wanted.setdefault(group, set()).add(permission)
+    for _method, _path, needs, _body in calls:
+        for need in needs.split():
+            group, name = need.split(".")
+            wanted.setdefault(group, set()).add(name)
     return {group: sorted(names) for group, names in sorted(wanted.items())}
 
 
@@ -162,9 +169,11 @@ def open_session(base: str, owner: str, second: str) -> str:
     return request(base, "POST", "/api/v1/login", body=login)["token"]
 
 
-def create_token(base: str, session: str, wanted: dict, owner_id: int | None = None) -> str:
-    """Create a token that lives for a day, for the session's user or for a bot they own."""
-    expires = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=1)
+def create_token(
+    base: str, session: str, wanted: dict, owner_id: int | None = None, seconds: int = 86400
+) -> str:
+    """Create a token for the session's user, or for a bot that they own."""
+    expires = datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=seconds)
     body = {
         "title": "contract",
         "permissions": wanted,
@@ -223,30 +232,109 @@ def remember(method: str, path: str, result, ids: dict) -> None:
 
 
 def probe(base: str, token: str, calls, ids: dict) -> None:
-    for method, path, group, permission, body in calls:
+    for method, path, needs, body in calls:
         url = "/api/v2" + path.format(**ids)
         result = request(base, method, url, token=token, body=fill(body, ids))
         remember(method, path, result, ids)
-        print(f"ok {method} {path} ({group}.{permission})")
+        print(f"ok {method} {path} ({needs})")
+
+
+def share(base: str, session: str, project: int, username: str) -> None:
+    body = {"username": username, "permission": 1}
+    request(base, "POST", f"/api/v2/projects/{project}/users", token=session, body=body)
 
 
 def new_project(base: str, session: str, title: str, member: str) -> int:
     """Create a project with the session and let member write in it."""
     created = request(base, "POST", "/api/v2/projects", token=session, body={"title": title})
-    share = {"username": member, "permission": 1}
-    request(base, "POST", f"/api/v2/projects/{created['id']}/users", token=session, body=share)
+    share(base, session, created["id"], member)
     return created["id"]
 
 
+def refused(base: str, token: str, calls, ids: dict) -> list[str]:
+    """Return the calls that answer 401. The permission check comes before the lookup."""
+    found = []
+    for method, path, _needs, body in calls:
+        url = "/api/v2" + path.format(**ids)
+        if call(base, method, url, token=token, body=fill(body, ids))[0] == 401:
+            found.append(f"{method} {path}")
+    return found
+
+
+def check_table(base: str, session: str, calls, ids: dict, owner_id: int | None = None) -> None:
+    """Remove one permission at a time: exactly the calls that name it must be refused."""
+    wanted = permissions(calls)
+    wrong = {}
+    for removed in [None, *(f"{group}.{name}" for group in wanted for name in wanted[group])]:
+        kept = {g: [n for n in names if f"{g}.{n}" != removed] for g, names in wanted.items()}
+        kept = {group: names for group, names in kept.items() if names}
+        got = refused(base, create_token(base, session, kept, owner_id), calls, ids)
+        expected = [f"{m} {p}" for m, p, needs, _ in calls if removed in needs.split()]
+        if got != expected:
+            wrong[removed or "nothing removed"] = got
+    if wrong:
+        fail(f"refused calls differ from the table: {json.dumps(wrong)}")
+
+
+def check_refusals(base: str, session: str) -> list[str]:
+    """A 401 does not say why. /token/test succeeds only when the token itself is good."""
+    wanted = {"labels": ["read_all"]}
+    expired = create_token(base, session, wanted, seconds=2)
+    time.sleep(3)
+    cases = [
+        ("permission missing", create_token(base, session, wanted), 200),
+        ("unknown token", "tk_" + "0" * 40, 401),
+        ("expired token", expired, 401),
+    ]
+    lines = []
+    for label, token, test_status in cases:
+        status, answer = call(base, "GET", "/api/v2/projects", token=token)
+        tested = call(base, "GET", "/api/v2/token/test", token=token)[0]
+        if (status, tested) != (401, test_status):
+            fail(f"{label}: call {status}, token/test {tested}")
+        lines.append(f"{label}: 401, token/test {tested}, body {json.dumps(answer)}")
+    return lines
+
+
+def check_bot(base: str, session: str, bot_id: int, owner: str) -> None:
+    """Check what the documentation says about a bot account."""
+    wanted = {"other": ["user"], "projects": ["create", "read_all", "read_one"]}
+    bot = create_token(base, session, wanted, bot_id)
+    person = create_token(base, session, wanted)
+    if not request(base, "GET", "/api/v2/user", token=bot).get("bot_owner_id"):
+        fail("GET /user does not name the owner of a bot")
+    if request(base, "GET", "/api/v2/user", token=person).get("bot_owner_id"):
+        fail("GET /user names a bot owner for a regular account")
+    projects = request(base, "GET", "/api/v2/projects", token=bot)["items"] or []
+    if "Inbox" in [project["title"] for project in projects]:
+        fail("the bot sees an Inbox")
+    made = request(base, "POST", "/api/v2/projects", token=bot, body={"title": "Bot made"})
+    made = request(base, "GET", f"/api/v2/projects/{made['id']}", token=bot)
+    if made["owner"]["username"] != owner:
+        fail(f"a project that a bot creates belongs to {made['owner']['username']}")
+
+
 def check_calls(base: str) -> None:
-    """Make every listed call with tokens that hold the listed permissions and no more."""
-    second = "probe-alex"
-    session = open_session(base, "probe-owner", second)
-    ids = {"project": new_project(base, session, "Demo", second), "second": second}
-    probe(base, create_token(base, session, permissions(CALLS)), CALLS, ids)
-    everything = permissions(CALLS + ADMIN_CALLS + SETUP_CALLS)
-    token = create_token(base, session, everything)
-    probe(base, token, ADMIN_CALLS + SETUP_CALLS, {"second": second})
+    """Check the listed permissions with tokens of a personal account and of its bot."""
+    owner, second, bot = "probe-owner", "probe-alex", "bot-probe"
+    session = open_session(base, owner, second)
+    body = {"username": bot}
+    bot_id = request(base, "POST", "/api/v2/user/bots", token=session, body=body)["id"]
+    for owner_id in (None, bot_id):
+        project = new_project(base, session, "Demo", second)
+        if owner_id:
+            share(base, session, project, bot)
+        ids = {"project": project, "second": second}
+        probe(base, create_token(base, session, permissions(CALLS), owner_id), CALLS, ids)
+        check_table(base, session, CALLS, ids, owner_id)
+    admin, ids = ADMIN_CALLS + SETUP_CALLS, {"second": second}
+    probe(base, create_token(base, session, permissions(admin)), admin, ids)
+    check_table(base, session, admin, ids)
+    check_bot(base, session, bot_id, owner)
+    lines = check_refusals(base, session)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print("::notice title=401 answers::" + "%0A".join(lines))
+    print("\n".join(lines))
 
 
 def seed(base: str) -> dict[str, str]:
