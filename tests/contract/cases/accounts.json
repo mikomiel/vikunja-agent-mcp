@@ -103,6 +103,14 @@
       ]
     },
     {
+      "name": "a missing token has the same code in every tool",
+      "config": ["[actors.first]", "username = \"${me}\"", "token_env = \"VIKUNJA_TOKEN\"", "[actors.second]", "username = \"${other}\"", "token_env = \"SECOND_TOKEN\""],
+      "steps": [
+        {"tool": "vikunja_whoami", "args": {"actor": "second"}, "error": ["SECOND_TOKEN"], "expect": {"code": "token"}},
+        {"tool": "vikunja_list_projects", "args": {"actor": "second"}, "error": ["SECOND_TOKEN"], "expect": {"code": "token"}}
+      ]
+    },
+    {
       "name": "an actor without a token does not get the token of another",
       "config": ["[actors.first]", "username = \"${me}\"", "token_env = \"VIKUNJA_TOKEN\"", "[actors.second]", "username = \"${other}\"", "token_env = \"SECOND_TOKEN\""],
       "steps": [
