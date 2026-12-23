@@ -32,14 +32,16 @@ jobs:
               assert Path(filename).is_file(), filename
           PY
       - name: Check and build the package
-        if: hashFiles('pyproject.toml') != ''
         run: |
           python -m pip install --disable-pip-version-check uv==0.13.8
-          uv sync --frozen
           uv lock --check
+          uv sync --frozen
           uv run ruff check .
           uv run pytest -q
-          uv build
+          uv build --no-sources
+          wheel=$(realpath dist/*.whl)
+          cd "$RUNNER_TEMP"
+          uv tool run --isolated --no-config --from "$wheel" -- vikunja-agent-mcp --version
 
   public-content:
     runs-on: ubuntu-24.04
