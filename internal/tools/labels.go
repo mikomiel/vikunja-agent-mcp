@@ -15,10 +15,10 @@ import (
 )
 
 type manageLabelsArgs struct {
-	Action  string      `json:"action"`
-	TaskID  *args.Ref   `json:"task_id"`
-	Labels  *args.Names `json:"labels"`
-	Confirm args.Bool   `json:"confirm"`
+	Action  string       `json:"action"`
+	TaskID  *args.Ref    `json:"task_id"`
+	Labels  *args.Titles `json:"labels"`
+	Confirm args.Bool    `json:"confirm"`
 }
 
 // Each action fills its own fields. An empty list that an action states is kept.
@@ -36,24 +36,33 @@ var manageLabels = tool[manageLabelsArgs, manageLabelsResult]{
 	name: "vikunja_manage_labels",
 	description: `List the labels, attach them to a task or detach them from it, or delete them.
 
-action is list, attach, detach or delete. attach creates a label that does not exist yet. detach takes labels off one task and keeps the labels. delete removes a label from every task that carries it, so it needs confirm=true and the whole title of the label, as list shows it.`,
+action is list, attach, detach or delete. attach creates a label that does not exist yet. detach takes labels off one task and keeps the labels. delete removes a label from every task that carries it, so it needs confirm=true, labels as a JSON list and the whole title of each label, as list shows it.`,
 	defaults: manageLabelsArgs{Action: "list"},
 	run:      runManageLabels,
 }
 
 func runManageLabels(ctx context.Context, s *board.Session, in manageLabelsArgs) (manageLabelsResult, error) {
 	none := manageLabelsResult{}
+	var titles []string
+	if in.Labels != nil {
+		titles = in.Labels.Names
+	}
 	switch in.Action {
 	case "list":
 		known, err := knownLabels(ctx, s)
 		return manageLabelsResult{Labels: known}, err
 	case "delete":
-		return deleteLabels(ctx, s, list(in.Labels), bool(in.Confirm))
+		// A delete cannot be taken back, so no title of it may come out of a string that is split or
+		// decoded.
+		if in.Labels != nil && !in.Labels.Listed {
+			return none, errors.New(`delete needs labels as a JSON list of whole titles, such as ["docs"]`)
+		}
+		return deleteLabels(ctx, s, titles, bool(in.Confirm))
 	case "attach", "detach":
 	default:
 		return none, fmt.Errorf("unknown action %q: use list, attach, detach or delete", in.Action)
 	}
-	if in.TaskID = given(in.TaskID); in.TaskID == nil || len(list(in.Labels)) == 0 {
+	if in.TaskID = given(in.TaskID); in.TaskID == nil || len(titles) == 0 {
 		return none, fmt.Errorf("action %q needs task_id and labels", in.Action)
 	}
 	task, done, err := s.TaskInTurn(ctx, *in.TaskID)
@@ -66,7 +75,7 @@ func runManageLabels(ctx context.Context, s *board.Session, in manageLabelsArgs)
 	if in.Action == "attach" {
 		// A label that the task has is no guess, also when another label has the same title.
 		held := board.Titles(task.Labels)
-		missing := slices.DeleteFunc(slices.Clone(list(in.Labels)), func(title string) bool { return slices.Contains(held, title) })
+		missing := slices.DeleteFunc(slices.Clone(titles), func(title string) bool { return slices.Contains(held, title) })
 		labels, err := s.Labels(ctx, task.ProjectID, missing)
 		if err != nil {
 			return none, err
@@ -74,7 +83,7 @@ func runManageLabels(ctx context.Context, s *board.Session, in manageLabelsArgs)
 		result.Attached, err = s.Attach(ctx, task.ID, labels)
 		return result, attachedSoFar(task, result.Attached, err)
 	}
-	found, err := resolveLabels(ctx, s, list(in.Labels), task.Labels, false)
+	found, err := resolveLabels(ctx, s, titles, task.Labels, false)
 	if err != nil {
 		return none, err
 	}

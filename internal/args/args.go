@@ -131,6 +131,18 @@ func (n *Names) UnmarshalJSON(raw []byte) error {
 	return err
 }
 
+// Titles is Names that keeps whether the call sent a JSON list. Only a list states each name on its
+// own: a string is split at commas and can itself hold a list or item tags.
+type Titles struct {
+	Names  Names
+	Listed bool
+}
+
+func (t *Titles) UnmarshalJSON(raw []byte) error {
+	t.Listed = jsontext.Value(raw).Kind() == '['
+	return t.Names.UnmarshalJSON(raw)
+}
+
 // Sentences is a list of texts. A string is split at line breaks only.
 type Sentences []string
 

@@ -52,6 +52,7 @@ var types = map[reflect.Type]string{
 	reflect.TypeFor[*Ref]():       `"type":["integer","string","null"]`,
 	reflect.TypeFor[Names]():      `"type":"array","items":{"type":"string"}`,
 	reflect.TypeFor[*Names]():     `"type":["array","string","null"],"items":{"type":"string"}`,
+	reflect.TypeFor[*Titles]():    `"type":["array","string","null"],"items":{"type":"string"}`,
 	reflect.TypeFor[*Sentences](): `"type":["array","string","null"],"items":{"type":"string"}`,
 	reflect.TypeFor[*Refs]():      `"type":["array","integer","string","null"],"items":{"type":["integer","string"]}`,
 }

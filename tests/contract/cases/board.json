@@ -133,6 +133,18 @@
       "after": "unchanged"
     },
     {
+      "name": "a delete takes the titles only as a list",
+      "difference": 36,
+      "account": "user",
+      "board": {"labels": ["Design", "UX", "Design, UX"]},
+      "steps": [
+        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": "Design, UX", "confirm": true}, "error": ["JSON list"]},
+        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": "<item>UX</item>", "confirm": true}, "error": ["JSON list"]},
+        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["Design, UX"], "confirm": true}, "expect": {"deleted": [{"title": "Design, UX"}]}}
+      ],
+      "after": {"labels": {"$exact": ["Design", "UX"]}}
+    },
+    {
       "name": "detach answers with the title of the label that it took off",
       "difference": 37,
       "board": {"tasks": [{"title": "Work", "labels": ["Backend"]}]},
