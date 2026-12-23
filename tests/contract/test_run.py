@@ -198,6 +198,23 @@ def test_partial_skips_only_the_cases_for_missing_tools(kit: Path) -> None:
         assert ("SKIP user: one: calls: the server lacks later" in shown) == (later in steps)
 
 
+@pytest.mark.parametrize(
+    ("reason", "outcome"),
+    [
+        ("VIKUNJA_MCP_TRANSPORT=http is not there", "0 passed, 0 failed, 1 skipped"),
+        ("the port is taken", "0 passed, 1 failed, 0 skipped"),
+    ],
+)
+def test_partial_skips_http_only_when_the_server_says_that_it_has_none(
+    kit: Path, reason: str, outcome: str
+) -> None:
+    (kit / "tools.json").write_text('{"tools": {"later": {"result": {}}}, "shapes": {}}')
+    stops = f'import os\nif "VIKUNJA_MCP_PORT" in os.environ: raise SystemExit("{reason}")\n'
+    case = {"name": "calls", "transport": "http", "steps": [{"http": {}, "status": [200]}]}
+    done = drive(kit, case, "--partial", *serve(stops + ONE_TOOL))
+    assert outcome in done.stdout
+
+
 def test_partial_is_refused_when_every_tool_exists(kit: Path) -> None:
     (kit / "tools.json").write_text('{"tools": {"here": {"result": {}}}, "shapes": {}}')
     case = {"name": "calls", "steps": [{"tool": "here"}]}

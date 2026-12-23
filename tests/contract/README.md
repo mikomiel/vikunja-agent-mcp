@@ -17,7 +17,7 @@ Both programs need Python 3.12 or later and nothing else.
 python3 tests/contract/run.py -- vikunja-agent-mcp                    # stdio, on the fake
 python3 tests/contract/run.py --http -- vikunja-agent-mcp             # the same cases over HTTP
 python3 tests/contract/run.py --only 'bugs: .*duplicate' -- vikunja-agent-mcp
-python3 tests/contract/run.py --partial -- vikunja-agent-mcp          # skip what has no tool yet
+python3 tests/contract/run.py --partial -- vikunja-agent-mcp          # skip what needs a missing tool, or HTTP
 python3 tests/contract/run.py --real -- vikunja-agent-mcp             # on a throwaway Vikunja
 python3 tests/contract/run.py --real --check-boards                   # is the fake like the real one?
 ```
@@ -56,7 +56,7 @@ Every case gets its own server process, so no case depends on what another one l
     {"tool": "vikunja_complete_task", "args": {"task_id": "DEMO-1", "comment": "Shipped"},
      "expect": {"task": {"done": true}}}
   ],
-  "after": {"tasks": {"DEMO-1": {"done": true, "comments": {"$exact": ["Shipped"]}}}}
+  "after": {"tasks": {"DEMO-1": {"done": true, "comments": {"$exact": ["<p>Shipped</p>"]}}}}
 }
 ```
 

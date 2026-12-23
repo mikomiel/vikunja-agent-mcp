@@ -268,6 +268,9 @@ func runResolveBug(ctx context.Context, s *board.Session, in resolveBugArgs) (re
 	// The relation comes first: a call that fails here can be repeated, and a comment is written once.
 	var made []string
 	for _, one := range result.Relations {
+		if slices.ContainsFunc(current.Related[one.Kind], func(other vikunja.Task) bool { return other.ID == one.OtherTaskID }) {
+			continue
+		}
 		if err := relate(ctx, s, one); err != nil {
 			return none, err
 		}

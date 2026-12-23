@@ -41,6 +41,28 @@ func TestListBugsSaysThatTheBoardIsLonger(t *testing.T) {
 	}
 }
 
+// The caller repeats a call that failed after its relation.
+func TestResolveDoesNotClaimAnOldRelation(t *testing.T) {
+	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		switch path := strings.TrimPrefix(r.URL.Path, "/api/v2"); {
+		case r.Method == "POST":
+			if path != "/tasks/7/comments" {
+				t.Errorf("the call wrote %s", path)
+			}
+			w.WriteHeader(http.StatusForbidden)
+		case path == "/tasks/8":
+			fmt.Fprint(w, `{"id":8,"identifier":"DEMO-2"}`)
+		default:
+			fmt.Fprint(w, `{"id":7,"identifier":"DEMO-1","related_tasks":{"duplicateof":[{"id":8}]}}`)
+		}
+	})
+	text := refusal(t, session, "vikunja_resolve_bug",
+		map[string]any{"task_id": 7, "resolution": "Same", "resolution_kind": "duplicate", "duplicate_of": 8})
+	if strings.Contains(text, "was changed") || strings.Contains(text, "failed_step") {
+		t.Errorf("nothing was written, but the error is %s", text)
+	}
+}
+
 func TestResolveSaysWhatIsWritten(t *testing.T) {
 	for _, one := range []struct {
 		name, fails string

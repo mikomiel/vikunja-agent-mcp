@@ -148,6 +148,57 @@ func TestAssigningTakesTurns(t *testing.T) {
 	}
 }
 
+// Adding skips a person who has the task, and that has to be true when it is the turn of the call.
+func TestAddingLooksAgainInItsTurn(t *testing.T) {
+	var lock sync.Mutex
+	var lookups atomic.Int32
+	replacing, looked, people := make(chan struct{}), make(chan struct{}), map[int]bool{1: true}
+	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/users/search"):
+			if lookups.Add(1) == 2 { // The second call has read the task before.
+				close(looked)
+			}
+			fmt.Fprint(w, `{"items":[{"id":1,"username":"alex"},{"id":3,"username":"kim"}],"page":1,"per_page":50,"total":2,"total_pages":1}`)
+			return
+		case r.Method == "PUT":
+			close(replacing)
+			select {
+			case <-looked:
+			case <-r.Context().Done():
+			}
+			lock.Lock()
+			people = map[int]bool{3: true}
+			lock.Unlock()
+		case r.Method == "POST":
+			lock.Lock()
+			people[1] = true
+			lock.Unlock()
+		}
+		lock.Lock()
+		defer lock.Unlock()
+		held := []map[string]int{}
+		for id := range people {
+			held = append(held, map[string]int{"id": id})
+		}
+		_ = json.MarshalWrite(w, map[string]any{"id": 7, "project_id": 3, "identifier": "DEMO-1", "assignees": held})
+	})
+	var calls sync.WaitGroup
+	calls.Go(func() {
+		together(t, session, call{"vikunja_assign", map[string]any{"task_id": 7, "usernames": []string{"kim"}, "mode": "set"}})
+	})
+	select {
+	case <-replacing:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the first call has replaced nobody")
+	}
+	together(t, session, call{"vikunja_assign", map[string]any{"task_id": 7, "usernames": []string{"alex"}}})
+	calls.Wait()
+	if !people[1] || !people[3] {
+		t.Errorf("the people are %v, want both", people)
+	}
+}
+
 // A caller who repeats the call would write the comment twice, so the error says that it is there.
 func TestCompleteSaysThatTheCommentIsWritten(t *testing.T) {
 	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {

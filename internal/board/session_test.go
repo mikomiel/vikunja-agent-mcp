@@ -27,6 +27,7 @@ func TestReferences(t *testing.T) {
 		{"-1", nil, nil},
 		{"2026", []int64{7}, []int64{7}},
 		{"202", nil, nil},
+		{"", nil, nil},
 	} {
 		if got := match(args.Ref(one.ref), projects, strings.ToLower, names); !slices.Equal(ids(got), one.guessed) {
 			t.Errorf("%q names %v, want %v", one.ref, ids(got), one.guessed)
