@@ -197,32 +197,33 @@ func openBugs(ctx context.Context, s *board.Session, projectID int64, label stri
 	return rows, whole, nil
 }
 
-// possibleDuplicates looks for the bug that is about to be filed. It never fails, and it never takes
-// longer than its limit: the report counts more than the hint.
+// possibleDuplicates looks for the bug that is about to be filed. It never fails: the report counts
+// more than the hint.
 func possibleDuplicates(ctx context.Context, s *board.Session, projectID int64, title string) duplicates {
+	return inTime(ctx, func(ctx context.Context) duplicates {
+		bugs, whole, err := openBugs(ctx, s, projectID, "")
+		if err != nil || ctx.Err() != nil {
+			return duplicates{Status: "unavailable", Partial: true}
+		}
+		return similarTo(title, bugs, whole, maxHints)
+	})
+}
+
+// inTime does not wait longer than the limit, whatever the search is doing then: a request, reading a
+// page or ranking. A search that is left behind ends with that step. It must change nothing that the
+// call still uses.
+func inTime(ctx context.Context, find func(context.Context) duplicates) duplicates {
 	limit := checkTime
 	if deadline, has := ctx.Deadline(); has {
 		limit = min(limit, time.Until(deadline)/4)
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	bugs, whole, err := openBugs(ctx, s, projectID, "")
-	if err != nil {
-		return duplicates{Status: "unavailable", Partial: true}
-	}
-	return rankInTime(ctx, func() duplicates { return similarTo(title, bugs, whole, maxHints) })
-}
-
-// rankInTime gives up when the time is over. The ranking then ends on its own: it only counts words of
-// bugs that nothing else uses.
-func rankInTime(ctx context.Context, rank func() duplicates) duplicates {
-	ranked := make(chan duplicates, 1)
-	if ctx.Err() == nil {
-		go func() { ranked <- rank() }()
-	}
+	found := make(chan duplicates, 1)
+	go func() { found <- find(ctx) }()
 	select {
-	case found := <-ranked:
-		return found
+	case result := <-found:
+		return result
 	case <-ctx.Done():
 		return duplicates{Status: "unavailable", Partial: true}
 	}

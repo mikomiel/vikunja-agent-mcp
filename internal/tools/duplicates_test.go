@@ -47,17 +47,16 @@ func TestPlainText(t *testing.T) {
 	}
 }
 
-// The report is filed in time also when it takes long to rank a long board.
-func TestARankingThatTakesTooLong(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+// The report is filed in time also when the search does not look at its deadline, as when it reads a
+// large page or ranks a long board.
+func TestASearchThatTakesTooLong(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 400*time.Millisecond)
 	defer cancel()
 	release := make(chan struct{})
 	defer close(release)
-	if got := rankInTime(ctx, func() duplicates { <-release; return duplicates{Status: "ok"} }); got.Status != "unavailable" || !got.Partial {
-		t.Errorf("got %+v", got)
-	}
-	if got := rankInTime(ctx, func() duplicates { t.Error("ranked after the time was over"); return duplicates{} }); got.Status != "unavailable" {
-		t.Errorf("got %+v", got)
+	got := inTime(ctx, func(context.Context) duplicates { <-release; return duplicates{Status: "ok"} })
+	if got.Status != "unavailable" || !got.Partial || ctx.Err() != nil {
+		t.Errorf("got %+v, and the call ended with %v", got, ctx.Err())
 	}
 }
 
