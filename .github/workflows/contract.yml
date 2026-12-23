@@ -1,0 +1,34 @@
+name: contract
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contract-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vikunja:
+    name: real Vikunja
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      vikunja:
+        image: vikunja/vikunja:2.9.1@sha256:16a1048ae97df4a591b5f58e7481445c96a1fbc66bf63c0d76533259612f200a
+        env:
+          VIKUNJA_SERVICE_PUBLICURL: http://127.0.0.1:3456/
+        ports:
+          - 127.0.0.1:3456:3456
+        options: --tmpfs /db:uid=1000,gid=1000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Seed the instance and check the token permissions
+        run: python3 scripts/seed_vikunja.py --probe --env-file "$GITHUB_ENV"
