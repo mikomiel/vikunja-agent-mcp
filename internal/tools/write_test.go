@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,27 +21,63 @@ func TestANewLabelIsMadeOnce(t *testing.T) {
 	var seen atomic.Bool // Vikunja shows a new label to other accounts when it is on a task.
 	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case strings.HasSuffix(r.URL.Path, "/tasks/7"):
-			fmt.Fprint(w, `{"id":7,"project_id":3,"identifier":"DEMO-1"}`)
 		case r.Method == "POST" && r.URL.Path == "/api/v2/labels":
 			time.Sleep(20 * time.Millisecond)
 			fmt.Fprintf(w, `{"id":%d,"title":"docs"}`, 4+made.Add(1))
-		case strings.HasSuffix(r.URL.Path, "/tasks/7/labels"):
+		case r.Method == "POST":
 			time.Sleep(20 * time.Millisecond)
 			seen.Store(true)
 			fmt.Fprint(w, `{}`)
+		case strings.Contains(r.URL.Path, "/tasks/"):
+			fmt.Fprintf(w, `{"id":%s,"project_id":3,"identifier":"DEMO-1"}`, path.Base(r.URL.Path))
 		case r.Method == "GET" && seen.Load():
 			fmt.Fprint(w, `{"items":[{"id":5,"title":"docs"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
-		case r.Method == "GET":
-			fmt.Fprint(w, `{"items":[],"page":1,"per_page":50,"total":0,"total_pages":0}`)
 		default:
-			fmt.Fprint(w, `{}`)
+			fmt.Fprint(w, `{"items":[],"page":1,"per_page":50,"total":0,"total_pages":0}`)
 		}
 	})
-	docs := call{"vikunja_update_task", map[string]any{"task_id": 7, "labels": []string{"docs"}}}
-	together(t, session, docs, docs, docs)
+	docs := func(id int) call {
+		return call{"vikunja_update_task", map[string]any{"task_id": id, "labels": []string{"docs"}}}
+	}
+	together(t, session, docs(7), docs(8), docs(9)) // Calls for one task wait for each other anyway.
 	if made.Load() != 1 {
 		t.Errorf("the label was made %d times", made.Load())
+	}
+}
+
+// Each call starts from the labels that the call before it left.
+func TestLabelsAreDecidedInTheTurn(t *testing.T) {
+	var lock sync.Mutex
+	var held atomic.Bool
+	held.Store(true)
+	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" {
+			time.Sleep(20 * time.Millisecond)
+		}
+		lock.Lock()
+		defer lock.Unlock()
+		const docs = `{"id":5,"title":"docs"}`
+		switch {
+		case r.Method == "DELETE" && !held.Swap(false):
+			w.WriteHeader(http.StatusForbidden) // So does Vikunja for a label that is not on the task.
+		case r.Method == "DELETE":
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == "POST":
+			held.Store(true)
+			fmt.Fprint(w, `{}`)
+		case r.URL.Path == "/api/v2/labels":
+			fmt.Fprintf(w, `{"items":[%s],"page":1,"per_page":50,"total":1,"total_pages":1}`, docs)
+		case held.Load():
+			fmt.Fprintf(w, `{"id":7,"project_id":3,"identifier":"DEMO-1","labels":[%s]}`, docs)
+		default:
+			fmt.Fprint(w, `{"id":7,"project_id":3,"identifier":"DEMO-1"}`)
+		}
+	})
+	without := call{"vikunja_update_task", map[string]any{"task_id": 7, "remove_labels": []string{"docs"}}}
+	with := call{"vikunja_update_task", map[string]any{"task_id": 7, "labels": []string{"docs"}}}
+	together(t, session, without, without, with)
+	if !held.Load() {
+		t.Error("the last call added the label, and the task does not have it")
 	}
 }
 
@@ -89,6 +126,44 @@ func TestAMissingProjectIsMadeOnce(t *testing.T) {
 	together(t, session, water, water, water)
 	if made.Load() != 1 {
 		t.Errorf("the project was made %d times", made.Load())
+	}
+}
+
+// A name that became a part of another title during the call is no name for a new project.
+func TestAMissingProjectIsNoPartOfANewOne(t *testing.T) {
+	var made atomic.Int32
+	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "POST" && r.URL.Path == "/api/v2/projects":
+			time.Sleep(40 * time.Millisecond)
+			made.Add(1)
+			fmt.Fprint(w, `{"id":5,"title":"Garden north"}`)
+		case r.URL.Path == "/api/v2/projects" && made.Load() > 0:
+			fmt.Fprint(w, `{"items":[{"id":5,"title":"Garden north"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+		case r.URL.Path == "/api/v2/projects":
+			fmt.Fprint(w, `{"items":[],"page":1,"per_page":50,"total":0,"total_pages":0}`)
+		default:
+			fmt.Fprint(w, `{"id":7,"project_id":5,"identifier":"GARDEN-1"}`)
+		}
+	})
+	water := func(project string) (*mcp.CallToolResult, error) {
+		return session.CallTool(t.Context(), &mcp.CallToolParams{
+			Name: "vikunja_create_task", Arguments: map[string]any{"title": "Water", "project": project, "create_project_if_missing": true},
+		})
+	}
+	var running sync.WaitGroup
+	running.Go(func() {
+		if result, err := water("Garden north"); err != nil || result.IsError {
+			t.Errorf("got %+v and %v", result, err)
+		}
+	})
+	time.Sleep(10 * time.Millisecond)
+	if result, err := water("Garden"); err != nil || !result.IsError {
+		t.Errorf("got %+v and %v, want a refusal", result, err)
+	}
+	running.Wait()
+	if made.Load() != 1 {
+		t.Errorf("%d projects were made", made.Load())
 	}
 }
 

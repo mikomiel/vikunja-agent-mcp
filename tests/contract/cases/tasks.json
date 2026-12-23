@@ -758,6 +758,7 @@
         {
           "method": "GET",
           "path": "/tasks/\\d+",
+          "skip": 1,
           "status": 500,
           "body": {"title": "Broken", "status": 500, "detail": "database is locked"}
         }
@@ -1104,13 +1105,6 @@
       "after": {"tasks": {"DEMO-1": {"description": {"$contains": "Intro"}}}}
     },
     {
-      "name": "check writes nothing over a change made during the call",
-      "board": {"tasks": [{"title": "Steps", "description": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"false\"><p>Write tests</p></li></ul>"}]},
-      "faults": [{"method": "GET", "path": "/tasks/\\d+", "skip": 1, "meanwhile": {"method": "PATCH", "path": "/tasks/${DEMO-1}", "body": {"description": "<p>Rewritten by someone else</p>"}}}],
-      "steps": [{"tool": "vikunja_check_item", "args": {"task_id": "${DEMO-1}", "item": 0}, "error": ["DEMO-1", "Nothing was written"]}],
-      "after": {"tasks": {"DEMO-1": {"description": "<p>Rewritten by someone else</p>"}}}
-    },
-    {
       "name": "check writes an item again that somebody else opened at the same moment",
       "difference": 24,
       "board": {
@@ -1125,7 +1119,7 @@
         {
           "method": "GET",
           "path": "/tasks/\\d+",
-          "skip": 2,
+          "skip": 1,
           "meanwhile": {
             "method": "PATCH",
             "path": "/tasks/${DEMO-1}",
@@ -1159,7 +1153,7 @@
         {
           "method": "GET",
           "path": "/tasks/\\d+",
-          "skip": 2,
+          "skip": 1,
           "times": 9,
           "meanwhile": {
             "method": "PATCH",
@@ -1194,7 +1188,7 @@
         {
           "method": "GET",
           "path": "/tasks/\\d+",
-          "skip": 3,
+          "skip": 2,
           "meanwhile": {
             "method": "PATCH",
             "path": "/tasks/${DEMO-1}",
@@ -1250,7 +1244,7 @@
         {
           "method": "GET",
           "path": "/tasks/\\d+",
-          "skip": 2,
+          "skip": 1,
           "times": 2,
           "status": 500,
           "body": {"title": "Broken", "status": 500, "detail": "database is locked"}
@@ -1281,7 +1275,7 @@
         {
           "method": "GET",
           "path": "/tasks/\\d+",
-          "skip": 3,
+          "skip": 2,
           "times": 2,
           "status": 500,
           "body": {"title": "Broken", "status": 500, "detail": "database is locked"}

@@ -246,10 +246,11 @@ func runResolveBug(ctx context.Context, s *board.Session, in resolveBugArgs) (re
 		result.PR = stated(pr)
 		comment += "\nPR: " + pr
 	}
-	current, err := s.Task(ctx, in.TaskID)
+	current, leave, err := s.TaskInTurn(ctx, in.TaskID)
 	if err != nil {
 		return none, err
 	}
+	defer leave()
 	result.Relations, err = relationsTo(ctx, s, others{"duplicateof", list1(in.DuplicateOf)})
 	if err != nil {
 		return none, err
