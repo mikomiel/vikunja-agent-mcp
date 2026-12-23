@@ -3,6 +3,7 @@ module github.com/mikomiel/vikunja-agent-mcp
 go 1.27.5
 
 require (
+	github.com/BurntSushi/toml v1.6.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/yuin/goldmark/v2 v2.2.1
 	golang.org/x/net v0.65.0

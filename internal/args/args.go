@@ -1,0 +1,235 @@
+// Package args reads the arguments of a tool call.
+//
+// Clients do not all send what the schema asks for: a list comes as one string, as JSON inside a
+// string or with each entry in a box, and a number comes as a string. Each of these has one clear
+// meaning and is accepted. An argument that the tool does not have is refused, because dropping it
+// would do something else than the caller asked for.
+package args
+
+import (
+	"bytes"
+	"encoding/json/jsontext"
+	json "encoding/json/v2"
+	"errors"
+	"fmt"
+	"math"
+	"reflect"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// Decode reads arguments into in, a pointer to a struct that holds the defaults. No arguments and
+// null keep them all. A null for an optional argument is refused, unless its field is a pointer: the
+// decoder would set the field to zero, and the call would run without its default. A required
+// argument that is not there, or is null, is refused too: nothing is not the same as an empty list.
+func Decode(raw []byte, in any) error {
+	if raw = bytes.TrimSpace(raw); len(raw) == 0 || string(raw) == "null" {
+		raw = []byte("{}")
+	}
+	fields := arguments(reflect.ValueOf(in).Elem())
+	var given map[string]jsontext.Value
+	if json.Unmarshal(raw, &given) == nil {
+		for _, one := range fields {
+			if given[one.name].Kind() == 'n' && (one.required || one.value.Kind() != reflect.Pointer) {
+				if one.required {
+					return fmt.Errorf("argument %s is required", one.name)
+				}
+				return fmt.Errorf("argument %s: must not be null; leave it out for its default", one.name)
+			}
+		}
+	}
+	err := json.Unmarshal(raw, in, json.RejectUnknownMembers(true))
+	if err == nil {
+		for _, one := range fields {
+			if one.required && given[one.name] == nil {
+				return fmt.Errorf("argument %s is required", one.name)
+			}
+		}
+	}
+	var wrong *json.SemanticError
+	if !errors.As(err, &wrong) {
+		return err
+	}
+	name := strings.SplitN(string(wrong.JSONPointer), "/", 3)
+	if len(name) < 2 {
+		return errors.New("the arguments must be a JSON object")
+	}
+	switch {
+	case errors.Is(err, json.ErrUnknownName):
+		var known []string
+		for _, one := range fields {
+			known = append(known, one.name)
+		}
+		return fmt.Errorf("unknown argument %q (this tool has: %s)", name[1], strings.Join(known, ", "))
+	case wrong.Err != nil:
+		return fmt.Errorf("argument %s: %w", name[1], wrong.Err)
+	}
+	return fmt.Errorf("argument %s: must be a string, not a %s", name[1], wrong.JSONKind)
+}
+
+// Int is a whole number. "5" and 5.0 are 5.
+type Int int
+
+func (n *Int) UnmarshalJSON(raw []byte) error {
+	number, err := strconv.ParseFloat(strings.TrimSpace(strings.Trim(string(raw), `"`)), 64)
+	if err != nil || number != math.Trunc(number) || math.Abs(number) > 1<<31 {
+		return fmt.Errorf("must be a whole number, not %s", raw)
+	}
+	*n = Int(number)
+	return nil
+}
+
+// Bool is true or false. The words in a string count too.
+type Bool bool
+
+func (b *Bool) UnmarshalJSON(raw []byte) error {
+	switch strings.ToLower(strings.Trim(string(raw), `"`)) {
+	case "true":
+		*b = true
+	case "false":
+		*b = false
+	default:
+		return fmt.Errorf("must be true or false, not %s", raw)
+	}
+	return nil
+}
+
+// Ref names a task, a project or a lane: its id in digits, an identifier or a name.
+type Ref string
+
+func (r *Ref) UnmarshalJSON(raw []byte) error {
+	text, ok := scalar(raw, true)
+	if !ok {
+		return fmt.Errorf("must be an id or a name, not %s", raw)
+	}
+	*r = Ref(text)
+	return nil
+}
+
+// IsNumber reports whether the reference is a whole number, and so no name. 0 and -1 are ids that
+// nothing has.
+func (r Ref) IsNumber() bool {
+	_, err := strconv.ParseInt(string(r), 10, 64)
+	return err == nil
+}
+
+// ID returns the id that the reference states, if it states one.
+func (r Ref) ID() (int64, bool) {
+	id, err := strconv.ParseInt(string(r), 10, 64)
+	return id, err == nil && id > 0
+}
+
+// Names is a list of names. A string is split at commas and line breaks, never at spaces.
+type Names []string
+
+func (n *Names) UnmarshalJSON(raw []byte) error {
+	list, err := readList(raw, ",\n\r", false)
+	*n = list
+	return err
+}
+
+// Sentences is a list of texts. A string is split at line breaks only.
+type Sentences []string
+
+func (s *Sentences) UnmarshalJSON(raw []byte) error {
+	list, err := readList(raw, "\n\r", false)
+	*s = list
+	return err
+}
+
+// Refs is a list of tasks. A string is split at commas and white space.
+type Refs []Ref
+
+func (r *Refs) UnmarshalJSON(raw []byte) error {
+	list, err := readList(raw, ", \t\n\r", true)
+	if err != nil {
+		return err
+	}
+	*r = make(Refs, len(list))
+	for i, one := range list {
+		(*r)[i] = Ref(one)
+	}
+	return nil
+}
+
+var itemTag = regexp.MustCompile(`(?s)<item>(.*?)</item>`)
+
+// readList reads a list in any of the forms that clients send.
+func readList(raw jsontext.Value, separators string, numbers bool) ([]string, error) {
+	if raw.Kind() == '[' {
+		return entries(raw, numbers)
+	}
+	if raw.Kind() == '{' {
+		return entries([]byte("["+string(raw)+"]"), numbers)
+	}
+	text, ok := scalar(raw, true)
+	if !ok {
+		return nil, fmt.Errorf("must be a list, not %s", raw)
+	}
+	text = strings.TrimSpace(text)
+	if inside := jsontext.Value(text); inside.IsValid() {
+		switch inside.Kind() {
+		case '[':
+			return entries(inside, true)
+		case '"':
+			return entries([]byte("["+text+"]"), numbers)
+		}
+	}
+	var parts []string
+	if tagged := itemTag.FindAllStringSubmatch(text, -1); tagged != nil {
+		for _, one := range tagged {
+			parts = append(parts, one[1])
+		}
+	} else {
+		parts = strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune(separators, r) })
+	}
+	return tidy(parts), nil
+}
+
+// entries reads a JSON list of texts. A client may put each text in a box: {"item": "bug"}.
+func entries(raw []byte, numbers bool) ([]string, error) {
+	var list []jsontext.Value
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, err
+	}
+	var parts []string
+	for _, one := range list {
+		var box map[string]jsontext.Value
+		if one.Kind() == '{' && json.Unmarshal(one, &box) == nil && len(box) == 1 {
+			for _, inside := range box {
+				one = inside
+			}
+		}
+		text, ok := scalar(one, numbers)
+		if !ok {
+			return nil, fmt.Errorf("every entry must be a text, not %s", one)
+		}
+		parts = append(parts, text)
+	}
+	return tidy(parts), nil
+}
+
+func tidy(parts []string) []string {
+	list := []string{}
+	for _, one := range parts {
+		if one = strings.TrimSpace(one); one != "" {
+			list = append(list, one)
+		}
+	}
+	return list
+}
+
+// scalar returns the text of a JSON string or, with numbers, of a whole number.
+func scalar(raw jsontext.Value, numbers bool) (string, bool) {
+	switch raw.Kind() {
+	case '"':
+		var text string
+		err := json.Unmarshal(raw, &text)
+		return strings.TrimSpace(text), err == nil
+	case '0':
+		_, err := strconv.ParseInt(string(raw), 10, 64)
+		return string(raw), numbers && err == nil
+	}
+	return "", false
+}

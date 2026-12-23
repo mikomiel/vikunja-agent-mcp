@@ -1,0 +1,144 @@
+package config
+
+import (
+	"fmt"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+)
+
+// Policy is the rules of one issue board. They apply to Project and to no other project.
+type Policy struct {
+	// Project is the board of the board and bug tools when a call names none. Without it, the
+	// pinned project is the board.
+	Project string `toml:"project"`
+	// Instructions are added to the ones that the server gives to clients.
+	Instructions string              `toml:"instructions"`
+	Labels       Labels              `toml:"labels"`
+	Lanes        Lanes               `toml:"lanes"`
+	PullRequests PullRequests        `toml:"pull_requests"`
+	Severities   map[string]Severity `toml:"severities"`
+	Actors       map[string]Actor    `toml:"actors"`
+}
+
+type Labels struct {
+	Bug      string `toml:"bug"`      // Marks a defect.
+	Epic     string `toml:"epic"`     // Marks a container of other tasks, which is never ready work itself.
+	Deferred string `toml:"deferred"` // Marks work that someone decided to defer.
+	// Allowed is the closed vocabulary of the board. Empty allows any label.
+	Allowed []string `toml:"allowed"`
+	// Immutable labels keep the description of a task, so its checklist is read-only.
+	Immutable []string `toml:"immutable"`
+}
+
+type Lanes struct {
+	InProgress string   `toml:"in_progress"` // Where work happens. A task in it is not ready to be taken.
+	Blocking   []string `toml:"blocking"`    // Other lanes whose tasks are not ready to be taken.
+	// SeverityNeedsBug refuses a task without the bug label in the lane of a severity.
+	SeverityNeedsBug bool `toml:"severity_needs_bug"`
+}
+
+type Severity struct {
+	Priority int    `toml:"priority"` // Vikunja's own priority, 1 to 5.
+	Lane     string `toml:"lane"`     // The lane for a bug of this severity, if it has one.
+}
+
+type PullRequests struct {
+	// Repositories that evidence may come from. Empty allows any repository.
+	Repositories []string `toml:"repositories"`
+}
+
+// LoadPolicy reads the TOML file at path. Without a path, it returns the defaults.
+func LoadPolicy(path string) (Policy, error) {
+	policy := Policy{
+		Labels: Labels{Bug: "bug", Epic: "epic", Deferred: "backlog"},
+		Lanes:  Lanes{InProgress: "Doing"},
+	}
+	if path == "" {
+		return policy, policy.finish()
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return Policy{}, fmt.Errorf("read the config file: %w", err)
+	}
+	meta, err := toml.Decode(string(content), &policy)
+	if err != nil {
+		return Policy{}, fmt.Errorf("read the config file %s: %w", path, err)
+	}
+	if unknown := meta.Undecoded(); len(unknown) > 0 {
+		return Policy{}, fmt.Errorf("unknown key in the config file: %s", unknown[0])
+	}
+	var stated map[string]any
+	if _, err := toml.Decode(string(content), &stated); err != nil {
+		return Policy{}, fmt.Errorf("read the config file %s: %w", path, err)
+	}
+	name := blank("", stated)
+	switch {
+	case meta.IsDefined("severities") && len(policy.Severities) == 0:
+		name = "severities"
+	case meta.IsDefined("actors") && len(policy.Actors) == 0:
+		name = "actors"
+	}
+	if name != "" {
+		return Policy{}, fmt.Errorf("%s in the config file must not be empty", name)
+	}
+	return policy, policy.finish()
+}
+
+// blank names a text that the file states and leaves empty, which would switch a rule off unseen.
+func blank(name string, value any) string {
+	switch value := value.(type) {
+	case string:
+		if strings.TrimSpace(value) == "" {
+			return name
+		}
+	case []any:
+		for _, one := range value {
+			if blank(name, one) != "" {
+				return name
+			}
+		}
+	case map[string]any:
+		for _, key := range slices.Sorted(maps.Keys(value)) {
+			if found := blank(strings.TrimPrefix(name+"."+key, "."), value[key]); found != "" {
+				return found
+			}
+		}
+	}
+	return ""
+}
+
+func (p *Policy) finish() error {
+	if p.Severities == nil {
+		p.Severities = map[string]Severity{"P0": {Priority: 4}, "P1": {Priority: 3}, "P2": {Priority: 2}, "P3": {Priority: 1}}
+	}
+	named, taken := map[string]Severity{}, map[int]string{}
+	for _, name := range slices.Sorted(maps.Keys(p.Severities)) {
+		severity := p.Severities[name]
+		if severity.Priority < 1 || severity.Priority > 5 {
+			return fmt.Errorf("severities.%s.priority must be a number from 1 to 5", name)
+		}
+		if other, used := taken[severity.Priority]; used {
+			return fmt.Errorf("the severities %s and %s have the same priority", other, name)
+		}
+		taken[severity.Priority] = name
+		if _, twice := named[strings.ToUpper(name)]; twice {
+			return fmt.Errorf("the severity %s is there twice", strings.ToUpper(name))
+		}
+		named[strings.ToUpper(name)] = severity
+	}
+	p.Severities = named
+	return nil
+}
+
+// Priorities maps the name of each severity to its priority.
+func (p *Policy) Priorities() map[string]int {
+	priorities := map[string]int{}
+	for name, severity := range p.Severities {
+		priorities[name] = severity.Priority
+	}
+	return priorities
+}
