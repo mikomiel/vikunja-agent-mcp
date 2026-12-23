@@ -21,7 +21,8 @@ python3 tests/contract/run.py --real -- vikunja-agent-mcp             # on a thr
 python3 tests/contract/run.py --real --check-boards                   # is the fake like the real one?
 ```
 
-`--real` deletes every project and label of the account after each case, and empties its Inbox. It
+`--real` deletes every project and label of the account after each case, and empties its Inbox. The
+projects do not stay in the trash, because a project there keeps its identifier. It
 refuses to start when the account has any project or label. It leaves out the cases that need the
 fake to misbehave. Teams stay. The docstring of `run.py` lists the variables that it reads.
 

@@ -145,6 +145,7 @@ class Vikunja:
 
     def reset(self) -> None:
         self.projects: dict[int, dict[str, Any]] = {}
+        self.trash: dict[int, dict[str, Any]] = {}
         self.views: dict[int, dict[str, Any]] = {}
         self.buckets: dict[int, dict[str, Any]] = {}
         self.tasks: dict[int, dict[str, Any]] = {}
@@ -362,7 +363,13 @@ class Vikunja:
     @route("POST", "/projects", "projects.create")
     def create_project(self, user: Any, query: Any, body: Any) -> Any:
         need_text(body, "title", 250)
-        return self.show_project(user, self.add_project(user, body))
+        project = self.add_project(user, body)
+        for one in [*self.projects.values(), *self.trash.values()]:
+            same = one["identifier"] == project["identifier"] and one["owner"] == project["owner"]
+            if same and project["identifier"] and one is not project:
+                del self.projects[project["id"]]
+                raise Refusal(400, "A project with this identifier already exists", 3007)
+        return self.show_project(user, project)
 
     @route("GET", "/projects/{project}", "projects.read_one")
     def read_project(self, user: Any, query: Any, body: Any, project: str) -> Any:
@@ -370,10 +377,24 @@ class Vikunja:
 
     @route("DELETE", "/projects/{project}", "projects.delete")
     def delete_project(self, user: Any, query: Any, body: Any, project: str) -> Any:
+        """Move the project and those below it to the trash, where they keep their identifiers."""
         number = self.project(user, project, 2)["id"]
-        del self.projects[number]
+        below = [key for key, one in self.projects.items() if one["parent_project_id"] == number]
+        for child in below:
+            self.delete_project(user, query, body, str(child))
+        self.trash[number] = self.projects.pop(number)
         for task in [one for one in self.tasks.values() if one["project_id"] == number]:
             self.drop_task(task["id"])
+
+    @route("DELETE", "/projects/{project}/permanent", "projects.permanent")
+    def purge_project(self, user: Any, query: Any, body: Any, project: str) -> Any:
+        number = whole(project, "path.project")
+        if self.trash.get(number, {}).get("owner") != user:
+            raise Refusal(404, "This project does not exist.", 3001)
+        for key, one in list(self.trash.items()):
+            if one["parent_project_id"] == number:
+                self.purge_project(user, query, body, str(key))
+        del self.trash[number]
 
     @route("GET", "/projects/{project}/users", "projects_users.read_all")
     def list_shares(self, user: Any, query: Any, body: Any, project: str) -> Any:
