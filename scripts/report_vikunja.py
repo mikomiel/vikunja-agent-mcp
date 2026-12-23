@@ -81,6 +81,70 @@ def access(base: str, session: str, tokens: dict[str, str], project: int) -> lis
     return lines
 
 
+# The rich-text input of the description and comment round trip.
+HTML = (
+    "<p>2 &lt; 3 &lt;sample&gt; &amp;lt;<br>next</p>"
+    '<ul data-type="taskList">'
+    '<li data-type="taskItem" data-checked="false" data-task-id="Ab3_x-9Q"><p>open</p></li>'
+    '<li data-type="taskItem" data-checked="true" data-task-id="Zz0pLm2k"><p>done</p></li></ul>'
+    '<pre><code class="language-python">if a &lt; b:\n    print("&lt;x&gt;")\n</code></pre>'
+    "<table><thead><tr><th>a</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>"
+    '<p><a href="https://example.com/a?b=1&amp;c=2">docs</a> <s>gone</s> '
+    "<code>a &amp;&amp; b</code></p>"
+)
+
+
+def round_trip(base: str, session: str, project: int, text: str, write: str, read: str):
+    """Write a description with one query string, read it with another, return the answers."""
+    body = {"title": "Rich text", "description": text}
+    path = f"/api/v2/projects/{project}/tasks{write}"
+    status, created = call(base, "POST", path, token=session, body=body)
+    if status >= 300:
+        return f"POST {status} {json.dumps(created)[:300]}", None
+    path = f"/api/v2/tasks/{created['id']}{read}"
+    status, task = call(base, "GET", path, token=session)
+    return f"GET {status}", task.get("description") if status < 300 else None
+
+
+def markdown(base: str, session: str, project: int) -> list[str]:
+    """Check how Vikunja converts between Markdown and the HTML it stores."""
+    written = "?format=markdown"
+    cases = [
+        ("1a", "Keep <sample> literal.", written, "",
+         lambda out: "sample" not in out and "<!-- raw HTML omitted -->" in out),
+        ("1b", "<sample>\nsecond line\n\nthird line", written, "",
+         lambda out: "sample" not in out and "second line" not in out and "third line" in out),
+        ("2", "first line\nsecond line", written, "",
+         lambda out: "<p>first line\nsecond line</p>" in out and "<br" not in out),
+        ("3", "<p>2 &lt; 3 -&gt; &lt;sample&gt; snake_case<br>next</p>", "", written,
+         lambda out: out.strip() == "2 &lt; 3 -&gt; &lt;sample&gt; snake\\_case  \nnext"),
+    ]
+    lines = []
+    for name, sent, write, read, expected in cases:
+        status, out = round_trip(base, session, project, sent, write, read)
+        verdict = "PASS" if out is not None and expected(out) else "FAIL"
+        lines.append(f"{name} {verdict} ({status}) sent {json.dumps(sent)} got {json.dumps(out)}")
+    return lines
+
+
+def stored_html(base: str, session: str, project: int) -> list[str]:
+    """Check that HTML written without a format comes back byte for byte."""
+    status, out = round_trip(base, session, project, HTML, "", "")
+    verdict = "PASS" if out == HTML else "FAIL"
+    lines = [f"4 description {verdict} ({status}) got {json.dumps(out)}"]
+    path = f"/api/v2/projects/{project}/tasks"
+    task = request(base, "POST", path, token=session, body={"title": "Comment"})["id"]
+    path = f"/api/v2/tasks/{task}/comments"
+    status, created = call(base, "POST", path, token=session, body={"comment": HTML})
+    out = None
+    if status < 300:
+        _, read = call(base, "GET", f"{path}/{created['id']}", token=session)
+        out = read.get("comment") if isinstance(read, dict) else None
+    verdict = "PASS" if out == HTML else "FAIL"
+    lines.append(f"4 comment {verdict} (POST {status}) got {json.dumps(out)}")
+    return lines
+
+
 def main() -> int:
     base = "http://127.0.0.1:3456"
     session = open_session(base, OWNER, SECOND)
@@ -93,6 +157,8 @@ def main() -> int:
     workflow = permissions(CALLS)
     wider = {**workflow, "other": other} if other else workflow
     project = new_project(base, session, "Report", SECOND)
+    annotate("markdown", markdown(base, session, project))
+    annotate("stored html", stored_html(base, session, project))
     tokens = {
         "personal": create_token(base, session, workflow),
         "personal+other": create_token(base, session, wider),

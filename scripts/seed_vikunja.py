@@ -136,7 +136,7 @@ def wait_until_up(base: str, seconds: int) -> None:
                 return
         except OSError as error:
             if time.monotonic() > deadline:
-                raise SystemExit(f"Vikunja did not answer within {seconds}s: {error}") from None
+                fail(f"Vikunja did not answer within {seconds}s: {error}")
             time.sleep(1)
 
 

@@ -26,7 +26,10 @@ jobs:
           VIKUNJA_RATELIMIT_NOAUTHLIMIT: "100"
         ports:
           - 127.0.0.1:3456:3456
-        options: --tmpfs /db:uid=1000,gid=1000
+        # The image has no writable directory of its own for the database and the files.
+        options: >-
+          --tmpfs /db:uid=1000,gid=1000
+          --tmpfs /app/vikunja/files:uid=1000,gid=1000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -37,3 +40,10 @@ jobs:
       - name: Report open questions
         if: github.event_name == 'pull_request'
         run: python3 scripts/report_vikunja.py
+      - name: Show the Vikunja log
+        if: failure()
+        env:
+          CONTAINER: ${{ job.services.vikunja.id }}
+        run: |
+          log=$(docker logs "$CONTAINER" 2>&1 | tail -n 30 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          echo "::warning title=Vikunja log::$log"
