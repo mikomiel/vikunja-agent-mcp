@@ -1,0 +1,9 @@
+# Python is left only in the contract kit and the scripts.
+target-version = "py312"
+line-length = 100
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+
+[lint.per-file-ignores]
+"scripts/**" = ["E501"]
