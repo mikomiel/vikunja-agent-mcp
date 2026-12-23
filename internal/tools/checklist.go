@@ -45,20 +45,14 @@ const maxTicks = 3
 // description at the same moment, and a tick that is gone must not be reported as made.
 func runCheckItem(ctx context.Context, s *board.Session, in checkItemArgs) (checkItemResult, error) {
 	var none checkItemResult
-	task, err := s.Task(ctx, in.TaskID)
+	task, done, err := s.TaskInTurn(ctx, in.TaskID)
 	if err != nil {
 		return none, err
 	}
-	// unchanged refuses a newer version than the one that the caller knows.
-	unchanged := func(updated string) error {
-		if in.Since == nil || strings.TrimSpace(*in.Since) == updated {
-			return nil
-		}
-		return board.Fail(board.Conflict, "%s changed since %s: it was updated at %s. Nothing was written: "+
-			"read its checklist again", task.Identifier, strings.TrimSpace(*in.Since), updated)
-	}
-	if err := unchanged(task.Updated); err != nil {
-		return none, err
+	defer done()
+	if in.Since != nil && strings.TrimSpace(*in.Since) != task.Updated {
+		return none, board.Fail(board.Conflict, "%s changed since %s: it was updated at %s. Nothing was written: "+
+			"read its checklist again", task.Identifier, strings.TrimSpace(*in.Since), task.Updated)
 	}
 	if err := s.CheckDescription(task); err != nil {
 		return none, err
@@ -67,11 +61,6 @@ func runCheckItem(ctx context.Context, s *board.Session, in checkItemArgs) (chec
 	if err != nil {
 		return none, fmt.Errorf("%s: %w", task.Identifier, err)
 	}
-	done, err := s.Turn(ctx, task.ID)
-	if err != nil {
-		return none, err
-	}
-	defer done()
 	limit, advice := maxTicks, "The call can be repeated"
 	if in.Since != nil {
 		limit = 1 // The caller allows a change of the version that they know, and of no newer one.
@@ -80,24 +69,11 @@ func runCheckItem(ctx context.Context, s *board.Session, in checkItemArgs) (chec
 	replaced := partial(task, "item", board.Fail(board.Conflict, "the item %q of %s was written, but somebody else replaced the description "+
 		"at the same time. Read the checklist again", item.Text, task.Identifier))
 	var made []string
+	stored := task
 	for written := 0; ; written++ {
-		stored, err := s.TaskByID(ctx, task.ID)
-		if err != nil {
-			if written > 0 {
-				err = partial(task, "read", fmt.Errorf("the item of %s was written, but not read back: %w. %s", task.Identifier, err, advice))
-			}
-			return none, err
-		}
-		if written == 0 {
-			if err := unchanged(stored.Updated); err != nil {
-				return none, err
-			}
-		}
 		items := richtext.Checklist(stored.Description)
 		same := item.Index < len(items) && items[item.Index].Text == item.Text
 		switch {
-		case !same && written == 0:
-			return none, fmt.Errorf("%s: %w", task.Identifier, errChanged)
 		case same && items[item.Index].Checked == bool(in.Checked):
 			return checkItemResult{
 				TaskID: task.ID, Task: refTo(task), Item: items[item.Index], Changed: written > 0,
@@ -114,5 +90,8 @@ func runCheckItem(ctx context.Context, s *board.Session, in checkItemArgs) (chec
 			return none, stopped(task, "item", made, fmt.Errorf("%s: %w", task.Identifier, err))
 		}
 		made = []string{fmt.Sprintf("item %q", item.Text)}
+		if stored, err = s.TaskByID(ctx, task.ID); err != nil {
+			return none, partial(task, "read", fmt.Errorf("the item of %s was written, but not read back: %w. %s", task.Identifier, err, advice))
+		}
 	}
 }

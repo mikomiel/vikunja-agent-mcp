@@ -94,7 +94,7 @@ func runCreateTask(ctx context.Context, s *board.Session, in createTaskArgs) (cr
 	if strings.TrimSpace(in.Title) == "" {
 		return result, errNoTitle
 	}
-	in.Lane = given(in.Lane)
+	in.Lane, in.Project, in.Parent = given(in.Lane), given(in.Project), given(in.Parent)
 	stated, err := in.changes(clockOf(s), s.Policy.Priorities())
 	if err != nil {
 		return result, err
@@ -229,26 +229,17 @@ func inNewProject(project vikunja.Project, err error) error {
 	}
 }
 
-// projectForTask returns the project of a new task, and whether it still has to be made. A call that
-// may make a project gets no other one because the name is a part of its title.
-func projectForTask(ctx context.Context, s *board.Session, in createTaskArgs) (vikunja.Project, bool, error) {
-	if in.Project == nil {
-		home, err := s.HomeProject(ctx)
-		return home, false, err
-	}
-	found, err := s.Project(ctx, *in.Project)
-	if !bool(in.CreateProjectIfMissing) || in.Project.IsNumber() {
-		return found, false, err
-	}
-	name := string(*in.Project)
+// projectForTask returns the project of a new task, and whether it still has to be made.
+func projectForTask(ctx context.Context, s *board.Session, in createTaskArgs) (project vikunja.Project, missing bool, err error) {
 	switch {
-	case codeOf(err) == board.NotFound:
-		return vikunja.Project{Title: name}, true, nil
-	case err == nil && !strings.EqualFold(name, found.Title) && !strings.EqualFold(name, found.Identifier):
-		return found, false, board.Fail(board.Ambiguous, "no project has exactly the name %q, but %s (id %d) contains it. No project was made: "+
-			"name that one in full, or choose a name that is not part of another", name, found.Title, found.ID)
+	case in.Project == nil:
+		project, err = s.HomeProject(ctx)
+	case bool(in.CreateProjectIfMissing) && !in.Project.IsNumber():
+		return s.NamedProject(ctx, string(*in.Project))
+	default:
+		project, err = s.Project(ctx, *in.Project)
 	}
-	return found, false, err
+	return project, false, err
 }
 
 func peopleAndLane(ctx context.Context, s *board.Session, projectID int64, names *args.Names, ref *args.Ref, isBug bool,
@@ -301,14 +292,16 @@ func runUpdateTask(ctx context.Context, s *board.Session, in updateTaskArgs) (re
 	if err != nil {
 		return result, err
 	}
+	in.Lane, in.Project = given(in.Lane), given(in.Project)
 	names, added, removed := list(in.Assignees), list(in.Labels), list(in.RemoveLabels)
 	if body == (changes{}) && in.Description == nil && in.Project == nil && len(names)+len(added)+len(removed) == 0 && in.Lane == nil {
 		return result, errNothing
 	}
-	current, err := s.Task(ctx, in.TaskID)
+	current, done, err := s.TaskInTurn(ctx, in.TaskID)
 	if err != nil {
 		return result, err
 	}
+	defer done()
 	projectID := current.ProjectID
 	if in.Project != nil {
 		target, err := s.Project(ctx, *in.Project)
@@ -317,24 +310,14 @@ func runUpdateTask(ctx context.Context, s *board.Session, in updateTaskArgs) (re
 		}
 		projectID, body.ProjectID = target.ID, &target.ID
 	}
-	// A new description starts from the stored one, and a lane is two writes: its priority and the move.
-	done, err := s.Turn(ctx, current.ID)
-	if err != nil {
-		return result, err
-	}
-	defer done()
 	if in.Description != nil {
-		stored, err := s.TaskByID(ctx, current.ID)
-		if err != nil {
+		if err := s.CheckDescription(current); err != nil {
 			return result, err
 		}
-		if err := s.CheckDescription(stored); err != nil {
-			return result, err
-		}
-		if !in.ReplaceChecklist && len(richtext.Checklist(stored.Description)) > 0 {
+		if !in.ReplaceChecklist && len(richtext.Checklist(current.Description)) > 0 {
 			return result, errTaskList
 		}
-		description := richtext.WriteOver(stored.Description, *in.Description)
+		description := richtext.WriteOver(current.Description, *in.Description)
 		body.Description = &description
 	}
 	leaving := map[int64]bool{}
@@ -390,7 +373,6 @@ func runUpdateTask(ctx context.Context, s *board.Session, in updateTaskArgs) (re
 		result.Lane = lane.Title
 		made = append(made, step)
 	}
-	done() // A new label needs another turn.
 	step = "labels"
 	if len(removed) > 0 {
 		result.Detached = &[]string{}
