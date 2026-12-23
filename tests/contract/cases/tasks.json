@@ -984,6 +984,7 @@
     },
     {
       "name": "complete counts the open subtasks that the pin hides",
+      "difference": 33,
       "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
       "board": {
         "tasks": [

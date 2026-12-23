@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"regexp"
@@ -94,23 +93,9 @@ func checkSubtasks(ctx context.Context, s *board.Session, current vikunja.Task) 
 	if err != nil {
 		return err
 	}
-	var open []string
-	for _, one := range related(current, pinned)["subtask"] {
-		if !*one.Done {
-			open = append(open, cmp.Or(one.Identifier, fmt.Sprint(one.ID)))
-		}
-	}
-	all := 0 // The pin hides the tasks of other projects, but not that they are open.
-	for _, one := range current.Related["subtask"] {
-		if !one.Done {
-			all++
-		}
-	}
+	open, all := openTasks(current, "subtask", pinned)
 	if all == 0 {
 		return nil
-	}
-	if hidden := all - len(open); hidden > 0 {
-		open = append(open, fmt.Sprintf("%d outside of the project of this server", hidden))
 	}
 	return board.Fail(board.Refused, "EPIC_OPEN_SUBTASKS: %s has %d open subtasks: %s. Finish or unlink them first, or pass force=true",
 		current.Identifier, all, strings.Join(open, ", "))
