@@ -33,7 +33,8 @@ func main() {
 	}
 }
 
-// run answers --version, or else serves MCP on stdin and stdout until the client leaves.
+// run answers --version, or else serves MCP until it is stopped: on stdin and stdout until the
+// client leaves, or over HTTP if the settings say so.
 func run(ctx context.Context, arguments []string, getenv func(string) string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -50,9 +51,17 @@ func run(ctx context.Context, arguments []string, getenv func(string) string, st
 		_, err := fmt.Fprintln(stdout, name, version())
 		return err
 	}
-	server, err := newServer(getenv, stderr)
+	log := slog.New(slog.NewTextHandler(stderr, nil)) // Never stdout, which carries the protocol.
+	server, settings, err := newServer(getenv, log)
 	if err != nil {
 		return err
+	}
+	if settings.HTTP {
+		listener, err := listen(ctx, settings.Address)
+		if err != nil {
+			return err
+		}
+		return serveHTTP(ctx, listener, server, settings, log)
 	}
 	if err := server.Run(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
 		return fmt.Errorf("serve on stdin and stdout: %w", err)
@@ -61,29 +70,27 @@ func run(ctx context.Context, arguments []string, getenv func(string) string, st
 }
 
 // newServer reads the configuration and refuses a wrong one before a client sees the server.
-func newServer(getenv func(string) string, stderr io.Writer) (*mcp.Server, error) {
+func newServer(getenv func(string) string, log *slog.Logger) (*mcp.Server, config.Settings, error) {
 	settings, err := config.Load(getenv)
 	if err != nil {
-		return nil, err
-	}
-	if settings.HTTP {
-		return nil, errors.New("VIKUNJA_MCP_TRANSPORT=http is not there yet: use stdio")
+		return nil, settings, err
 	}
 	policy, err := config.LoadPolicy(strings.TrimSpace(getenv("VIKUNJA_MCP_CONFIG")))
 	if err != nil {
-		return nil, err
+		return nil, settings, err
 	}
 	actors, err := config.NewActors(policy.Actors, settings.PinnedActor, getenv)
 	if err != nil {
-		return nil, err
+		return nil, settings, err
 	}
-	return tools.NewServer(&mcp.Implementation{Name: name, Version: version()}, tools.Backend{
+	server, err := tools.NewServer(&mcp.Implementation{Name: name, Version: version()}, tools.Backend{
 		Settings: settings,
 		Policy:   policy,
 		Actors:   actors,
 		Client:   vikunja.NewClient(settings.URL, settings.Timeout),
-		Log:      slog.New(slog.NewTextHandler(stderr, nil)), // Never stdout, which carries the protocol.
+		Log:      log,
 	})
+	return server, settings, err
 }
 
 // version is the release that Go recorded in this program: the tag for `go install` and for a

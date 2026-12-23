@@ -159,6 +159,13 @@
       "transport": "http",
       "env": {"VIKUNJA_MCP_HOST": "0.0.0.0"},
       "start": "refused"
+    },
+    {
+      "name": "HTTP on another address takes a blank token for none",
+      "account": "user",
+      "transport": "http",
+      "env": {"VIKUNJA_MCP_HOST": "0.0.0.0", "VIKUNJA_MCP_AUTH_TOKEN": "   "},
+      "start": "refused"
     }
   ]
 }
