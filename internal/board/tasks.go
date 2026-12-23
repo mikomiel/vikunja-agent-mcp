@@ -53,6 +53,9 @@ func (s *Session) Task(ctx context.Context, ref args.Ref) (vikunja.Task, error) 
 	if errors.As(err, &failed) && failed.Kind == vikunja.Redirect {
 		// The task has another project now. Vikunja remembers its old identifiers, and says where it is.
 		if at := moved.FindStringSubmatch(failed.Location); at != nil {
+			if err := s.inPin(ctx, number(at[1]), string(ref)); err != nil {
+				return none, err
+			}
 			return s.read(ctx, vikunja.ReadTaskIndex.With(number(at[1]), number(at[2])))
 		}
 	}
@@ -81,13 +84,8 @@ func (s *Session) read(ctx context.Context, route vikunja.Route) (vikunja.Task, 
 	if err := s.Get(ctx, route, url.Values{"expand": {"buckets"}}, &task); err != nil {
 		return vikunja.Task{}, err
 	}
-	pinned, err := s.Pinned(ctx)
-	if err != nil {
+	if err := s.inPin(ctx, task.ProjectID, strconv.FormatInt(task.ID, 10)); err != nil {
 		return vikunja.Task{}, err
-	}
-	if pinned != nil && task.ProjectID != pinned.ID {
-		return vikunja.Task{}, Fail(OutOfScope, "PROJECT_OUT_OF_SCOPE: this server is limited to the project %s; task %d is outside of it",
-			listed([]vikunja.Project{*pinned}), task.ID)
 	}
 	if len(task.Buckets) > 1 {
 		// Each kanban view of a project has its own lanes. The first one counts, as in Lane.
@@ -98,4 +96,14 @@ func (s *Session) read(ctx context.Context, route vikunja.Route) (vikunja.Task, 
 		task.Buckets = slices.DeleteFunc(task.Buckets, func(one vikunja.Bucket) bool { return one.ProjectViewID != view.ID })
 	}
 	return task, nil
+}
+
+// inPin refuses a task in another project than the pinned one.
+func (s *Session) inPin(ctx context.Context, projectID int64, task string) error {
+	pinned, err := s.Pinned(ctx)
+	if err != nil || pinned == nil || projectID == pinned.ID {
+		return err
+	}
+	return Fail(OutOfScope, "PROJECT_OUT_OF_SCOPE: this server is limited to the project %s; task %s is outside of it",
+		listed([]vikunja.Project{*pinned}), task)
 }
