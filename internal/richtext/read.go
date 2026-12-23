@@ -83,7 +83,7 @@ func paragraphs(document string) []*html.Node {
 	for kind := z.Next(); kind != html.ErrorToken; kind = z.Next() {
 		token := z.Token()
 		switch {
-		case hidden.hides(kind, token):
+		case hidden.hides(z, kind, token):
 		case kind == html.TextToken:
 			text.WriteString(token.Data)
 		case blockTags[token.Data] || token.Data == "br":
@@ -156,20 +156,36 @@ type hiding struct {
 	// The dropped element that is open, and how many of its name are.
 	name  string
 	depth int
+	// How many <svg> and <math> are open. Only there does "<x/>" close x.
+	foreign int
 }
 
-// hides reports whether the token belongs to a dropped element.
-func (h *hiding) hides(kind html.TokenType, token html.Token) bool {
+// hides reports whether the token belongs to a dropped element. z is the
+// tokenizer that gave the token.
+func (h *hiding) hides(z *html.Tokenizer, kind html.TokenType, token html.Token) bool {
+	opens := kind == html.StartTagToken || kind == html.SelfClosingTagToken
+	foreign := token.Data == "svg" || token.Data == "math"
+	if kind == html.SelfClosingTagToken && (foreign || h.foreign > 0) {
+		// Closed where it stands, so no raw text follows either.
+		z.NextIsNotRawText()
+		opens = false
+	}
+	switch {
+	case foreign && opens:
+		h.foreign++
+	case foreign && kind == html.EndTagToken && h.foreign > 0:
+		h.foreign--
+	}
 	switch {
 	case h.depth > 0:
-		if token.Data == h.name && kind == html.StartTagToken {
+		if token.Data == h.name && opens {
 			h.depth++
 		} else if token.Data == h.name && kind == html.EndTagToken {
 			h.depth--
 		}
 		return true
 	// An input has no content, and a browser ignores a head in a body.
-	case kind == html.StartTagToken && dropped[token.Data] && token.Data != "input" && token.Data != "head":
+	case opens && dropped[token.Data] && token.Data != "input" && token.Data != "head":
 		h.name, h.depth = token.Data, 1
 		return true
 	}
