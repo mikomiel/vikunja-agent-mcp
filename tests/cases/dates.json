@@ -21,7 +21,7 @@
     },
     {
       "op": "parse_datetime",
-      "about": "The value of a due, start, end or reminder date. A date without a time is 09:00 in tz. `today` and `tomorrow` are 09:00, `tonight` is 21:00. `+N<unit>` counts from now and is never before it: s, m and h count the time that passes, d and w keep the wall clock of tz. A wall clock that a change of the offset repeats is the first of the two instants.",
+      "about": "The value of a due, start, end or reminder date. A date without a time is 09:00 in tz. `today` and `tomorrow` are 09:00, `tonight` is 21:00. `+N<unit>` counts from now and is never before it: s, m and h count the time that passes, d and w keep the wall clock of tz. A wall clock that a change of the offset repeats is the first of the two instants. One that a change skips counts with the offset from before the change.",
       "cases": [
         {"name": "bare date is 09:00", "in": {"value": "2026-08-01", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-01T09:00:00+02:00"},
         {"name": "bare date in winter", "in": {"value": "2026-01-15", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-01-15T09:00:00+01:00"},
@@ -45,7 +45,11 @@
         {"name": "words", "in": {"value": "next week", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "error": true},
         {"name": "month 13", "in": {"value": "2026-13-01", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "error": true},
         {"name": "day first", "in": {"value": "01.08.2026", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "error": true},
-        {"name": "years ahead", "in": {"value": "+1y", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "error": true}
+        {"name": "years ahead", "in": {"value": "+1y", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "error": true},
+        {"name": "tonight in a repeated hour is the first instant", "in": {"value": "tonight", "tz": "Antarctica/Casey", "now": "2021-03-13T10:00:00+11:00"}, "out": "2021-03-13T21:00:00+11:00"},
+        {"name": "a date whose midnight is skipped keeps its day", "in": {"value": "2026-09-06", "tz": "America/Santiago", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-09-06T09:00:00-03:00"},
+        {"name": "a skipped time counts with the offset from before", "in": {"value": "2026-09-06T00:30", "tz": "America/Santiago", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-09-06T01:30:00-03:00"},
+        {"name": "a skipped time east of Greenwich", "in": {"value": "2026-03-29T02:30", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-03-29T03:30:00+02:00"}
       ]
     },
     {
@@ -60,7 +64,9 @@
         {"name": "weeks ahead include the last day", "in": {"value": "+1w", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-09T00:00:00+02:00"},
         {"name": "hours ahead are an instant", "in": {"value": "+2h", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-01T17:30:00+02:00"},
         {"name": "a time is an instant", "in": {"value": "2026-08-01T12:00:00+02:00", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-08-01T12:00:00+02:00"},
-        {"name": "words", "in": {"value": "soon", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "error": true}
+        {"name": "words", "in": {"value": "soon", "tz": "Europe/Berlin", "now": "2026-08-01T15:30:00+02:00"}, "error": true},
+        {"name": "the day ends at the first of a repeated midnight", "in": {"value": "2020-10-23", "tz": "Asia/Gaza", "now": "2026-08-01T15:30:00+02:00"}, "out": "2020-10-24T00:00:00+03:00"},
+        {"name": "the day ends where a skipped midnight would be", "in": {"value": "2026-09-05", "tz": "America/Santiago", "now": "2026-08-01T15:30:00+02:00"}, "out": "2026-09-06T01:00:00-03:00"}
       ]
     },
     {

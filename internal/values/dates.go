@@ -60,15 +60,16 @@ func ParseDateTime(text string, now time.Time, zone *time.Location) (time.Time, 
 	text = strings.TrimSpace(text)
 	local := now.In(zone)
 	y, mon, d := local.Date()
+	at := func(day, hour int) time.Time { return wall(time.Date(y, mon, day, hour, 0, 0, 0, time.UTC), zone) }
 	switch lower := strings.ToLower(text); {
 	case lower == "":
 		return time.Time{}, fmt.Errorf("empty date")
 	case lower == "today":
-		return time.Date(y, mon, d, dayStartHour, 0, 0, 0, zone), nil
+		return at(d, dayStartHour), nil
 	case lower == "tonight":
-		return time.Date(y, mon, d, eveningHour, 0, 0, 0, zone), nil
+		return at(d, eveningHour), nil
 	case lower == "tomorrow":
-		return time.Date(y, mon, d+1, dayStartHour, 0, 0, 0, zone), nil
+		return at(d+1, dayStartHour), nil
 	case strings.HasPrefix(lower, "+"):
 		seconds, err := ParseDuration(lower[1:])
 		if err != nil {
@@ -78,15 +79,15 @@ func ParseDateTime(text string, now time.Time, zone *time.Location) (time.Time, 
 			return local.Add(time.Duration(seconds) * time.Second), nil
 		}
 		h, min, sec := local.Clock()
-		t := first(time.Date(y, mon, d, h, min, sec+int(seconds), local.Nanosecond(), zone))
+		t := wall(time.Date(y, mon, d, h, min, sec+int(seconds), local.Nanosecond(), time.UTC), zone)
 		// No days at all, in a repeated hour, would give the hour before now.
 		if t.Before(now) {
 			return local, nil
 		}
 		return t, nil
 	}
-	if day, err := time.ParseInLocation(time.DateOnly, text, zone); err == nil {
-		return time.Date(day.Year(), day.Month(), day.Day(), dayStartHour, 0, 0, 0, zone), nil
+	if day, err := time.Parse(time.DateOnly, text); err == nil {
+		return wall(day.Add(dayStartHour*time.Hour), zone), nil
 	}
 	if t, ok := parseISO(text, zone); ok {
 		return t, nil
@@ -94,20 +95,26 @@ func ParseDateTime(text string, now time.Time, zone *time.Location) (time.Time, 
 	return time.Time{}, fmt.Errorf("cannot read date %q: use ISO-8601, e.g. 2026-08-01 or 2026-08-01T09:00:00+02:00", text)
 }
 
-// first returns the earlier instant when a change of the offset, the end of
-// summer time for one, repeats the wall clock of t.
-func first(t time.Time) time.Time {
-	start, _ := t.ZoneBounds()
-	if start.IsZero() {
-		return t
+// wall returns the instant at which zone shows the date and clock that asUTC
+// shows in UTC. Where a change of the offset repeats that wall clock, it is the
+// first instant; where a change skips it, the offset from before the change
+// counts.
+func wall(asUTC time.Time, zone *time.Location) time.Time {
+	// with takes the offset that zone has near the instant, and reports whether
+	// that offset is in force at the result.
+	with := func(near time.Duration) (time.Time, bool) {
+		_, offset := asUTC.Add(near).In(zone).Zone()
+		t := asUTC.Add(-time.Duration(offset) * time.Second).In(zone)
+		_, there := t.Zone()
+		return t, there == offset
 	}
-	_, offset := t.Zone()
-	_, previous := start.Add(-time.Nanosecond).Zone()
-	// Before the change, the same wall clock stands this much earlier.
-	if earlier := t.Add(time.Duration(offset-previous) * time.Second); earlier.Before(start) {
-		return earlier
+	before, ok := with(-24 * time.Hour)
+	if !ok {
+		if after, ok := with(24 * time.Hour); ok {
+			return after
+		}
 	}
-	return t
+	return before
 }
 
 // parseISO reads a timestamp; one without an offset belongs to zone.
@@ -118,8 +125,8 @@ func parseISO(text string, zone *time.Location) (time.Time, bool) {
 		}
 	}
 	for _, layout := range naiveLayouts {
-		if t, err := time.ParseInLocation(layout, text, zone); err == nil {
-			return first(t), true
+		if t, err := time.Parse(layout, text); err == nil {
+			return wall(t, zone), true
 		}
 	}
 	return time.Time{}, false
@@ -147,7 +154,7 @@ func DueBeforeBound(text string, now time.Time, zone *time.Location) (time.Time,
 		return t, err
 	}
 	y, mon, d := t.In(zone).Date()
-	return time.Date(y, mon, d+1, 0, 0, 0, 0, zone), nil
+	return wall(time.Date(y, mon, d+1, 0, 0, 0, 0, time.UTC), zone), nil
 }
 
 // RenderDate returns a date from Vikunja, or "" when it means no date.
