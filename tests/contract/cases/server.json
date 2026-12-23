@@ -1,0 +1,164 @@
+{
+  "about": "The tool list, the account, projects, the project pin, failures of Vikunja and the HTTP transport.",
+  "cases": [
+    {"name": "the tools are those of tools.json", "account": "user", "steps": [{"tools": "without admin"}]},
+    {"name": "the admin tools are there when they are enabled", "account": "user", "admin": true, "steps": [{"tools": "with admin"}]},
+    {
+      "name": "whoami names the account and never shows the token",
+      "steps": [{"tool": "vikunja_whoami", "expect": {"actor": {"$any": true}, "vikunja_username": "${me}", "display_name": {"$any": true}, "secret_key": "VIKUNJA_TOKEN", "token_source": "environment", "token_length": {"$any": true}, "projects_visible": {"$any": true}, "vikunja_url": "${vikunja}"}}]
+    },
+    {
+      "name": "list projects without the pseudo projects",
+      "account": "user",
+      "board": {"projects": [{"title": "Old", "is_archived": true, "shared": false}]},
+      "steps": [
+        {"tool": "vikunja_list_projects", "expect": {"count": 2, "page": 1, "per_page": 50, "total": 2, "total_pages": 1, "truncated": false, "projects": [{"id": "${Demo}", "title": "Demo", "identifier": "DEMO", "owner": "${me}", "is_archived": false}]}}
+      ]
+    },
+    {
+      "name": "list projects shows archived ones on request",
+      "account": "user",
+      "difference": 11,
+      "board": {"projects": [{"title": "Old", "is_archived": true, "shared": false}]},
+      "steps": [{"tool": "vikunja_list_projects", "args": {"include_archived": true}, "expect": {"count": 3, "projects": [{"title": "Old", "is_archived": true}]}}]
+    },
+    {
+      "name": "admin tools create and share a project",
+      "difference": 12,
+      "admin": true,
+      "steps": [
+        {"tool": "vikunja_manage_team", "args": {"action": "create", "team": "Crew"}, "expect": {"created": {"name": "Crew"}}},
+        {"tool": "vikunja_manage_team", "args": {"action": "add_member", "team": "Crew", "username": "${other}"}, "expect": {"team": "Crew", "added": "${other}"}},
+        {"tool": "vikunja_manage_team", "expect": {"teams": [{"name": "Crew", "members": ["${account}", "${other}"]}]}},
+        {"tool": "vikunja_create_project", "args": {"title": "Garden", "share_with_team": "Crew"}, "expect": {"project": {"title": "Garden"}, "shared": {"team": "Crew", "right": "admin"}}},
+        {"tool": "vikunja_share_project", "args": {"project": "Garden", "username": "${other}", "right": "write"}, "expect": {"project_id": {"$any": true}, "shared": {"username": "${other}", "right": "write"}}},
+        {"tool": "vikunja_manage_team", "args": {"action": "remove_member", "team": "Crew", "username": "${other}"}, "expect": {"removed": "${other}"}}
+      ],
+      "after": {"projects": {"Garden": {"users": {"${other}": 1}, "teams": {"Crew": 2}}}}
+    },
+    {
+      "name": "a pinned server stays inside its project",
+      "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
+      "board": {"tasks": [{"title": "Inside"}], "projects": [{"title": "Garden", "identifier": "GRD", "tasks": [{"title": "Outside"}]}]},
+      "steps": [
+        {"tool": "vikunja_list_tasks", "expect": {"count": 1, "tasks": [{"title": "Inside"}]}},
+        {"tool": "vikunja_list_projects", "expect": {"projects": {"$exact": [{"title": "Demo"}]}}},
+        {"tool": "vikunja_get_task", "args": {"task_id": "${GRD-1}"}, "error": ["PROJECT_OUT_OF_SCOPE"]},
+        {"tool": "vikunja_update_task", "args": {"task_id": "${GRD-1}", "title": "Changed"}, "error": ["PROJECT_OUT_OF_SCOPE"]},
+        {"tool": "vikunja_create_task", "args": {"title": "X", "project": "Garden"}, "error": ["PROJECT_OUT_OF_SCOPE"]},
+        {"tool": "vikunja_create_task", "args": {"title": "X", "project": "New", "create_project_if_missing": true}, "error": ["PROJECT_OUT_OF_SCOPE"]},
+        {"tool": "vikunja_relate_tasks", "args": {"task_id": "DEMO-1", "other_task_id": "${GRD-1}"}, "error": ["PROJECT_OUT_OF_SCOPE"]}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "the pin takes no project that only resembles its name",
+      "difference": 4,
+      "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Dem"},
+      "board": {"tasks": [{"title": "Inside"}]},
+      "steps": [{"tool": "vikunja_list_tasks", "error": ["PROJECT_PIN_UNRESOLVED"]}]
+    },
+    {
+      "name": "the pin refuses two projects with its name",
+      "difference": 4,
+      "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Garden"},
+      "board": {"projects": [{"title": "Garden"}, {"title": "Garden", "tasks": [{"title": "Which one"}]}]},
+      "steps": [{"tool": "vikunja_list_tasks", "error": ["PROJECT_PIN_UNRESOLVED"]}]
+    },
+    {
+      "name": "a redirect is refused and the token stays",
+      "difference": 3,
+      "faults": [{"method": "GET", "path": "/projects", "times": 9, "status": 302, "headers": {"Location": "${vikunja}/api/v2/elsewhere"}}],
+      "steps": [{"tool": "vikunja_list_projects", "error": ["redirect"]}],
+      "not_requested": ["/elsewhere"]
+    },
+    {
+      "name": "a read survives one failure of Vikunja",
+      "difference": 7,
+      "faults": [{"method": "GET", "path": "/projects", "status": 503, "body": {"detail": "starting"}}],
+      "steps": [{"tool": "vikunja_list_projects", "expect": {"projects": [{"title": "Demo"}]}}]
+    },
+    {
+      "name": "a read that keeps failing is an error",
+      "faults": [{"method": "GET", "path": "/projects", "times": 9, "status": 503, "body": {"detail": "starting"}}],
+      "steps": [{"tool": "vikunja_list_projects", "error": ["503"]}]
+    },
+    {
+      "name": "a write whose reply is lost is not repeated",
+      "faults": [{"method": "POST", "path": "/projects/\\d+/tasks", "times": 1, "drop": true}],
+      "steps": [{"tool": "vikunja_create_task", "args": {"title": "Once", "project": "Demo"}, "error": [""]}],
+      "after": {"tasks": {"$length": 1}}
+    },
+    {
+      "name": "a call ends at its deadline",
+      "difference": 7,
+      "env": {"VIKUNJA_DEADLINE": "1"},
+      "faults": [{"method": "GET", "path": "/projects", "times": 9, "delay": 4}],
+      "steps": [{"tool": "vikunja_list_projects", "error": [""], "within": 3}]
+    },
+    {
+      "name": "one refused token is read again",
+      "difference": 7,
+      "faults": [{"method": "GET", "path": "/projects", "status": 401, "body": {"detail": "expired token"}}],
+      "steps": [{"tool": "vikunja_list_projects", "expect": {"projects": [{"title": "Demo"}]}}]
+    },
+    {
+      "name": "a list without its total is an error",
+      "difference": 8,
+      "board": {"tasks": [{"title": "One"}]},
+      "faults": [{"method": "GET", "path": "/projects/\\d+/tasks", "times": 9, "remove": ["total"]}],
+      "steps": [{"tool": "vikunja_list_tasks", "args": {"project": "Demo"}, "error": ["total"]}]
+    },
+    {
+      "name": "a list with fewer rows than its total is an error",
+      "difference": 8,
+      "board": {"tasks": [{"title": "One"}]},
+      "faults": [{"method": "GET", "path": "/projects/\\d+/tasks", "times": 9, "merge": {"items": []}}],
+      "steps": [{"tool": "vikunja_list_tasks", "args": {"project": "Demo"}, "error": [""]}]
+    },
+    {
+      "name": "a pinned project that was replaced is looked up again",
+      "account": "user",
+      "difference": 10,
+      "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
+      "board": {"tasks": [{"title": "One"}]},
+      "steps": [
+        {"tool": "vikunja_create_task", "args": {"title": "Before", "project": "Demo"}},
+        {"api": ["DELETE", "/projects/${Demo}"]},
+        {"api": ["POST", "/projects", {"title": "Demo", "identifier": "NEW"}]},
+        {"tool": "vikunja_create_task", "args": {"title": "After", "project": "Demo"}, "expect": {"task": {"identifier": "NEW-1"}}}
+      ],
+      "after": {"tasks": {"$length": 1, "NEW-1": {"title": "After"}}}
+    },
+    {
+      "name": "HTTP on loopback needs the token when one is set",
+      "account": "user",
+      "transport": "http",
+      "env": {"VIKUNJA_MCP_AUTH_TOKEN": "synthetic-token"},
+      "steps": [
+        {"http": {}, "status": [200]},
+        {"http": {"Authorization": null}, "status": [401]},
+        {"http": {"Authorization": "Bearer another"}, "status": [401]},
+        {"tool": "vikunja_whoami", "expect": {"vikunja_username": "${me}"}}
+      ]
+    },
+    {
+      "name": "HTTP on loopback refuses a foreign host or origin",
+      "account": "user",
+      "transport": "http",
+      "steps": [
+        {"http": {}, "status": [200]},
+        {"http": {"Host": "evil.example"}, "status": [400, 403, 421]},
+        {"http": {"Origin": "https://evil.example"}, "status": [400, 403, 421]},
+        {"tool": "vikunja_whoami", "expect": {"vikunja_username": "${me}"}}
+      ]
+    },
+    {
+      "name": "HTTP on another address needs a token",
+      "account": "user",
+      "transport": "http",
+      "env": {"VIKUNJA_MCP_HOST": "0.0.0.0"},
+      "start": "refused"
+    }
+  ]
+}

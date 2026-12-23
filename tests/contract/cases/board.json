@@ -1,0 +1,102 @@
+{
+  "about": "Lanes, comments, labels and relations.",
+  "cases": [
+    {
+      "name": "lanes come in board order with their counts",
+      "board": {"lanes": ["Review"], "tasks": [{"title": "A"}, {"title": "B"}, {"title": "C", "lane": "Review"}]},
+      "steps": [
+        {"tool": "vikunja_list_lanes", "args": {"project": "Demo"}, "expect": {
+          "project_id": "${Demo}", "view": {"title": "Kanban"},
+          "lanes": {"$exact": [{"title": "To-Do", "count": 2}, {"title": "Doing", "count": 0}, {"title": "Done", "count": 0}, {"title": "Review", "count": 1}]}
+        }}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "move changes the lane, and the done lane completes the task",
+      "board": {"tasks": [{"title": "Work"}]},
+      "steps": [
+        {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "doing", "project": "Demo", "comment": "Started"}, "expect": {"lane": "Doing", "comment_id": {"$any": true}, "priority": 0, "task": {"identifier": "DEMO-1", "done": false}}},
+        {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "Done", "project": "Demo"}, "expect": {"lane": "Done", "comment_id": {"$absent": true}, "task": {"done": true}}},
+        {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "Nowhere", "project": "Demo"}, "error": ["Nowhere", "Doing"]}
+      ],
+      "after": {"tasks": {"DEMO-1": {"done": true, "lane": "Done", "comments": {"$exact": ["Started"]}}}}
+    },
+    {
+      "name": "the lane of a severity sets its priority",
+      "config": ["[severities.P1]", "priority = 3", "lane = 'P1'"],
+      "board": {"lanes": ["P1"], "tasks": [{"title": "Crash", "labels": ["bug"]}]},
+      "steps": [{"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "P1", "project": "Demo"}, "expect": {"lane": "P1", "priority": 3}}],
+      "after": {"tasks": {"DEMO-1": {"lane": "P1", "priority": 3}}}
+    },
+    {
+      "name": "the policy can keep the lanes of severities for bugs",
+      "config": ["project = 'Demo'", "[lanes]", "severity_needs_bug = true", "[severities.P1]", "priority = 3", "lane = 'P1'"],
+      "board": {"lanes": ["P1"], "tasks": [{"title": "Idea"}]},
+      "steps": [
+        {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "P1"}, "error": ["P_LANE_BUG_ONLY"]},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "lane": "P1"}, "error": ["P_LANE_BUG_ONLY"]}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "comments are written and read back in order",
+      "board": {"tasks": [{"title": "Work", "comments": ["<p>First</p>"]}]},
+      "steps": [
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "comment": "Second"}, "expect": {"task_id": "${DEMO-1}", "task": {"identifier": "DEMO-1", "title": "Work"}, "comment_id": {"$any": true}}},
+        {"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1"}, "expect": {
+          "task_id": "${DEMO-1}", "task": {"identifier": "DEMO-1"}, "count": 2, "page": 1, "per_page": 50, "total": 2, "total_pages": 1, "truncated": false,
+          "comments": {"$exact": [{"comment": "First", "author": {"username": "${me}"}}, {"comment": "Second"}]}
+        }},
+        {"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1", "limit": 1, "page": 2}, "expect": {"count": 1, "comments": [{"comment": "Second"}]}}
+      ]
+    },
+    {
+      "name": "labels are listed, attached, detached and deleted",
+      "board": {"labels": ["docs", "old"], "tasks": [{"title": "Work", "labels": ["old"]}]},
+      "steps": [
+        {"tool": "vikunja_manage_labels", "expect": {"labels": {"$exact": [{"id": "${label docs}", "title": "docs"}, {"title": "old"}]}}},
+        {"tool": "vikunja_manage_labels", "args": {"action": "attach", "task_id": "DEMO-1", "labels": ["DOCS", "fresh"]}, "expect": {"task_id": "${DEMO-1}", "task": {"identifier": "DEMO-1"}, "attached": [{"title": "docs", "created": false}, {"title": "fresh", "created": true}]}},
+        {"tool": "vikunja_manage_labels", "args": {"action": "attach", "task_id": "DEMO-1", "labels": "docs"}, "expect": {"attached": []}},
+        {"tool": "vikunja_manage_labels", "args": {"action": "detach", "task_id": "DEMO-1", "labels": ["docs"]}, "expect": {"detached": ["docs"]}},
+        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["fresh"]}, "error": ["confirm"]},
+        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["fresh", "never was"], "confirm": true}, "expect": {"deleted": [{"title": "fresh"}], "already_absent": ["never was"]}}
+      ],
+      "after": {"labels": {"$exact": ["docs", "old"]}, "tasks": {"DEMO-1": {"labels": {"$exact": ["old"]}}}}
+    },
+    {
+      "name": "a bot cannot delete a label that its owner made",
+      "account": "bot",
+      "board": {"labels": ["docs"]},
+      "steps": [{"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["docs"], "confirm": true}, "error": ["docs"]}],
+      "after": "unchanged"
+    },
+    {
+      "name": "a closed vocabulary creates no new label",
+      "config": ["project = 'Demo'", "[labels]", "allowed = ['bug', 'docs']"],
+      "board": {"tasks": [{"title": "Work"}]},
+      "steps": [
+        {"tool": "vikunja_manage_labels", "args": {"action": "attach", "task_id": "DEMO-1", "labels": ["fresh"]}, "error": ["LABEL_NOT_IN_VOCABULARY", "fresh"]},
+        {"tool": "vikunja_create_task", "args": {"title": "X", "project": "Demo", "labels": ["fresh"]}, "error": ["LABEL_NOT_IN_VOCABULARY"]},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "labels": ["fresh"]}, "error": ["LABEL_NOT_IN_VOCABULARY"]}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "relations are made, repeated without harm and removed",
+      "board": {"tasks": [{"title": "One"}, {"title": "Two"}]},
+      "steps": [
+        {"tool": "vikunja_relate_tasks", "args": {"task_id": "DEMO-1", "other_task_id": "DEMO-2", "kind": "blocking"}, "expect": {
+          "related": {"task_id": "${DEMO-1}", "other_task_id": "${DEMO-2}", "kind": "blocking", "inverse_on_other_task": "blocked"},
+          "task": {"identifier": "DEMO-1"}, "other_task": {"identifier": "DEMO-2"}
+        }},
+        {"tool": "vikunja_relate_tasks", "args": {"task_id": "DEMO-1", "other_task_id": "DEMO-2", "kind": "blocking"}, "expect": {"related": {"kind": "blocking"}}},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-2"}, "expect": {"relations": {"blocked": [{"identifier": "DEMO-1"}]}}},
+        {"tool": "vikunja_relate_tasks", "args": {"task_id": "DEMO-1", "other_task_id": "DEMO-1"}, "error": ["itself"]},
+        {"tool": "vikunja_relate_tasks", "args": {"task_id": "DEMO-1", "other_task_id": "DEMO-2", "kind": "cousin"}, "error": ["cousin"]},
+        {"tool": "vikunja_relate_tasks", "args": {"task_id": "DEMO-1", "other_task_id": "DEMO-2", "kind": "blocking", "remove": true}, "expect": {"removed": {"kind": "blocking"}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"relations": {"$length": 0}}, "DEMO-2": {"relations": {"$length": 0}}}}
+    }
+  ]
+}
