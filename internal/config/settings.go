@@ -1,0 +1,110 @@
+// Package config reads the settings from the environment and the board rules from an optional TOML
+// file. The defaults fit an unmodified Vikunja: any label is allowed, a severity sets only the
+// priority, and the lanes are the ones that Vikunja gives a new project.
+package config
+
+import (
+	"fmt"
+	"net"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+	_ "time/tzdata" // The binary must know the time zones on a host that has no database of them.
+)
+
+// Settings is how this process reaches Vikunja and its clients, and the limits it keeps.
+type Settings struct {
+	URL      string
+	Timezone *time.Location
+	Timeout  time.Duration // For one request.
+	Deadline time.Duration // For one tool call, over all of its requests.
+	// PinnedProject limits every tool to one project (id, identifier or title).
+	PinnedProject string
+	PinnedActor   string
+	AdminTools    bool
+
+	HTTP      bool // Serve over HTTP instead of stdin and stdout.
+	Address   string
+	AuthToken string
+}
+
+// Load reads the settings. getenv is os.Getenv, or a map in a test.
+func Load(getenv func(string) string) (Settings, error) {
+	text := func(name, fallback string) string {
+		if value := strings.TrimSpace(getenv(name)); value != "" {
+			return value
+		}
+		return fallback
+	}
+	settings := Settings{
+		PinnedProject: text("VIKUNJA_MCP_PINNED_PROJECT", ""),
+		PinnedActor:   text("VIKUNJA_MCP_PINNED_ACTOR", ""),
+		AuthToken:     text("VIKUNJA_MCP_AUTH_TOKEN", ""),
+	}
+	var err error
+	if settings.URL, err = baseURL(text("VIKUNJA_URL", "http://localhost:3456")); err != nil {
+		return Settings{}, err
+	}
+	if settings.Timezone, err = time.LoadLocation(text("VIKUNJA_TZ", "UTC")); err != nil {
+		return Settings{}, fmt.Errorf("VIKUNJA_TZ names no known time zone: %w", err)
+	}
+	if settings.Timeout, err = seconds("VIKUNJA_TIMEOUT", text("VIKUNJA_TIMEOUT", "30")); err != nil {
+		return Settings{}, err
+	}
+	if settings.Deadline, err = seconds("VIKUNJA_DEADLINE", text("VIKUNJA_DEADLINE", "60")); err != nil {
+		return Settings{}, err
+	}
+	if settings.AdminTools, err = flag("VIKUNJA_MCP_ADMIN_TOOLS", text("VIKUNJA_MCP_ADMIN_TOOLS", "false")); err != nil {
+		return Settings{}, err
+	}
+	switch transport := text("VIKUNJA_MCP_TRANSPORT", "stdio"); transport {
+	case "stdio":
+	case "http":
+		settings.HTTP = true
+	default:
+		return Settings{}, fmt.Errorf("VIKUNJA_MCP_TRANSPORT must be stdio or http, not %q", transport)
+	}
+	host, port := text("VIKUNJA_MCP_HOST", "127.0.0.1"), text("VIKUNJA_MCP_PORT", "8000")
+	if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+		return Settings{}, fmt.Errorf("VIKUNJA_MCP_PORT must be a port number, not %q", port)
+	}
+	if settings.HTTP && !isLoopback(host) && settings.AuthToken == "" {
+		return Settings{}, fmt.Errorf("VIKUNJA_MCP_HOST is %s, which others can reach: set VIKUNJA_MCP_AUTH_TOKEN", host)
+	}
+	settings.Address = net.JoinHostPort(host, port)
+	return settings, nil
+}
+
+func isLoopback(host string) bool {
+	return host == "localhost" || net.ParseIP(host).IsLoopback()
+}
+
+func baseURL(value string) (string, error) {
+	parts, err := url.Parse(value)
+	if err != nil || parts.Scheme != "http" && parts.Scheme != "https" || parts.Hostname() == "" ||
+		parts.User != nil || parts.RawQuery != "" || parts.Fragment != "" {
+		// The value is not shown: it may hold credentials.
+		return "", fmt.Errorf("VIKUNJA_URL must be the address of Vikunja, such as https://vikunja.example.com, " +
+			"without credentials, a query or a fragment")
+	}
+	return strings.TrimRight(value, "/"), nil
+}
+
+func seconds(name, value string) (time.Duration, error) {
+	number, err := strconv.ParseFloat(value, 64)
+	if err != nil || !(number > 0 && number < 1e6) {
+		return 0, fmt.Errorf("%s must be a number of seconds above zero, not %q", name, value)
+	}
+	return time.Duration(number * float64(time.Second)), nil
+}
+
+func flag(name, value string) (bool, error) {
+	switch strings.ToLower(value) {
+	case "1", "true", "yes":
+		return true, nil
+	case "0", "false", "no":
+		return false, nil
+	}
+	return false, fmt.Errorf("%s must be true or false, not %q", name, value)
+}
