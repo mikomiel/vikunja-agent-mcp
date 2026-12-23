@@ -129,8 +129,7 @@ type askedLabel struct {
 // resolveLabels finds every title before the first write, so that one ambiguous title changes
 // nothing. A title is looked for among the labels in first, and among all labels when none of those
 // has it. A label that two of the titles name counts once, and so does a missing one in two
-// spellings. A delete cannot be taken back, so forDelete takes a label only by its whole title: a
-// repeated delete of `docs` must not reach `Docs`.
+// spellings. forDelete also refuses a title that does not say beyond doubt which label it means.
 func resolveLabels(ctx context.Context, s *board.Session, titles []string, first []vikunja.Label, forDelete bool,
 ) ([]askedLabel, error) {
 	known, err := knownLabels(ctx, s)
@@ -147,9 +146,10 @@ func resolveLabels(ctx context.Context, s *board.Session, titles []string, first
 		if err != nil {
 			return nil, err
 		}
-		if forDelete && label.ID != 0 && strings.TrimSpace(label.Title) != title {
-			return nil, board.Fail(board.NotFound, "no label is titled %q, so nothing was deleted. %q (id %d) is "+
-				"spelled differently: pass that title if you mean it", title, label.Title, label.ID)
+		if forDelete && label.ID != 0 {
+			if err := deletable(known, label, title); err != nil {
+				return nil, err
+			}
 		}
 		if !slices.ContainsFunc(found, func(other askedLabel) bool {
 			return other.label.ID == label.ID && (label.ID != 0 || values.FoldLabel(other.asked) == values.FoldLabel(title))
@@ -158,6 +158,23 @@ func resolveLabels(ctx context.Context, s *board.Session, titles []string, first
 		}
 	}
 	return found, nil
+}
+
+// deletable refuses the delete of a label that title only resembles, because a delete cannot be taken
+// back: a repeated delete of `docs` must not reach `Docs`. The titles of a call come trimmed, so a
+// call cannot say that it means a title with white space at an end.
+func deletable(known []vikunja.Label, label vikunja.Label, title string) error {
+	for _, one := range known {
+		if one.Title != title && strings.TrimSpace(one.Title) == title {
+			return board.Fail(board.Refused, "the label %q (id %d) has white space at an end of its title, which a call "+
+				"cannot pass, so nothing was deleted. Rename or delete that label in Vikunja", one.Title, one.ID)
+		}
+	}
+	if label.Title != title {
+		return board.Fail(board.NotFound, "no label is titled %q, so nothing was deleted. %q (id %d) is spelled "+
+			"differently: pass that title if you mean it", title, label.Title, label.ID)
+	}
+	return nil
 }
 
 func deleteLabels(ctx context.Context, s *board.Session, titles []string, confirm bool) (manageLabelsResult, error) {
