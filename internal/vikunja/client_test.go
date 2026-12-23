@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -133,20 +134,21 @@ func TestWritesWithoutAReply(t *testing.T) {
 // The caller frees the task when Write returns, so that must not be before Vikunja is done.
 func TestCancelledWriteWaitsForTheAnswer(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
-	requests, done := 0, false
+	var requests atomic.Int32
+	var done atomic.Bool
 	call := served(t, 10*time.Second, func(w http.ResponseWriter, _ *http.Request) {
-		requests++
+		requests.Add(1)
 		cancel()
 		time.Sleep(50 * time.Millisecond)
-		done = true
+		done.Store(true)
 		answer(w, 200, "{}")
 	})
-	if err := call.Write(ctx, vikunja.CreateLabel, map[string]string{"title": "x"}, nil); err != nil || !done {
-		t.Errorf("got %v, and done is %t", err, done)
+	if err := call.Write(ctx, vikunja.CreateLabel, map[string]string{"title": "x"}, nil); err != nil || !done.Load() {
+		t.Errorf("got %v, and done is %t", err, done.Load())
 	}
 	err := call.Write(ctx, vikunja.CreateLabel, map[string]string{"title": "x"}, nil)
-	if err == nil || !strings.Contains(err.Error(), "before POST /labels was sent") || requests != 1 {
-		t.Errorf("got %v after %d requests", err, requests)
+	if err == nil || !strings.Contains(err.Error(), "before POST /labels was sent") || requests.Load() != 1 {
+		t.Errorf("got %v after %d requests", err, requests.Load())
 	}
 }
 
@@ -226,10 +228,9 @@ func TestReadAll(t *testing.T) {
 		{"the same row twice", []string{page(`{"id":1},{"id":1}`, 1, 50, 2, 1)}, 0, "without an id"},
 	} {
 		t.Run(one.name, func(t *testing.T) {
-			next := 0
+			var requests atomic.Int32
 			call := served(t, 10*time.Second, func(w http.ResponseWriter, _ *http.Request) {
-				answer(w, 200, one.pages[min(next, len(one.pages)-1)])
-				next++
+				answer(w, 200, one.pages[min(int(requests.Add(1)), len(one.pages))-1])
 			})
 			rows, err := vikunja.ReadAll[vikunja.Label](t.Context(), call, vikunja.ListLabels, nil)
 			if one.err != "" {

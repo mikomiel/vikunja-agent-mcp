@@ -27,7 +27,6 @@ var (
 	CreateTask     = Route{"POST", "/projects/%v/tasks", "tasks.create"}
 	ReadTask       = Route{"GET", "/tasks/%v", "tasks.read_one"}
 	ReadTaskIndex  = Route{"GET", "/projects/%v/tasks/by-index/%v", "projects.tasks_by_index"}
-	ReplaceTask    = Route{"PUT", "/tasks/%v", "tasks.update"}
 	PatchTask      = Route{"PATCH", "/tasks/%v", "tasks.update"}
 	ListLabels     = Route{"GET", "/labels", "labels.read_all"}
 	CreateLabel    = Route{"POST", "/labels", "labels.create"}
@@ -47,7 +46,7 @@ func Routes() []Route {
 	return []Route{
 		ReadUser, ListProjects, CreateProject, ReadProject, SearchUsers,
 		ListViews, ListBuckets, MoveTask, ListTasks, ListTasksIn,
-		CreateTask, ReadTask, ReadTaskIndex, ReplaceTask, PatchTask, ListLabels,
+		CreateTask, ReadTask, ReadTaskIndex, PatchTask, ListLabels,
 		CreateLabel, AttachLabel, DetachLabel, ListComments, CreateRelation,
 		AddAssignee, SetAssignees,
 	}
