@@ -281,12 +281,37 @@ class Vikunja:
         """Change the state, and move the task into or out of the done bucket of each board."""
         if task["done"] == done:
             return
+        if done and repeats(task):
+            task["done_at"] = self.now()
+            self.start_over(task)
+            return
         task["done"] = done
         task["done_at"] = self.now() if done else NO_DATE
         for view in self.boards(task["project_id"]):
             key = (task["id"], view["id"])
             if done or self.in_bucket[key] == view["done_bucket_id"]:
                 self.in_bucket[key] = view["done_bucket_id" if done else "default_bucket_id"]
+
+    def start_over(self, task: dict[str, Any]) -> None:
+        """What Vikunja 2.9.1 does instead of closing a task that repeats: each date moves on by the
+        interval until it is after now, and the task goes to the default bucket of each board."""
+        step = datetime.timedelta(seconds=task["repeat_after"])
+        now = datetime.datetime.now(datetime.UTC)
+
+        def later(text: str) -> str:
+            if text == NO_DATE:
+                return text
+            at = datetime.datetime.fromisoformat(text) + step
+            return stamp(at + step * max(0, (now - at) // step + 1))
+
+        for name in ("due_date", "start_date"):
+            task[name] = later(task[name])
+        if task["reminders"]:
+            task["reminders"] = [
+                one | {"reminder": later(one["reminder"])} for one in task["reminders"]
+            ]
+        for view in self.boards(task["project_id"]):
+            self.in_bucket[task["id"], view["id"]] = view["default_bucket_id"]
 
     def place(self, task: dict[str, Any]) -> None:
         """Put a new or moved task on the boards of its project."""
@@ -306,6 +331,9 @@ class Vikunja:
             raise Refusal(404, "This bucket does not exist.", 10001)
         key = (task["id"], view["id"])
         if bucket_id == view["done_bucket_id"]:
+            if not task["done"] and repeats(task):
+                self.start_over(task)  # Unlike a write of done, this leaves done_at.
+                return
             self.set_done(task, True)
         elif self.in_bucket.get(key) == view["done_bucket_id"]:
             self.set_done(task, False)
@@ -862,6 +890,11 @@ def stamp(moment: datetime.datetime) -> str:
 
 
 DATE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)")
+
+
+def repeats(task: dict[str, Any]) -> bool:
+    """Only the default repeat mode is modelled."""
+    return bool(task["repeat_after"]) and not task["repeat_mode"]
 
 
 def as_dates(value: Any) -> list[Any]:

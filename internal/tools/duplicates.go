@@ -6,7 +6,9 @@ import (
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -200,7 +202,7 @@ func openBugs(ctx context.Context, s *board.Session, projectID int64, label stri
 // possibleDuplicates looks for the bug that is about to be filed. It never fails: the report counts
 // more than the hint.
 func possibleDuplicates(ctx context.Context, s *board.Session, projectID int64, title string) duplicates {
-	return inTime(ctx, func(ctx context.Context) duplicates {
+	return inTime(ctx, s.Log, func(ctx context.Context) duplicates {
 		bugs, whole, err := openBugs(ctx, s, projectID, "")
 		if err != nil || ctx.Err() != nil {
 			return duplicates{Status: "unavailable", Partial: true}
@@ -212,20 +214,30 @@ func possibleDuplicates(ctx context.Context, s *board.Session, projectID int64, 
 // inTime does not wait longer than the limit, whatever the search is doing then: a request, reading a
 // page or ranking. A search that is left behind ends with that step. It must change nothing that the
 // call still uses.
-func inTime(ctx context.Context, find func(context.Context) duplicates) duplicates {
+func inTime(ctx context.Context, log *slog.Logger, find func(context.Context) duplicates) duplicates {
 	limit := checkTime
 	if deadline, has := ctx.Deadline(); has {
 		limit = min(limit, time.Until(deadline)/4)
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
+	unavailable := duplicates{Status: "unavailable", Partial: true}
 	found := make(chan duplicates, 1)
-	go func() { found <- find(ctx) }()
+	go func() {
+		// The recover of call does not reach this goroutine, and a panic here would end the server.
+		defer func() {
+			if cause := recover(); cause != nil {
+				log.Error("tool failed", "cause", cause, "stack", string(debug.Stack()))
+				found <- unavailable
+			}
+		}()
+		found <- find(ctx)
+	}()
 	select {
 	case result := <-found:
 		return result
 	case <-ctx.Done():
-		return duplicates{Status: "unavailable", Partial: true}
+		return unavailable
 	}
 }
 

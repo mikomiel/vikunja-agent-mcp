@@ -33,9 +33,11 @@ var (
 	AttachLabel    = Route{"POST", "/tasks/%v/labels", "tasks_labels.create"}
 	DetachLabel    = Route{"DELETE", "/tasks/%v/labels/%v", "tasks_labels.delete"}
 	DeleteTask     = Route{"DELETE", "/tasks/%v", "tasks.delete"}
+	DeleteLabel    = Route{"DELETE", "/labels/%v", "labels.delete"}
 	CreateComment  = Route{"POST", "/tasks/%v/comments", "tasks_comments.create"}
 	ListComments   = Route{"GET", "/tasks/%v/comments", "tasks_comments.read_all"}
 	CreateRelation = Route{"POST", "/tasks/%v/relations", "tasks_relations.create"}
+	DeleteRelation = Route{"DELETE", "/tasks/%v/relations/%v/%v", "tasks_relations.delete"}
 	AddAssignee    = Route{"POST", "/tasks/%v/assignees", "tasks_assignees.create"}
 	RemoveAssignee = Route{"DELETE", "/tasks/%v/assignees/%v", "tasks_assignees.delete"}
 	SetAssignees   = Route{"PUT", "/tasks/%v/assignees/bulk", "tasks_assignees.update_bulk"}
@@ -52,6 +54,7 @@ func Routes() []Route {
 		CreateTask, ReadTask, ReadTaskIndex, PatchTask, ListLabels,
 		CreateLabel, AttachLabel, DetachLabel, ListComments, CreateRelation,
 		AddAssignee, SetAssignees, RemoveAssignee, DeleteTask, CreateComment,
+		DeleteLabel, DeleteRelation,
 	}
 }
 
@@ -62,6 +65,12 @@ func (r Route) With(ids ...int64) Route {
 		filled[i] = id
 	}
 	r.Path = fmt.Sprintf(r.Path, filled...)
+	return r
+}
+
+// ForRelation fills in DeleteRelation, whose path names the kind of the relation between two tasks.
+func (r Route) ForRelation(taskID int64, kind string, otherID int64) Route {
+	r.Path = fmt.Sprintf(r.Path, taskID, url.PathEscape(kind), otherID)
 	return r
 }
 

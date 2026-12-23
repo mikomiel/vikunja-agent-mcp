@@ -1,9 +1,11 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	json "encoding/json/v2"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -54,9 +56,23 @@ func TestASearchThatTakesTooLong(t *testing.T) {
 	defer cancel()
 	release := make(chan struct{})
 	defer close(release)
-	got := inTime(ctx, func(context.Context) duplicates { <-release; return duplicates{Status: "ok"} })
+	got := inTime(ctx, slog.New(slog.DiscardHandler), func(context.Context) duplicates { <-release; return duplicates{Status: "ok"} })
 	if got.Status != "unavailable" || !got.Partial || ctx.Err() != nil {
 		t.Errorf("got %+v, and the call ended with %v", got, ctx.Err())
+	}
+}
+
+// A panic of the search must not end the server.
+func TestASearchThatPanics(t *testing.T) {
+	var lines bytes.Buffer
+	got := inTime(t.Context(), slog.New(slog.NewTextHandler(&lines, nil)), func(context.Context) duplicates { panic("broken index") })
+	if got.Status != "unavailable" || !got.Partial {
+		t.Errorf("got %+v", got)
+	}
+	for _, want := range []string{"level=ERROR", `msg="tool failed"`, `cause="broken index"`, "stack="} {
+		if !strings.Contains(lines.String(), want) {
+			t.Errorf("the log has no %s: %s", want, lines.String())
+		}
 	}
 }
 

@@ -30,7 +30,7 @@ var completeTask = tool[completeTaskArgs, completeTaskResult]{
 	name: "vikunja_complete_task",
 	description: `Close a task, or open it again with done=false.
 
-comment and pr record the evidence in a comment, before the task closes. pr is owner/repository#7 or the address of the pull request. A task with open subtasks is refused unless force is true. A task that repeats gets its next date.`,
+comment and pr record the evidence in a comment, before the task closes. pr is owner/repository#7 or the address of the pull request. A task with open subtasks is refused unless force is true. A task that repeats stays open and gets its next dates, so do not repeat a call that succeeded.`,
 	defaults: completeTaskArgs{Done: true},
 	run:      runCompleteTask,
 }

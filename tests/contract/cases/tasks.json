@@ -1054,6 +1054,21 @@
       "after": {"tasks": {"DEMO-1": {"done": false, "lane": "To-Do"}}}
     },
     {
+      "name": "a task that repeats starts over with its next dates instead of closing",
+      "board": {"tasks": [
+        {"title": "Water", "lane": "Doing", "repeat_after": 86400, "due_date": "2031-05-01T09:00:00Z", "start_date": "2031-04-30T09:00:00Z", "reminders": [{"reminder": "2031-05-01T08:00:00Z"}]},
+        {"title": "Feed", "lane": "Doing", "repeat_after": 86400, "due_date": "2031-05-01T09:00:00Z"}
+      ]},
+      "steps": [
+        {"tool": "vikunja_complete_task", "args": {"task_id": "DEMO-1"}, "expect": {"task": {"done": false, "due_date": "2031-05-02T09:00:00Z", "lane": "To-Do"}}},
+        {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-2", "lane": "Done"}, "expect": {"lane": "To-Do", "task": {"done": false, "due_date": "2031-05-02T09:00:00Z"}}}
+      ],
+      "after": {"tasks": {
+        "DEMO-1": {"done": false, "lane": "To-Do", "due_date": "2031-05-02T09:00:00Z", "start_date": "2031-05-01T09:00:00Z", "reminders": ["2031-05-02T08:00:00Z"]},
+        "DEMO-2": {"done": false, "lane": "To-Do", "due_date": "2031-05-02T09:00:00Z"}
+      }}
+    },
+    {
       "name": "a task that is closed but cannot be read back is not closed again",
       "board": {"tasks": [{"title": "Work"}]},
       "faults": [
