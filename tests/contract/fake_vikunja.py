@@ -183,8 +183,9 @@ class Vikunja:
     def permission(self, user: dict[str, Any], project_id: int) -> int:
         """-1 for no access, 0 to read, 1 to write, 2 to administrate."""
         project = self.projects.get(project_id)
-        if project is None:
-            return -1
+        return -1 if project is None else self.access(user, project)
+
+    def access(self, user: dict[str, Any], project: dict[str, Any]) -> int:
         if project["owner"]["id"] == user["id"]:
             return 2
         shares = [project["users"].get(user["id"], -1)]
@@ -364,9 +365,11 @@ class Vikunja:
     def create_project(self, user: Any, query: Any, body: Any) -> Any:
         need_text(body, "title", 250)
         project = self.add_project(user, body)
+        # A project that the user or the owner can read blocks its identifier, in the trash too.
         for one in [*self.projects.values(), *self.trash.values()]:
-            same = one["identifier"] == project["identifier"] and one["owner"] == project["owner"]
-            if same and project["identifier"] and one is not project:
+            same = one["identifier"].upper() == project["identifier"].upper() != ""
+            seen = max(self.access(user, one), self.access(project["owner"], one)) >= 0
+            if same and seen and one is not project:
                 del self.projects[project["id"]]
                 raise Refusal(400, "A project with this identifier already exists", 3007)
         return self.show_project(user, project)
@@ -844,12 +847,17 @@ def page_of(rows: list[Any], query: dict[str, list[str]]) -> dict[str, Any]:
 
 
 def to_markdown(text: str) -> str:
-    """Enough of Vikunja's conversion for plain paragraphs and checklists."""
+    """Enough of Vikunja's conversion for paragraphs, flat lists, checklists, bold and italic."""
+    text = re.sub(r"</?(strong|b)>", "**", text)
+    text = re.sub(r"</?(em|i)>", "*", text)
+    text = re.sub(r"</p>\s*(?=</li>)", "", text)
     text = re.sub(r"<li[^>]*data-checked=\"true\"[^>]*>", "\n- [x] ", text)
-    text = re.sub(r"<li[^>]*>", "\n- [ ] " if "data-checked" in text else "\n- ", text)
-    text = re.sub(r"<br\s*/?>|</(p|ul|ol|h\d)>", "\n", text)
+    text = re.sub(r"<li[^>]*data-checked[^>]*>", "\n- [ ] ", text)
+    text = re.sub(r"<li[^>]*>", "\n- ", text)
+    text = re.sub(r"</?(ul|ol)[^>]*>|</(p|h\d)>", "\n\n", text)
+    text = re.sub(r"<br\s*/?>", "\n", text)
     text = html.unescape(re.sub(r"<[^>]+>", "", text))
-    return re.sub(r"\n(\s*\n)*(?=- \[)", "\n", text).strip()
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
 class Filter:
