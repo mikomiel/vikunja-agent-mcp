@@ -14,7 +14,8 @@
         "token_length": "integer",
         "projects_visible": "integer",
         "vikunja_url": "string",
-        "account": "Account"
+        "account": "Account",
+        "board": "PolicyBoard"
       }
     },
     "vikunja_list_projects": {
@@ -79,7 +80,7 @@
       "result": {
         "actor": "string",
         "teams": "Team[]",
-        "created": "TaskRef",
+        "created": "TeamRef",
         "team": "string",
         "added": "string",
         "removed": "string"
@@ -449,15 +450,17 @@
         "resolution_kind": "string",
         "comment_id": "integer",
         "relations": "Relation[]",
-        "pr": "string",
+        "pr": "string or null",
         "task": "Task"
       }
     }
   },
   "shapes": {
     "Account": ["id", "username", "kind", "owner_id"],
+    "PolicyBoard": ["name", "visible", "problem"],
     "Task": ["id", "title", "done", "project_id", "due_date", "start_date", "priority", "percent_done", "repeat_after", "labels", "assignees", "reminders", "identifier", "url", "description", "lane"],
-    "TaskRef": ["id", "identifier", "title", "name"],
+    "TaskRef": ["id", "identifier", "title"],
+    "TeamRef": ["id", "name"],
     "Project": ["id", "title", "identifier", "description", "owner", "parent_project_id", "is_archived", "is_favorite"],
     "Share": ["team", "team_id", "username", "right"],
     "Team": ["id", "name", "members"],

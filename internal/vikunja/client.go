@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -66,19 +65,8 @@ type Call struct {
 
 func (c *Client) Call(token func() (Token, error)) *Call { return &Call{client: c, token: token} }
 
-// Get reads a route into out. Rich text comes as Markdown.
+// Get reads a route into out. Rich text comes as the HTML that Vikunja stores.
 func (c *Call) Get(ctx context.Context, route Route, query url.Values, out any) error {
-	asked := url.Values{"format": {"markdown"}}
-	maps.Copy(asked, query)
-	return c.read(ctx, route, asked, out)
-}
-
-// GetStored reads a route into out, with rich text as the HTML that Vikunja stores.
-func (c *Call) GetStored(ctx context.Context, route Route, out any) error {
-	return c.read(ctx, route, nil, out)
-}
-
-func (c *Call) read(ctx context.Context, route Route, query url.Values, out any) error {
 	content, err := c.request(ctx, route, query, nil)
 	var failed *Error
 	if errors.As(err, &failed) && failed.transient() {

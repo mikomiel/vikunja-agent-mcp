@@ -16,7 +16,6 @@ A test controls it through four extra routes:
 """
 
 import datetime
-import html
 import json
 import re
 import sys
@@ -59,6 +58,8 @@ TASK_FIELDS: dict[str, Any] = {
 
 
 class Refusal(Exception):
+    headers: dict[str, str] | None = None
+
     def __init__(self, status: int, detail: str, code: int = 0, where: str = "") -> None:
         super().__init__(detail)
         self.status = status
@@ -78,6 +79,12 @@ class Unauthorized(Refusal):
             "code": 11,
             "message": "missing, malformed, expired or otherwise invalid token provided",
         }
+
+
+class Moved(Refusal):
+    def __init__(self, location: str) -> None:
+        super().__init__(307, "")
+        self.headers = {"Location": location}
 
 
 @dataclass
@@ -139,7 +146,6 @@ class Vikunja:
             {"id": len(USERS) + 1, "username": BOT, "name": "Bot", "bot_owner_id": owner["id"]}
         )
         self.tokens = {f"tk_{one['username']}": Token(one) for one in self.users}
-        self.clock = datetime.datetime.now(datetime.UTC).replace(microsecond=0)
         self.last_id = 100
         self.reset()
 
@@ -154,6 +160,8 @@ class Vikunja:
         self.comments: dict[int, dict[str, Any]] = {}
         self.relations: list[tuple[int, str, int]] = []
         self.in_bucket: dict[tuple[int, int], int] = {}
+        #: The project and index that a task had before it moved to another project.
+        self.moved: dict[tuple[int, int], int] = {}
         self.faults: list[Fault] = []
         self.requests: list[dict[str, Any]] = []
         for user in self.users:
@@ -175,10 +183,8 @@ class Vikunja:
         return self.last_id
 
     def now(self) -> str:
-        """The time, at least one second after the last answer, because Vikunja keeps seconds."""
-        real = datetime.datetime.now(datetime.UTC).replace(microsecond=0)
-        self.clock = max(real, self.clock + datetime.timedelta(seconds=1))
-        return stamp(self.clock)
+        """The time in seconds, so two changes can have the same one."""
+        return stamp(datetime.datetime.now(datetime.UTC))
 
     def permission(self, user: dict[str, Any], project_id: int) -> int:
         """-1 for no access, 0 to read, 1 to write, 2 to administrate."""
@@ -285,11 +291,25 @@ class Vikunja:
     def place(self, task: dict[str, Any]) -> None:
         """Put a new or moved task on the boards of its project."""
         self.in_bucket = {key: at for key, at in self.in_bucket.items() if key[0] != task["id"]}
-        others = [one for one in self.tasks.values() if one["project_id"] == task["project_id"]]
-        task["index"] = 1 + max((one["index"] for one in others if one is not task), default=0)
+        number = task["project_id"]
+        used = [one["index"] for one in self.tasks.values() if one["project_id"] == number]
+        used += [index for project_id, index in self.moved if project_id == number]
+        task["index"] = 1 + max(used, default=0)
         for view in self.boards(task["project_id"]):
             bucket = view["done_bucket_id" if task["done"] else "default_bucket_id"]
             self.in_bucket[task["id"], view["id"]] = bucket
+
+    def put(self, task: dict[str, Any], bucket_id: int) -> None:
+        """Move a task to a bucket of its project. The done bucket marks it done."""
+        view = self.views.get(self.buckets.get(bucket_id, {}).get("project_view_id", 0), {})
+        if view.get("project_id") != task["project_id"]:
+            raise Refusal(404, "This bucket does not exist.", 10001)
+        key = (task["id"], view["id"])
+        if bucket_id == view["done_bucket_id"]:
+            self.set_done(task, True)
+        elif self.in_bucket.get(key) == view["done_bucket_id"]:
+            self.set_done(task, False)
+        self.in_bucket[key] = bucket_id
 
     # What a client sees
 
@@ -309,8 +329,6 @@ class Vikunja:
         deep: bool = True,
     ) -> dict[str, Any]:
         shown = {key: value for key, value in task.items() if key not in ("labels", "assignees")}
-        if query.get("format") == ["markdown"]:
-            shown["description"] = to_markdown(task["description"])
         if not deep:  # A task inside `related_tasks` has no identifier and no relations.
             return {**shown, "identifier": "", "related_tasks": None, "labels": None}
         prefix = self.projects[task["project_id"]]["identifier"]
@@ -464,6 +482,11 @@ class Vikunja:
         self.project(user, project, 2)["teams"][body["team_id"]] = body.get("permission", 0)
         return {"id": self.new_id(), **body}
 
+    @route("DELETE", "/projects/{project}/teams/{team}", "projects_teams.delete")
+    def unshare_with_team(self, user: Any, query: Any, body: Any, project: str, team: str) -> Any:
+        if self.project(user, project, 2)["teams"].pop(whole(team, "path.team"), None) is None:
+            raise Refusal(404, "This team does not have access to the project.", 6007)
+
     @route("GET", "/projects/{project}/shares", "projects_shares.read_all")
     def list_links(self, user: Any, query: Any, body: Any, project: str) -> Any:
         return page_of(self.project(user, project, 2)["links"], query)
@@ -473,6 +496,11 @@ class Vikunja:
         link = {"id": self.new_id(), "permission": body.get("permission", 0)}
         self.project(user, project, 2)["links"].append(link)
         return link
+
+    @route("DELETE", "/projects/{project}/shares/{share}", "projects_shares.delete")
+    def delete_link(self, user: Any, query: Any, body: Any, project: str, share: str) -> Any:
+        row = self.project(user, project, 2)
+        row["links"] = [one for one in row["links"] if one["id"] != whole(share, "path.share")]
 
     # Teams
 
@@ -558,12 +586,7 @@ class Vikunja:
         task = self.task(user, body.get("task_id"), 1)
         if self.buckets.get(int(bucket), {}).get("project_view_id") != at:
             raise Refusal(400, "The bucket does not belong to this project view.", 10002)
-        done_bucket = self.views[at]["done_bucket_id"]
-        if int(bucket) == done_bucket:
-            self.set_done(task, True)
-        elif self.in_bucket.get((task["id"], at)) == done_bucket:
-            self.set_done(task, False)
-        self.in_bucket[task["id"], at] = int(bucket)
+        self.put(task, int(bucket))
         shown = self.show_task(user, task, query)
         return {"task_id": task["id"], "bucket_id": int(bucket), "project_view_id": at} | {
             "bucket": self.show_bucket(int(bucket)),
@@ -614,9 +637,12 @@ class Vikunja:
             "created": self.now(),
         }
         self.write_task(task, body)
-        self.tasks[task["id"]] = task
+        people = {self.assignable(task, one["id"]) for one in body.get("assignees") or []}
         self.place(task)
-        return self.show_task(user, task, query)
+        if body.get("bucket_id"):
+            self.put(task, body["bucket_id"])
+        self.tasks[task["id"]] = task | {"assignees": people}
+        return self.show_task(user, self.tasks[task["id"]], query)
 
     def write_task(self, task: dict[str, Any], body: dict[str, Any]) -> None:
         for name in ("reminders", "due_date", "start_date"):
@@ -638,6 +664,18 @@ class Vikunja:
     def read_task(self, user: Any, query: Any, body: Any, task: str) -> Any:
         return self.show_task(user, self.task(user, task), query)
 
+    @route("GET", "/projects/{project}/tasks/by-index/{index}", "projects.tasks_by_index")
+    def read_task_by_index(self, user: Any, query: Any, body: Any, project: str, index: str) -> Any:
+        """`project` is an id or an identifier. A task that moved away is a redirect."""
+        named = [key for key, one in self.projects.items() if one["identifier"] == project.upper()]
+        number = self.project(user, project if project.isdecimal() else [*named, 0][0])["id"]
+        at = (number, whole(index, "path.index"))
+        for one in self.tasks.values():
+            if (one["project_id"], one["index"]) == at:
+                return self.show_task(user, one, query)
+        task = self.task(user, self.moved.get(at, 0))
+        raise Moved(f"{PREFIX}/projects/{task['project_id']}/tasks/by-index/{task['index']}")
+
     @route("PUT", "/tasks/{task}", "tasks.update")
     def replace_task(self, user: Any, query: Any, body: Any, task: str) -> Any:
         """Replace the task: a writable field that `body` leaves out loses its value."""
@@ -648,7 +686,8 @@ class Vikunja:
         self.write_task(row, body)
         self.set_done(row, bool(body.get("done")))
         if target != row["project_id"]:
-            row["project_id"] = target
+            self.moved[row["project_id"], row["index"]] = row["id"]
+            row["project_id"], row["index"] = target, 0
             self.place(row)
         return self.show_task(user, row, query)
 
@@ -670,6 +709,7 @@ class Vikunja:
         del self.tasks[task_id]
         self.in_bucket = {key: at for key, at in self.in_bucket.items() if key[0] != task_id}
         self.relations = [one for one in self.relations if task_id not in (one[0], one[2])]
+        self.moved = {key: one for key, one in self.moved.items() if one != task_id}
 
     # Labels
 
@@ -740,12 +780,12 @@ class Vikunja:
     def list_comments(self, user: Any, query: Any, body: Any, task: str) -> Any:
         number = self.task(user, task)["id"]
         rows = [dict(one) for one in self.comments.values() if one["task_id"] == number]
+        rows.sort(key=lambda one: one["id"], reverse=True)
+        rows.sort(key=lambda one: one["created"])  # Vikunja promises no order within a second.
         if query.get("order_by") == ["desc"]:
             rows.reverse()
         for row in rows:
             del row["task_id"]
-            if query.get("format") == ["markdown"]:
-                row["comment"] = to_markdown(row["comment"])
         return page_of(rows, query)
 
     @route("POST", "/tasks/{task}/comments", "tasks_comments.create")
@@ -866,20 +906,6 @@ def page_of(rows: list[Any], query: dict[str, list[str]]) -> dict[str, Any]:
         "total": len(rows),
         "total_pages": -(-len(rows) // size),
     }
-
-
-def to_markdown(text: str) -> str:
-    """Enough of Vikunja's conversion for paragraphs, flat lists, checklists, bold and italic."""
-    text = re.sub(r"</?(strong|b)>", "**", text)
-    text = re.sub(r"</?(em|i)>", "*", text)
-    text = re.sub(r"</p>\s*(?=</li>)", "", text)
-    text = re.sub(r"<li[^>]*data-checked=\"true\"[^>]*>", "\n- [x] ", text)
-    text = re.sub(r"<li[^>]*data-checked[^>]*>", "\n- [ ] ", text)
-    text = re.sub(r"<li[^>]*>", "\n- ", text)
-    text = re.sub(r"</?(ul|ol)[^>]*>|</(p|h\d)>", "\n\n", text)
-    text = re.sub(r"<br\s*/?>", "\n", text)
-    text = html.unescape(re.sub(r"<[^>]+>", "", text))
-    return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
 class Filter:
@@ -1022,7 +1048,8 @@ class Handler(BaseHTTPRequestHandler):
                 result = self.dispatch(token, self.command, path, query, body)
                 content = json.loads(json.dumps(result, default=sorted))
         except Refusal as refusal:
-            self.reply(refusal.status, None if refusal.status == 304 else refusal.body)
+            body = None if refusal.status == 304 else refusal.body
+            self.reply(refusal.status, body, refusal.headers)
             return
         if fault and fault.drop:
             self.close_connection = True

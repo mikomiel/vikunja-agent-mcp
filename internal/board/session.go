@@ -1,0 +1,151 @@
+// Package board finds and changes what a tool call names: projects, tasks, lanes, labels, people.
+package board
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/mikomiel/vikunja-agent-mcp/internal/args"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/config"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
+)
+
+// Session is one tool call: who it serves and what it has already read. It lives as short as the
+// call, so nothing in it can be out of date for the next one.
+type Session struct {
+	*vikunja.Call
+	Settings config.Settings
+	Policy   config.Policy
+	Actors   *config.Actors
+	Actor    config.Actor
+
+	projects []vikunja.Project // Those this call may see, once they are read.
+}
+
+// Projects returns the projects that this call may see. With a pin that is one.
+func (s *Session) Projects(ctx context.Context) ([]vikunja.Project, error) {
+	if s.projects != nil {
+		return s.projects, nil
+	}
+	all, err := vikunja.ReadAll[vikunja.Project](ctx, s.Call, vikunja.ListProjects, nil)
+	if err != nil {
+		return nil, err
+	}
+	if s.Settings.PinnedProject != "" {
+		pinned, err := pin(all, s.Settings.PinnedProject)
+		if err != nil {
+			return nil, err
+		}
+		all = []vikunja.Project{pinned}
+	}
+	s.projects = all
+	return all, nil
+}
+
+// named returns the projects with exactly this id, title or identifier. The settings name projects,
+// and a guess there would apply to every call.
+func named(all []vikunja.Project, name string) []vikunja.Project {
+	id, isID := args.Ref(name).ID()
+	var found []vikunja.Project
+	for _, one := range all {
+		if isID && one.ID == id || !isID && (strings.EqualFold(one.Title, name) || strings.EqualFold(one.Identifier, name)) {
+			found = append(found, one)
+		}
+	}
+	return found
+}
+
+// OfPolicy returns the projects that this call can see and that the config file names. That should be
+// one.
+func (s *Session) OfPolicy(ctx context.Context) ([]vikunja.Project, error) {
+	projects, err := s.Projects(ctx)
+	return named(projects, s.Policy.Project), err
+}
+
+// pin returns the only project that every call is limited to.
+func pin(all []vikunja.Project, name string) (vikunja.Project, error) {
+	found := named(all, name)
+	if len(found) != 1 {
+		return vikunja.Project{}, Fail(Misconfigured, "PROJECT_PIN_UNRESOLVED: VIKUNJA_MCP_PINNED_PROJECT %q names %d projects "+
+			"that this account can read, and has to name one", name, len(found))
+	}
+	return found[0], nil
+}
+
+// Pinned returns the project that every call is limited to, or nil.
+func (s *Session) Pinned(ctx context.Context) (*vikunja.Project, error) {
+	if s.Settings.PinnedProject == "" {
+		return nil, nil
+	}
+	projects, err := s.Projects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &projects[0], nil
+}
+
+// Project finds a project by id, identifier or title: an exact match, or else the only partial one.
+// It says NotFound only after a lookup that was complete.
+func (s *Session) Project(ctx context.Context, ref args.Ref) (vikunja.Project, error) {
+	none := vikunja.Project{}
+	if ref == "" {
+		return none, fmt.Errorf("project must not be empty")
+	}
+	projects, err := s.Projects(ctx)
+	if err != nil {
+		return none, err
+	}
+	found := match(ref, projects, strings.ToLower, func(one vikunja.Project) (int64, []string) {
+		return one.ID, []string{one.Title, one.Identifier}
+	})
+	switch {
+	case len(found) == 1:
+		return found[0], nil
+	case len(found) > 1:
+		return none, Fail(Ambiguous, "the project %q is ambiguous: %s", ref, listed(found))
+	case s.Settings.PinnedProject != "":
+		return none, Fail(OutOfScope, "PROJECT_OUT_OF_SCOPE: this server is limited to the project %s; %q is outside of it",
+			listed(projects), ref)
+	}
+	return none, Fail(NotFound, "no project named %q (visible projects: %s)", ref, listed(projects))
+}
+
+// match returns the rows that a reference names: the one with its id, those with exactly its name,
+// or else those whose title, the first of their names, contains it. A number is never part of a
+// name: lane 0 is not P0, but it can be the lane "0".
+func match[T any](ref args.Ref, rows []T, key func(string) string, names func(T) (int64, []string)) []T {
+	wanted, isID := ref.ID()
+	word := key(string(ref))
+	var exact, partial []T
+	for _, row := range rows {
+		id, all := names(row)
+		switch {
+		case isID:
+			if id == wanted {
+				return []T{row}
+			}
+		case word == "":
+		case slices.ContainsFunc(all, func(one string) bool { return key(one) == word }):
+			exact = append(exact, row)
+		case !ref.IsNumber() && strings.Contains(key(all[0]), word):
+			partial = append(partial, row)
+		}
+	}
+	if len(exact) > 0 {
+		return exact
+	}
+	return partial
+}
+
+func listed(projects []vikunja.Project) string {
+	var names []string
+	for _, one := range projects {
+		names = append(names, fmt.Sprintf("%s (id %d)", one.Title, one.ID))
+	}
+	if names == nil {
+		return "none"
+	}
+	return strings.Join(names, ", ")
+}

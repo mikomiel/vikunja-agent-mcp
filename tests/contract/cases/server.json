@@ -19,8 +19,8 @@
       "name": "list projects shows archived ones on request",
       "account": "user",
       "difference": 11,
-      "board": {"projects": [{"title": "Old", "is_archived": true, "shared": false}]},
-      "steps": [{"tool": "vikunja_list_projects", "args": {"include_archived": true}, "expect": {"count": 3, "projects": [{"title": "Old", "is_archived": true}]}}]
+      "board": {"projects": [{"title": "Old", "description": "<p>Use &lt;sample&gt;</p>", "is_archived": true, "shared": false}]},
+      "steps": [{"tool": "vikunja_list_projects", "args": {"include_archived": true}, "expect": {"count": 3, "projects": [{"title": "Old", "description": "Use <sample>", "is_archived": true}]}}]
     },
     {
       "name": "admin tools create and share a project",

@@ -1,0 +1,231 @@
+package tools_test
+
+import (
+	"encoding/json/jsontext"
+	json "encoding/json/v2"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/mikomiel/vikunja-agent-mcp/internal/config"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/tools"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
+)
+
+// connected starts the server with a Vikunja that answers with handler, and returns a client.
+func connected(t *testing.T, table map[string]config.Actor, handler http.HandlerFunc) *mcp.ClientSession {
+	t.Helper()
+	return logged(t, table, slog.DiscardHandler, handler)
+}
+
+func logged(t *testing.T, table map[string]config.Actor, log slog.Handler, handler http.HandlerFunc) *mcp.ClientSession {
+	t.Helper()
+	upstream := httptest.NewServer(handler)
+	t.Cleanup(upstream.Close)
+	actors, err := config.NewActors(table, "", func(string) string { return "token" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := config.LoadPolicy("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := tools.NewServer(&mcp.Implementation{Name: "test", Version: "0"}, tools.Backend{
+		Settings: config.Settings{URL: upstream.URL, Timezone: time.UTC, Timeout: time.Second, Deadline: time.Second},
+		Policy:   policy,
+		Actors:   actors,
+		Client:   vikunja.NewClient(upstream.URL, time.Second),
+		Log:      slog.New(log),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	here, there := mcp.NewInMemoryTransports()
+	if _, err := server.Connect(t.Context(), there, nil); err != nil {
+		t.Fatal(err)
+	}
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), here, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := session.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return session
+}
+
+type description struct {
+	Types    []string       `json:"types"`
+	Default  jsontext.Value `json:"default"`
+	Required bool           `json:"required"`
+}
+
+// The arguments that clients use today are in tools.json.
+func TestArgumentsMatchTheSnapshot(t *testing.T) {
+	content, err := os.ReadFile("../../tests/contract/tools.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshot struct {
+		Tools map[string]struct {
+			ReadOnly  bool                   `json:"read_only"`
+			Arguments map[string]description `json:"arguments"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(content, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := connected(t, nil, http.NotFound).ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range listed.Tools {
+		want, known := snapshot.Tools[tool.Name]
+		if !known {
+			t.Errorf("%s is not in the snapshot", tool.Name)
+			continue
+		}
+		if readOnly := tool.Annotations != nil && tool.Annotations.ReadOnlyHint; readOnly != want.ReadOnly {
+			t.Errorf("%s: read only is %t", tool.Name, readOnly)
+		}
+		content, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var schema struct {
+			Properties map[string]struct {
+				Type    jsontext.Value `json:"type"`
+				Default jsontext.Value `json:"default"`
+			} `json:"properties"`
+			Required []string `json:"required"`
+		}
+		if err := json.Unmarshal(content, &schema); err != nil {
+			t.Fatal(err)
+		}
+		for name, argument := range want.Arguments {
+			got, there := schema.Properties[name]
+			var types []string
+			if json.Unmarshal(got.Type, &types) != nil {
+				types = []string{strings.Trim(string(got.Type), `"`)}
+			}
+			slices.Sort(types)
+			fallback := string(got.Default)
+			if fallback == "" && !argument.Required {
+				fallback = "null"
+			}
+			if !there || !slices.Equal(types, argument.Types) || fallback != string(argument.Default) ||
+				slices.Contains(schema.Required, name) != argument.Required {
+				t.Errorf("%s: %s is %+v, want %+v", tool.Name, name, got, argument)
+			}
+		}
+		if len(schema.Properties) != len(want.Arguments) {
+			t.Errorf("%s has %d arguments, want %d", tool.Name, len(schema.Properties), len(want.Arguments))
+		}
+	}
+}
+
+func TestCallsThatAreRefused(t *testing.T) {
+	two := map[string]config.Actor{"first": {Username: "alex", TokenEnv: "A"}, "second": {Username: "sam", TokenEnv: "B"}}
+	for _, one := range []struct {
+		name, tool string
+		actors     map[string]config.Actor
+		arguments  map[string]any
+		contains   string
+	}{
+		{"an unknown argument", "vikunja_list_projects", nil, map[string]any{"lable": "bug"}, `vikunja_list_projects: unknown argument \"lable\"`},
+		{"no actor", "vikunja_whoami", two, nil, "actor is required"},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			session := connected(t, one.actors, func(_ http.ResponseWriter, r *http.Request) {
+				t.Errorf("the call reached Vikunja: %s %s", r.Method, r.URL.Path)
+			})
+			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: one.tool, Arguments: one.arguments})
+			if err != nil {
+				t.Fatal(err)
+			}
+			content, err := json.Marshal(result.StructuredContent)
+			if err != nil || !result.IsError || !strings.Contains(string(content), one.contains) ||
+				!strings.Contains(string(content), `"code":"invalid_argument"`) {
+				t.Errorf("got %s and %v, want an error with %q", content, err, one.contains)
+			}
+		})
+	}
+}
+
+// written gives what a logger writes to the test, one item for each line.
+type written chan string
+
+func (w written) Write(line []byte) (int, error) {
+	w <- string(line)
+	return len(line), nil
+}
+
+func TestOneLogLinePerCallWithoutContent(t *testing.T) {
+	lines := make(written, 10)
+	var broken atomic.Bool
+	session := logged(t, nil, slog.NewTextHandler(lines, nil), func(w http.ResponseWriter, _ *http.Request) {
+		if broken.Load() {
+			w.WriteHeader(http.StatusInternalServerError)
+			fmt.Fprint(w, `{"detail":"private words"}`)
+			return
+		}
+		fmt.Fprint(w, `{"items":[{"id":3,"title":"private words"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+	})
+	for _, code := range []string{"ok", "http_500"} {
+		broken.Store(code != "ok")
+		if _, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_list_projects"}); err != nil {
+			t.Fatal(err)
+		}
+		if len(lines) != 1 {
+			t.Fatalf("logged %d lines for the code %s, want one", len(lines), code)
+		}
+		line := <-lines
+		if !strings.Contains(line, "tool=vikunja_list_projects") || !strings.Contains(line, "code="+code+" ") {
+			t.Errorf("logged %q, want a line with the tool and the code %s", line, code)
+		}
+		if strings.Contains(line, "private") {
+			t.Errorf("the log shows the project: %s", line)
+		}
+	}
+}
+
+// Every request that a tool makes has its permission in permissions.json, which the documentation
+// for a new token comes from.
+func TestPermissionsAreDocumented(t *testing.T) {
+	content, err := os.ReadFile("../../tests/contract/permissions.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var documented map[string]jsontext.Value
+	if err := json.Unmarshal(content, &documented); err != nil {
+		t.Fatal(err)
+	}
+	var workflow, administration map[string][]string
+	if err := json.Unmarshal(documented["workflow"], &workflow); err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range documented {
+		if name != "workflow" && value.Kind() == '{' {
+			if err := json.Unmarshal(value, &administration); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, route := range vikunja.Routes() {
+		group, name, _ := strings.Cut(route.Permission, ".")
+		if !slices.Contains(workflow[group], name) && !slices.Contains(administration[group], name) {
+			t.Errorf("%s needs %s, which is not in permissions.json", route, route.Permission)
+		}
+	}
+}

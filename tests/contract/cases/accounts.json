@@ -24,6 +24,51 @@
       ]
     },
     {
+      "name": "whoami shows the board of the config file",
+      "difference": 27,
+      "config": ["project = 'garden'"],
+      "board": {"projects": [{"title": "Garden", "identifier": "GARDEN"}]},
+      "steps": [
+        {
+          "tool": "vikunja_whoami",
+          "expect": {"board": {"$exact": {"name": "garden", "visible": true}}}
+        }
+      ]
+    },
+    {
+      "name": "whoami says that the board of the config file is not visible",
+      "difference": 27,
+      "config": ["project = 'Garden'"],
+      "board": {"projects": [{"title": "Garden Archive", "identifier": "OLD"}]},
+      "steps": [
+        {
+          "tool": "vikunja_whoami",
+          "expect": {
+            "board": {"name": "Garden", "visible": false, "problem": {"$contains": "apply to no write"}}
+          }
+        }
+      ]
+    },
+    {
+      "name": "whoami says that two projects have the name of the board",
+      "difference": 27,
+      "config": ["project = 'Garden'"],
+      "board": {
+        "projects": [{"title": "Garden", "identifier": "ONE"}, {"title": "Garden", "identifier": "TWO"}]
+      },
+      "steps": [
+        {
+          "tool": "vikunja_whoami",
+          "expect": {"board": {"visible": true, "problem": {"$contains": "2 projects"}}}
+        }
+      ]
+    },
+    {
+      "name": "whoami shows no board when the config file names none",
+      "board": {},
+      "steps": [{"tool": "vikunja_whoami", "expect": {"board": {"$absent": true}}}]
+    },
+    {
       "name": "two people share the token of one account when the config says so",
       "config": ["[actors.first]", "username = \"${me}\"", "token_env = \"VIKUNJA_TOKEN\"", "[actors.second]", "username = \"${other}\"", "token_env = \"VIKUNJA_TOKEN\""],
       "steps": [
