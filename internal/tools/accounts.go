@@ -26,7 +26,8 @@ type whoamiResult struct {
 }
 
 // policyBoard is the project that the config file names. What that file says about the labels and
-// lanes of a write applies to this project only.
+// lanes of a write applies to this project only. What ready_only leaves out is the same in every
+// project.
 type policyBoard struct {
 	Name    string `json:"name"`
 	Visible bool   `json:"visible"`

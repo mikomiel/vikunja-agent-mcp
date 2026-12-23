@@ -195,16 +195,17 @@ func (c *Call) send(ctx context.Context, route Route, query url.Values, payload 
 	case err != nil:
 		return nil, c.unreachable(ctx, route, err)
 	case refused:
-		return nil, refusal(route, response.StatusCode, content)
+		return nil, refusal(route, response, content)
 	case int64(len(content)) > limit:
 		return nil, &Error{Kind: TooLarge, Message: fmt.Sprintf("Vikunja answered %s with more than %d MiB", route, maxBody>>20)}
 	}
 	return content, nil
 }
 
-func refusal(route Route, status int, content []byte) *Error {
+func refusal(route Route, response *http.Response, content []byte) *Error {
+	status := response.StatusCode
 	if status < 400 {
-		return &Error{Kind: Redirect, Status: status, Message: fmt.Sprintf(
+		return &Error{Kind: Redirect, Status: status, Location: response.Header.Get("Location"), Message: fmt.Sprintf(
 			"Vikunja answered %s with a redirect (HTTP %d), which this server does not follow. "+
 				"Set VIKUNJA_URL to the final address", route, status)}
 	}

@@ -77,6 +77,227 @@
       ]
     },
     {
+      "name": "ready subtasks of a parent leave out those in progress",
+      "board": {
+        "tasks": [
+          {"title": "Epic", "relations": {"subtask": ["Taken", "Free"]}},
+          {"title": "Taken", "lane": "Doing"},
+          {"title": "Free"}
+        ]
+      },
+      "steps": [
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"parent": "DEMO-1", "ready_only": true},
+          "expect": {
+            "tasks": {"$exact": [{"identifier": "DEMO-3"}]},
+            "skipped_blocked": {"$exact": [{"identifier": "DEMO-2", "lane": "Doing"}]}
+          }
+        },
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"parent": "DEMO-1", "lane": "Doing"},
+          "expect": {"tasks": {"$exact": [{"identifier": "DEMO-2"}]}}
+        }
+      ]
+    },
+    {
+      "name": "a blocker in another project is named by its id",
+      "board": {
+        "tasks": [{"title": "Waits"}],
+        "projects": [{"title": "Garden", "identifier": "GARDEN", "tasks": [{"title": "Blocks"}]}]
+      },
+      "steps": [
+        {
+          "api": [
+            "POST",
+            "/tasks/${DEMO-1}/relations",
+            {"task_id": "${DEMO-1}", "other_task_id": "${GARDEN-1}", "relation_kind": "blocked"}
+          ]
+        },
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"project": "Demo", "ready_only": true},
+          "expect": {
+            "count": 0,
+            "skipped_blocked": {"$exact": [{"identifier": "DEMO-1", "blocked_by": [{"$contains": "${GARDEN-1}"}]}]}
+          }
+        }
+      ]
+    },
+    {
+      "name": "an empty reference is the same as none, and a number is never part of a name",
+      "board": {"lanes": ["P0"], "tasks": [{"title": "One"}]},
+      "steps": [
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"project": "Demo", "parent": "", "lane": ""},
+          "expect": {"count": 1}
+        },
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"project": "", "parent": "", "lane": ""},
+          "expect": {"count": 1}
+        },
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"project": "Demo", "lane": 0},
+          "error": ["0"],
+          "expect": {"code": "not_found"}
+        }
+      ]
+    },
+    {
+      "name": "a lane without letters is told from the others, and an exact title wins",
+      "config": ["[lanes]", "blocking = ['🚫']"],
+      "board": {
+        "lanes": ["🚀", "🚫", "To Do", "Twin", "Twin"],
+        "tasks": [
+          {"title": "Rocket", "lane": "🚀"},
+          {"title": "Stopped", "lane": "🚫"},
+          {"title": "Spaced", "lane": "To Do"},
+          {"title": "Joined", "lane": "To-Do"}
+        ]
+      },
+      "steps": [
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"project": "Demo", "ready_only": true},
+          "expect": {"count": 3, "skipped_blocked": {"$exact": [{"identifier": "DEMO-2", "lane": "🚫"}]}}
+        },
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"project": "Demo", "lane": "🚀"},
+          "expect": {"tasks": {"$exact": [{"identifier": "DEMO-1"}]}}
+        },
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"project": "Demo", "lane": "To Do"},
+          "expect": {"tasks": {"$exact": [{"identifier": "DEMO-3"}]}}
+        },
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"project": "Demo", "lane": "todo"},
+          "error": ["To Do", "To-Do"],
+          "expect": {"code": "ambiguous"}
+        },
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"project": "Demo", "lane": "Twin"},
+          "error": ["Twin"],
+          "expect": {"code": "ambiguous"}
+        }
+      ]
+    },
+    {
+      "name": "the identifier of a project can have hyphens and digits",
+      "board": {
+        "projects": [
+          {
+            "title": "App",
+            "identifier": "MY-APP",
+            "tasks": [
+              {"title": "Epic", "relations": {"subtask": ["Step"]}},
+              {"title": "Step", "relations": {"blocked": ["Epic"]}}
+            ]
+          },
+          {"title": "Third", "identifier": "3D", "tasks": [{"title": "Print"}]}
+        ]
+      },
+      "steps": [
+        {
+          "tool": "vikunja_get_task",
+          "args": {"task_id": "MY-APP-1"},
+          "expect": {
+            "task": {"identifier": "MY-APP-1", "title": "Epic"},
+            "relations": {"subtask": {"$exact": [{"identifier": "MY-APP-2"}]}}
+          }
+        },
+        {
+          "tool": "vikunja_get_task",
+          "args": {"task_id": "my-app-2"},
+          "expect": {"task": {"title": "Step"}}
+        },
+        {
+          "tool": "vikunja_get_task",
+          "args": {"task_id": "3D-1"},
+          "expect": {"task": {"title": "Print"}}
+        },
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"project": "App", "ready_only": true},
+          "expect": {
+            "skipped_blocked": {"$exact": [{"identifier": "MY-APP-2", "blocked_by": ["MY-APP-1"]}]}
+          }
+        }
+      ]
+    },
+    {
+      "name": "an identifier of an archived project says to use the id",
+      "steps": [
+        {"api": ["POST", "/projects", {"title": "Old", "identifier": "OLD", "is_archived": true}]},
+        {
+          "tool": "vikunja_get_task",
+          "args": {"task_id": "OLD-1"},
+          "error": ["OLD-1", "archived", "id"],
+          "expect": {"code": "not_found"}
+        }
+      ]
+    },
+    {
+      "name": "a list takes every label with the title",
+      "difference": 21,
+      "board": {"tasks": [{"title": "One", "labels": ["docs"]}, {"title": "Two"}, {"title": "Three"}]},
+      "steps": [
+        {"api": ["POST", "/labels", {"title": "docs"}], "save": "second"},
+        {"api": ["POST", "/tasks/${DEMO-2}/labels", {"label_id": "${second.id}"}]},
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"project": "Demo", "label": "docs"},
+          "expect": {"tasks": {"$exact": [{"identifier": "DEMO-1"}, {"identifier": "DEMO-2"}]}}
+        }
+      ]
+    },
+    {
+      "name": "a list does not mix two spellings of a label",
+      "difference": 21,
+      "board": {"tasks": [{"title": "One", "labels": ["docs"]}]},
+      "steps": [
+        {"api": ["POST", "/labels", {"title": "Docs"}]},
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"project": "Demo", "label": "DOCS"},
+          "error": ["\"docs\"", "\"Docs\""],
+          "expect": {"code": "ambiguous"}
+        },
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"project": "Demo", "label": "docs"},
+          "expect": {"tasks": {"$exact": [{"identifier": "DEMO-1"}]}}
+        }
+      ]
+    },
+    {
+      "name": "ready work is also listed for a project without a kanban view",
+      "board": {"tasks": [{"title": "Epic", "relations": {"subtask": ["Free"]}}, {"title": "Free"}]},
+      "faults": [
+        {
+          "method": "GET",
+          "path": "/projects/\\d+/views",
+          "times": 9,
+          "status": 200,
+          "body": {"items": [], "page": 1, "per_page": 50, "total": 0, "total_pages": 0}
+        }
+      ],
+      "steps": [
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"parent": "DEMO-1", "ready_only": true},
+          "expect": {"tasks": {"$exact": [{"identifier": "DEMO-2"}]}}
+        }
+      ]
+    },
+    {
       "name": "list reads no task one by one",
       "board": {"tasks": [{"title": "1"}, {"title": "2"}, {"title": "3"}, {"title": "4"}, {"title": "5"}, {"title": "6"}]},
       "steps": [{"tool": "vikunja_list_tasks", "args": {"project": "Demo"}, "expect": {"count": 6}}],
@@ -296,6 +517,31 @@
         {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"task": {"description": "Use <sample> when 2 < 3 && 5 > 4"}}},
         {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "comment": "Use <sample> when 2 < 3 && 5 > 4"}},
         {"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1"}, "expect": {"comments": [{"comment": "Use <sample> when 2 < 3 && 5 > 4"}]}}
+      ]
+    },
+    {
+      "name": "descriptions and comments become Markdown",
+      "difference": 28,
+      "board": {
+        "tasks": [
+          {
+            "title": "Notes",
+            "description": "<p>Use <em>this</em> &lt;sample&gt;</p><ul><li><p>One</p></li></ul>",
+            "comments": ["<p>See <code>a &lt; b</code></p>", "<p>Then <strong>stop</strong></p>"]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "tool": "vikunja_get_task",
+          "args": {"task_id": "DEMO-1"},
+          "expect": {"task": {"description": "Use *this* <sample>\n\n- One"}}
+        },
+        {
+          "tool": "vikunja_list_comments",
+          "args": {"task_id": "DEMO-1"},
+          "expect": {"comments": {"$exact": [{"comment": "See `a < b`"}, {"comment": "Then **stop**"}]}}
+        }
       ]
     },
     {
