@@ -31,8 +31,11 @@ func TestSettingsThatAreRefused(t *testing.T) {
 	}{
 		{map[string]string{"VIKUNJA_URL": "vikunja.example.com"}, "VIKUNJA_URL"},
 		{map[string]string{"VIKUNJA_URL": "https://alex:hidden@vikunja.example.com"}, "without credentials"},
+		{map[string]string{"VIKUNJA_URL": "https://vikunja.example.com?"}, "a query"},
+		{map[string]string{"VIKUNJA_URL": "https://vikunja.example.com#"}, "a fragment"},
 		{map[string]string{"VIKUNJA_TZ": "Mars/Base"}, "VIKUNJA_TZ"},
 		{map[string]string{"VIKUNJA_TIMEOUT": "0"}, "VIKUNJA_TIMEOUT"},
+		{map[string]string{"VIKUNJA_TIMEOUT": "1e-10"}, "VIKUNJA_TIMEOUT"},
 		{map[string]string{"VIKUNJA_DEADLINE": "NaN"}, "VIKUNJA_DEADLINE"},
 		{map[string]string{"VIKUNJA_MCP_ADMIN_TOOLS": "maybe"}, "VIKUNJA_MCP_ADMIN_TOOLS"},
 		{map[string]string{"VIKUNJA_MCP_TRANSPORT": "sse"}, "VIKUNJA_MCP_TRANSPORT"},

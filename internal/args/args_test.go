@@ -135,6 +135,12 @@ func TestRequiredArguments(t *testing.T) {
 			t.Errorf("%q: got the error %v", in, err)
 		}
 	}
+	var pointer struct {
+		Names *args.Names `json:"names" arg:"required"`
+	}
+	if err := args.Decode([]byte(`{"names": null}`), &pointer); err == nil || err.Error() != "argument names is required" {
+		t.Errorf("null for a pointer: got the error %v", err)
+	}
 	var out struct {
 		Names args.Names `json:"names" arg:"required"`
 	}

@@ -83,7 +83,7 @@ func isLoopback(host string) bool {
 func baseURL(value string) (string, error) {
 	parts, err := url.Parse(value)
 	if err != nil || parts.Scheme != "http" && parts.Scheme != "https" || parts.Hostname() == "" ||
-		parts.User != nil || parts.RawQuery != "" || parts.Fragment != "" {
+		parts.User != nil || strings.ContainsAny(value, "?#") {
 		// The value is not shown: it may hold credentials.
 		return "", fmt.Errorf("VIKUNJA_URL must be the address of Vikunja, such as https://vikunja.example.com, " +
 			"without credentials, a query or a fragment")
@@ -93,10 +93,11 @@ func baseURL(value string) (string, error) {
 
 func seconds(name, value string) (time.Duration, error) {
 	number, err := strconv.ParseFloat(value, 64)
-	if err != nil || !(number > 0 && number < 1e6) {
+	duration := time.Duration(number * float64(time.Second))
+	if err != nil || !(number > 0 && number < 1e6) || duration == 0 { // Under a nanosecond is zero.
 		return 0, fmt.Errorf("%s must be a number of seconds above zero, not %q", name, value)
 	}
-	return time.Duration(number * float64(time.Second)), nil
+	return duration, nil
 }
 
 func flag(name, value string) (bool, error) {
