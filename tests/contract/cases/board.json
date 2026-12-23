@@ -110,6 +110,26 @@
       "after": {"labels": {"$exact": ["Docs"]}, "tasks": {"DEMO-1": {"labels": {"$exact": ["Docs"]}}}}
     },
     {
+      "name": "a delete takes a label only by its whole title",
+      "difference": 36,
+      "account": "user",
+      "board": {"labels": ["Docs", "docs"], "tasks": [{"title": "Work", "labels": ["Docs"]}]},
+      "steps": [
+        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["docs"], "confirm": true}, "expect": {"deleted": [{"title": "docs"}]}},
+        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["docs"], "confirm": true}, "error": ["Docs"]}
+      ],
+      "after": {"labels": {"$exact": ["Docs"]}, "tasks": {"DEMO-1": {"labels": {"$exact": ["Docs"]}}}}
+    },
+    {
+      "name": "detach answers with the title of the label that it took off",
+      "difference": 37,
+      "board": {"tasks": [{"title": "Work", "labels": ["Backend"]}]},
+      "steps": [
+        {"tool": "vikunja_manage_labels", "args": {"action": "detach", "task_id": "DEMO-1", "labels": ["backend"]}, "expect": {"detached": {"$exact": ["Backend"]}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"labels": {"$exact": []}}}}
+    },
+    {
       "name": "a bot cannot delete a label that its owner made",
       "account": "bot",
       "board": {"labels": ["docs"]},

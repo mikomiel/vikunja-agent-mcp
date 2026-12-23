@@ -36,7 +36,7 @@ var manageLabels = tool[manageLabelsArgs, manageLabelsResult]{
 	name: "vikunja_manage_labels",
 	description: `List the labels, attach them to a task or detach them from it, or delete them.
 
-action is list, attach, detach or delete. attach creates a label that does not exist yet. detach takes labels off one task and keeps the labels. delete removes a label from every task that carries it, so it needs confirm=true.`,
+action is list, attach, detach or delete. attach creates a label that does not exist yet. detach takes labels off one task and keeps the labels. delete removes a label from every task that carries it, so it needs confirm=true and the whole title of the label, as list shows it.`,
 	defaults: manageLabelsArgs{Action: "list"},
 	run:      runManageLabels,
 }
@@ -74,7 +74,7 @@ func runManageLabels(ctx context.Context, s *board.Session, in manageLabelsArgs)
 		result.Attached, err = s.Attach(ctx, task.ID, labels)
 		return result, attachedSoFar(task, result.Attached, err)
 	}
-	found, err := resolveLabels(ctx, s, list(in.Labels), task.Labels)
+	found, err := resolveLabels(ctx, s, list(in.Labels), task.Labels, false)
 	if err != nil {
 		return none, err
 	}
@@ -85,10 +85,10 @@ func runManageLabels(ctx context.Context, s *board.Session, in manageLabelsArgs)
 		}
 		// Vikunja refuses a label that is not on the task.
 		if err := s.Write(ctx, vikunja.DetachLabel.With(task.ID, one.label.ID), nil, nil); err != nil {
-			err = fmt.Errorf("cannot detach %q from %s: %w", one.asked, task.Identifier, err)
+			err = fmt.Errorf("cannot detach %q from %s: %w", one.label.Title, task.Identifier, err)
 			return none, detachedSoFar(task, result.Detached, err)
 		}
-		result.Detached = append(result.Detached, one.asked)
+		result.Detached = append(result.Detached, one.label.Title)
 	}
 	return result, nil
 }
@@ -129,8 +129,10 @@ type askedLabel struct {
 // resolveLabels finds every title before the first write, so that one ambiguous title changes
 // nothing. A title is looked for among the labels in first, and among all labels when none of those
 // has it. A label that two of the titles name counts once, and so does a missing one in two
-// spellings.
-func resolveLabels(ctx context.Context, s *board.Session, titles []string, first []vikunja.Label) ([]askedLabel, error) {
+// spellings. A delete cannot be taken back, so forDelete takes a label only by its whole title: a
+// repeated delete of `docs` must not reach `Docs`.
+func resolveLabels(ctx context.Context, s *board.Session, titles []string, first []vikunja.Label, forDelete bool,
+) ([]askedLabel, error) {
 	known, err := knownLabels(ctx, s)
 	if err != nil {
 		return nil, err
@@ -144,6 +146,10 @@ func resolveLabels(ctx context.Context, s *board.Session, titles []string, first
 		label, err := board.FindLabel(among, title)
 		if err != nil {
 			return nil, err
+		}
+		if forDelete && label.ID != 0 && strings.TrimSpace(label.Title) != title {
+			return nil, board.Fail(board.NotFound, "no label is titled %q, so nothing was deleted. %q (id %d) is "+
+				"spelled differently: pass that title if you mean it", title, label.Title, label.ID)
 		}
 		if !slices.ContainsFunc(found, func(other askedLabel) bool {
 			return other.label.ID == label.ID && (label.ID != 0 || values.FoldLabel(other.asked) == values.FoldLabel(title))
@@ -168,7 +174,7 @@ func deleteLabels(ctx context.Context, s *board.Session, titles []string, confir
 			"every task that carries it. To take a label off one task, use action='detach' with its task_id",
 			strings.Join(titles, ", "))
 	}
-	found, err := resolveLabels(ctx, s, titles, nil)
+	found, err := resolveLabels(ctx, s, titles, nil, true)
 	if err != nil {
 		return none, err
 	}
