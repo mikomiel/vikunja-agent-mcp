@@ -31,7 +31,8 @@ type Labels struct {
 	Deferred string `toml:"deferred"` // Marks work that someone decided to defer.
 	// Allowed is the closed vocabulary of the board. Empty allows any label.
 	Allowed []string `toml:"allowed"`
-	// Immutable labels keep the description of a task, so its checklist is read-only.
+	// Immutable labels keep the description of a task, so its checklist is read-only. Such a label can
+	// still be removed.
 	Immutable []string `toml:"immutable"`
 }
 

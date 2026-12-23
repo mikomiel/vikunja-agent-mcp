@@ -20,6 +20,7 @@ type Session struct {
 	Policy   config.Policy
 	Actors   *config.Actors
 	Actor    config.Actor
+	Turns    *Turns
 
 	projects []vikunja.Project // Those this call may see, once they are read.
 }

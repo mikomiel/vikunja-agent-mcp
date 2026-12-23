@@ -1,0 +1,300 @@
+package board
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/mikomiel/vikunja-agent-mcp/internal/args"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/values"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
+)
+
+const (
+	maxLabelTitle       = 250
+	labelAlreadyOnATask = 8001
+)
+
+// HomeProject is where a task goes when the call names no project: the pinned project, or the
+// Inbox of the person that the call serves. It is never the Inbox of somebody else.
+func (s *Session) HomeProject(ctx context.Context) (vikunja.Project, error) {
+	projects, err := s.Projects(ctx)
+	if err != nil {
+		return vikunja.Project{}, err
+	}
+	if s.Settings.PinnedProject != "" {
+		return projects[0], nil
+	}
+	for _, one := range projects {
+		if strings.EqualFold(one.Title, "Inbox") && one.Owner != nil && strings.EqualFold(one.Owner.Username, s.Actor.Username) {
+			return one, nil
+		}
+	}
+	if s.Actor.Username == "" {
+		return vikunja.Project{}, errors.New("project is required: name one, or set VIKUNJA_USERNAME to the person whose Inbox takes new tasks")
+	}
+	return vikunja.Project{}, fmt.Errorf("project is required: this account sees no Inbox of %s. "+
+		"Name a project, or set VIKUNJA_MCP_PINNED_PROJECT", s.Actor.DisplayName)
+}
+
+// Board is the project that the rules of the policy apply to: the one that the policy names, or
+// else the pinned one.
+func (s *Session) Board(ctx context.Context) (vikunja.Project, error) {
+	none := vikunja.Project{}
+	if s.Policy.Project == "" {
+		pinned, err := s.Pinned(ctx)
+		if err != nil {
+			return none, err
+		}
+		if pinned == nil {
+			return none, errors.New("project is required: neither the config file nor VIKUNJA_MCP_PINNED_PROJECT names one")
+		}
+		return *pinned, nil
+	}
+	projects, err := s.Projects(ctx)
+	if err != nil {
+		return none, err
+	}
+	found := named(projects, s.Policy.Project)
+	if len(found) != 1 {
+		return none, Fail(Misconfigured, "the project %q of the config file names %d projects that this account can see, and has to name one: %s",
+			s.Policy.Project, len(found), listed(projects))
+	}
+	return found[0], nil
+}
+
+// ProjectOrBoard is the project that a call names, or else the board.
+func (s *Session) ProjectOrBoard(ctx context.Context, ref *args.Ref) (vikunja.Project, error) {
+	if ref == nil {
+		return s.Board(ctx)
+	}
+	return s.Project(ctx, *ref)
+}
+
+// IsBoard reports whether labels.allowed and lanes.severity_needs_bug apply to a project. An account
+// that cannot see the board can still work in its other projects.
+func (s *Session) IsBoard(ctx context.Context, id int64) (bool, error) {
+	if s.Policy.Project == "" {
+		pinned, err := s.Pinned(ctx)
+		return pinned != nil && pinned.ID == id, err
+	}
+	found, err := s.OfPolicy(ctx)
+	return slices.ContainsFunc(found, func(one vikunja.Project) bool { return one.ID == id }), err
+}
+
+// Labels finds the labels with these titles, in any spelling, and refuses what cannot be
+// attached. A label that does not exist yet has the id 0. It writes nothing.
+func (s *Session) Labels(ctx context.Context, projectID int64, titles []string) ([]vikunja.Label, error) {
+	if len(titles) == 0 {
+		return nil, nil
+	}
+	board, err := s.IsBoard(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	if board {
+		if err := s.CheckVocabulary(titles); err != nil {
+			return nil, err
+		}
+	}
+	known, err := vikunja.ReadAll[vikunja.Label](ctx, s.Call, vikunja.ListLabels, nil)
+	if err != nil {
+		return nil, err
+	}
+	var labels []vikunja.Label
+	for _, title := range titles {
+		label, err := FindLabel(known, title)
+		if err != nil && HasLabel([]string{title}, s.Policy.Labels.Bug) {
+			label, err = oldestLabel(known, title)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(labels, func(other vikunja.Label) bool { // Two spellings can be two labels.
+			return other.ID == label.ID && (label.ID != 0 || values.FoldLabel(other.Title) == values.FoldLabel(title))
+		}) {
+			continue
+		}
+		if label.ID == 0 && utf8.RuneCountInString(title) > maxLabelTitle {
+			return nil, fmt.Errorf("a label title has at most %d characters", maxLabelTitle)
+		}
+		labels = append(labels, label)
+	}
+	return labels, nil
+}
+
+// CheckVocabulary refuses a label that is not one of the board.
+func (s *Session) CheckVocabulary(titles []string) error {
+	allowed := s.Policy.Labels.Allowed
+	for _, title := range titles {
+		if len(allowed) > 0 && !HasLabel(allowed, title) {
+			return Fail(Refused, "LABEL_NOT_IN_VOCABULARY: the label %q is not one of this board: %s", title, strings.Join(allowed, ", "))
+		}
+	}
+	return nil
+}
+
+// CheckDescription refuses a change of the description of a task with an immutable label, in any
+// project.
+func (s *Session) CheckDescription(task vikunja.Task) error {
+	for _, one := range s.Policy.Labels.Immutable {
+		if HasLabel(Titles(task.Labels), one) {
+			return Fail(Refused, "%s has the label %q, and labels.immutable keeps its description. Record progress in a comment",
+				task.Identifier, one)
+		}
+	}
+	return nil
+}
+
+// AttachedLabel is what a tool says about a label that it attached.
+type AttachedLabel struct {
+	ID      int64  `json:"id"`
+	Title   string `json:"title"`
+	Created bool   `json:"created"`
+}
+
+// Attach puts labels on a task, and creates the ones that are new. It returns the labels that the
+// task did not have before.
+func (s *Session) Attach(ctx context.Context, taskID int64, labels []vikunja.Label) ([]AttachedLabel, error) {
+	attached := []AttachedLabel{}
+	for _, one := range labels {
+		one, created, err := s.attach(ctx, taskID, one)
+		if failed, ok := errors.AsType[*vikunja.Error](err); ok && failed.Number == labelAlreadyOnATask {
+			continue
+		}
+		if err != nil && created {
+			err = fmt.Errorf("the label %q (id %d) was created, but attaching it failed: %w", one.Title, one.ID, err)
+		}
+		if err != nil {
+			return attached, err
+		}
+		attached = append(attached, AttachedLabel{one.ID, one.Title, created})
+	}
+	return attached, nil
+}
+
+// attach keeps the turn of a new label until the label is on the task, because other accounts do not
+// see it before.
+func (s *Session) attach(ctx context.Context, taskID int64, label vikunja.Label) (_ vikunja.Label, created bool, err error) {
+	if label.ID == 0 {
+		done, err := s.Turn(ctx, newTitles)
+		if err != nil {
+			return label, false, err
+		}
+		defer done()
+		if label, created, err = s.newLabel(ctx, label.Title); err != nil {
+			return label, false, err
+		}
+	}
+	return label, created, s.Write(ctx, vikunja.AttachLabel.With(taskID), map[string]int64{"label_id": label.ID}, nil)
+}
+
+// newLabel makes a label, unless another call made it a moment ago: two labels with one title are
+// hard to tell apart. The caller has the turn for that.
+func (s *Session) newLabel(ctx context.Context, title string) (label vikunja.Label, created bool, err error) {
+	known, err := vikunja.ReadAll[vikunja.Label](ctx, s.Call, vikunja.ListLabels, nil)
+	if err != nil {
+		return label, false, err
+	}
+	if label, err = FindLabel(known, title); err != nil || label.ID != 0 {
+		return label, false, err
+	}
+	return label, true, s.Write(ctx, vikunja.CreateLabel, map[string]string{"title": title}, &label)
+}
+
+// NamedProject finds the project that a call names in full, or says that it is missing. A call that may
+// make a project gets no other one because the name is a part of its title.
+func (s *Session) NamedProject(ctx context.Context, name string) (project vikunja.Project, missing bool, err error) {
+	found, err := s.Project(ctx, args.Ref(name))
+	if failed, ok := errors.AsType[*Error](err); ok && failed.Code() == NotFound {
+		return vikunja.Project{Title: name}, true, nil
+	}
+	if err == nil && !strings.EqualFold(name, found.Title) && !strings.EqualFold(name, found.Identifier) {
+		err = Fail(Ambiguous, "no project has exactly the name %q, but %s (id %d) contains it. No project was made: "+
+			"name that one in full, or choose a name that is not part of another", name, found.Title, found.ID)
+	}
+	return found, false, err
+}
+
+// NewProject makes a project, unless another call made it a moment ago.
+func (s *Session) NewProject(ctx context.Context, title string) (project vikunja.Project, created bool, err error) {
+	done, err := s.Turn(ctx, newTitles)
+	if err != nil {
+		return project, false, err
+	}
+	defer done()
+	s.projects = nil
+	if found, missing, err := s.NamedProject(ctx, title); err != nil || !missing {
+		return found, false, err
+	}
+	if err := s.Write(ctx, vikunja.CreateProject, map[string]string{"title": title}, &project); err != nil {
+		return project, true, err
+	}
+	s.projects = append(s.projects, project)
+	return project, true, nil
+}
+
+// CheckLane refuses a task that is no bug in the lane of a severity, when the policy says so.
+func (s *Session) CheckLane(ctx context.Context, lane Lane, isBug bool) error {
+	if isBug || !s.Policy.Lanes.SeverityNeedsBug || s.LanePriority(lane) == 0 {
+		return nil
+	}
+	board, err := s.IsBoard(ctx, lane.projectID)
+	if err != nil || !board {
+		return err
+	}
+	return Fail(Refused, "P_LANE_BUG_ONLY: the lane %s is for bugs, and this task does not have the label %q", lane.Title, s.Policy.Labels.Bug)
+}
+
+// LanePriority is the priority that a task gets in the lane of a severity, in any project. It is 0
+// for every other lane.
+func (s *Session) LanePriority(lane Lane) int {
+	key, priority := laneKey(lane.Title), 0
+	for name, severity := range s.Policy.Severities {
+		if key == laneKey(name) || severity.Lane != "" && key == laneKey(severity.Lane) {
+			priority = max(priority, severity.Priority)
+		}
+	}
+	return priority
+}
+
+// Move puts a task into a lane.
+func (s *Session) Move(ctx context.Context, taskID int64, lane Lane) error {
+	return s.Write(ctx, vikunja.MoveTask.With(lane.projectID, lane.ProjectViewID, lane.ID), map[string]int64{
+		"task_id": taskID, "bucket_id": lane.ID, "project_view_id": lane.ProjectViewID,
+	}, nil)
+}
+
+// People finds the accounts with these names among those who can see a project. A name is a
+// username, or an actor of this server.
+func (s *Session) People(ctx context.Context, projectID int64, names []string) ([]vikunja.User, error) {
+	var people []vikunja.User
+	for _, name := range names {
+		username := s.Actors.Username(name)
+		found, err := vikunja.ReadAll[vikunja.User](ctx, s.Call, vikunja.SearchUsers.With(projectID), url.Values{"q": {username}})
+		if err != nil {
+			return nil, err
+		}
+		at := slices.IndexFunc(found, func(one vikunja.User) bool { return strings.EqualFold(one.Username, username) })
+		if at < 0 {
+			return nil, Fail(NotFound, "nobody with the username %q can see project %d. Share the project with them first", username, projectID)
+		}
+		if !slices.ContainsFunc(people, func(one vikunja.User) bool { return one.ID == found[at].ID }) {
+			people = append(people, found[at])
+		}
+	}
+	return people, nil
+}
+
+// Usernames returns the usernames of people.
+func Usernames(people []vikunja.User) []string {
+	names := make([]string, len(people))
+	for i, one := range people {
+		names[i] = one.Username
+	}
+	return names
+}

@@ -161,6 +161,13 @@
       "after": "unchanged"
     },
     {
+      "name": "create without a project says that the person is not set",
+      "env": {"VIKUNJA_USERNAME": ""},
+      "board": {},
+      "steps": [{"tool": "vikunja_create_task", "args": {"title": "Milk"}, "error": ["VIKUNJA_USERNAME"]}],
+      "after": "unchanged"
+    },
+    {
       "name": "create without a project uses the pinned project",
       "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
       "steps": [{"tool": "vikunja_create_task", "args": {"title": "Work"}, "expect": {"task": {"identifier": "DEMO-1"}}}],
