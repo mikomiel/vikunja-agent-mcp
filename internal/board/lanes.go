@@ -36,6 +36,20 @@ func (s *Session) Kanban(ctx context.Context, projectID int64) (vikunja.View, er
 
 // Lane finds a lane by id or by title: "to do" is "To-Do".
 func (s *Session) Lane(ctx context.Context, projectID int64, ref args.Ref) (Lane, error) {
+	return s.lane(ctx, projectID, string(ref), func(lanes []vikunja.Bucket) []vikunja.Bucket {
+		return match(ref, lanes, laneKey, func(one vikunja.Bucket) (int64, []string) { return one.ID, []string{one.Title} })
+	})
+}
+
+// PolicyLane finds the lane with a title of the policy. A number is a title too, and a lane whose
+// title only contains the text is another lane.
+func (s *Session) PolicyLane(ctx context.Context, projectID int64, title string) (Lane, error) {
+	return s.lane(ctx, projectID, title, func(lanes []vikunja.Bucket) []vikunja.Bucket {
+		return slices.DeleteFunc(slices.Clone(lanes), func(one vikunja.Bucket) bool { return laneKey(one.Title) != laneKey(title) })
+	})
+}
+
+func (s *Session) lane(ctx context.Context, projectID int64, wanted string, find func([]vikunja.Bucket) []vikunja.Bucket) (Lane, error) {
 	view, err := s.Kanban(ctx, projectID)
 	if err != nil {
 		return Lane{}, err
@@ -47,30 +61,18 @@ func (s *Session) Lane(ctx context.Context, projectID int64, ref args.Ref) (Lane
 	if err := s.Get(ctx, vikunja.ListBuckets.With(projectID, view.ID), url.Values{"per_page": {"1"}}, &board); err != nil {
 		return Lane{}, err
 	}
-	found := match(ref, board.Items, laneKey, func(one vikunja.Bucket) (int64, []string) {
-		return one.ID, []string{one.Title}
-	})
-	if exact := slices.DeleteFunc(slices.Clone(found), func(one vikunja.Bucket) bool { return one.Title != string(ref) }); len(exact) == 1 {
+	found := find(board.Items)
+	if exact := slices.DeleteFunc(slices.Clone(found), func(one vikunja.Bucket) bool { return one.Title != wanted }); len(exact) == 1 {
 		found = exact
 	}
 	switch len(found) {
 	case 0:
-		return Lane{}, Fail(NotFound, "no lane %q (lanes: %s)", ref, listedLanes(board.Items))
+		return Lane{}, Fail(NotFound, "no lane %q (lanes: %s)", wanted, listedLanes(board.Items))
 	case 1:
 		found[0].ProjectViewID = view.ID
 		return Lane{found[0], projectID}, nil
 	}
-	return Lane{}, Fail(Ambiguous, "the lane %q is ambiguous: %s", ref, listedLanes(found))
-}
-
-// PolicyLane finds the lane that the policy names. A lane whose title only contains that name is
-// another lane.
-func (s *Session) PolicyLane(ctx context.Context, projectID int64, title string) (Lane, error) {
-	lane, err := s.Lane(ctx, projectID, args.Ref(title))
-	if err == nil && laneKey(lane.Title) != laneKey(title) {
-		return Lane{}, Fail(NotFound, "no lane %q: %s only resembles it", title, listedLanes([]vikunja.Bucket{lane.Bucket}))
-	}
-	return lane, err
+	return Lane{}, Fail(Ambiguous, "the lane %q is ambiguous: %s", wanted, listedLanes(found))
 }
 
 func listedLanes(lanes []vikunja.Bucket) string {

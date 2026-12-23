@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -197,14 +196,17 @@ func relationsTo(ctx context.Context, s *board.Session, wanted ...others) ([]rel
 }
 
 // finishTask gives a new task its labels and relations, and reads it. An error names the task and what
-// it has got, because the task is there now. The call of place comes when the task has its labels.
+// it surely has, because the task is there now. The call of place comes when the task has its labels.
 func finishTask(ctx context.Context, s *board.Session, made vikunja.Task, labels []vikunja.Label, place func(taskID int64), wanted []relation,
 ) (attached []board.AttachedLabel, finished vikunja.Task, err error) {
 	step, has := "labels", []string{}
 	defer func() {
 		if err != nil {
-			err = partial(made, step, fmt.Errorf("the task %s (id %d) exists with %s, but the step %q failed: %w. Do not create it again",
-				made.Identifier, made.ID, cmp.Or(strings.Join(has, ", "), "no labels and relations"), step, err))
+			exists := fmt.Sprintf("the task %s (id %d) exists", made.Identifier, made.ID)
+			if len(has) > 0 {
+				exists += " and has " + strings.Join(has, ", ")
+			}
+			err = partial(made, step, fmt.Errorf("%s, but the step %q failed: %w. Do not create it again", exists, step, err))
 		}
 	}()
 	attached, err = s.Attach(ctx, made.ID, labels)
