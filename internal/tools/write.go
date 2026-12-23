@@ -10,6 +10,7 @@ import (
 	"github.com/mikomiel/vikunja-agent-mcp/internal/args"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/board"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/richtext"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/values"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
 )
 
@@ -110,22 +111,10 @@ func runCreateTask(ctx context.Context, s *board.Session, in createTaskArgs) (cr
 		}
 		body.Description = &description
 	}
-	var wanted []relation
-	for _, one := range []struct {
-		kind, inverse string
-		refs          args.Refs
-	}{
-		{"parenttask", "subtask", list1(in.Parent)},
-		{"related", "related", list(in.RelatedTo)},
-		{"blocked", "blocking", list(in.BlockedBy)},
-	} {
-		for _, ref := range one.refs {
-			other, err := s.Task(ctx, ref)
-			if err != nil {
-				return result, err
-			}
-			wanted = append(wanted, relation{OtherTaskID: other.ID, Kind: one.kind, Inverse: one.inverse})
-		}
+	wanted, err := relationsTo(ctx, s,
+		others{"parenttask", list1(in.Parent)}, others{"related", list(in.RelatedTo)}, others{"blocked", list(in.BlockedBy)})
+	if err != nil {
+		return result, err
 	}
 	project, missing, err := projectForTask(ctx, s, in)
 	if err != nil {
@@ -174,37 +163,62 @@ func runCreateTask(ctx context.Context, s *board.Session, in createTaskArgs) (cr
 		}
 		return result, err
 	}
-	// What fails from here on leaves a task behind.
-	step := "labels"
-	err = func() error {
-		var err error
-		if result.Labels, err = s.Attach(ctx, made.ID, labels); err != nil {
-			return err
-		}
-		step = "relations"
-		for _, one := range wanted {
-			one.TaskID = made.ID
-			if err := relate(ctx, s, one); err != nil {
-				return err
-			}
-			result.Relations = append(result.Relations, one)
-		}
-		step = "read"
-		if result.Labels != nil || people != nil || lane != nil {
-			read, err := s.TaskByID(ctx, made.ID)
-			if err != nil {
-				return err
-			}
-			made = read
-		}
-		return nil
-	}()
-	if err != nil {
-		return result, partial(made, step, fmt.Errorf("the task %s (id %d) exists, but the step %q failed: %w. Do not create it again",
-			made.Identifier, made.ID, step, err))
+	if result.Labels, made, err = finishTask(ctx, s, made, labels, wanted); err != nil {
+		return result, err
 	}
-	result.Task = showTask(s, made)
+	result.Relations, result.Task = wanted, showTask(s, made)
 	return result, nil
+}
+
+// others are the tasks that a call wants one kind of relation to.
+type others struct {
+	kind string
+	refs args.Refs
+}
+
+// relationsTo finds the other tasks of relations that are to be made.
+func relationsTo(ctx context.Context, s *board.Session, wanted ...others) ([]relation, error) {
+	found := []relation{}
+	for _, one := range wanted {
+		kind, inverse, err := values.RelationKind(one.kind)
+		if err != nil {
+			return nil, err
+		}
+		for _, ref := range one.refs {
+			other, err := s.Task(ctx, ref)
+			if err != nil {
+				return nil, err
+			}
+			found = append(found, relation{OtherTaskID: other.ID, Kind: kind, Inverse: inverse})
+		}
+	}
+	return found, nil
+}
+
+// finishTask gives a new task its labels and relations, and reads it. An error names the task,
+// because it is there now.
+func finishTask(ctx context.Context, s *board.Session, made vikunja.Task, labels []vikunja.Label, wanted []relation,
+) (attached []board.AttachedLabel, finished vikunja.Task, err error) {
+	step := "labels"
+	defer func() {
+		if err != nil {
+			err = partial(made, step, fmt.Errorf("the task %s (id %d) exists, but the step %q failed: %w. Do not create it again",
+				made.Identifier, made.ID, step, err))
+		}
+	}()
+	if attached, err = s.Attach(ctx, made.ID, labels); err != nil {
+		return attached, made, err
+	}
+	step = "relations"
+	for i := range wanted {
+		wanted[i].TaskID = made.ID
+		if err := relate(ctx, s, wanted[i]); err != nil {
+			return attached, made, err
+		}
+	}
+	step = "read"
+	finished, err = s.TaskByID(ctx, made.ID)
+	return attached, finished, err
 }
 
 // inNewProject says that the call made a project before it failed.

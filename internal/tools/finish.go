@@ -54,7 +54,7 @@ func runCompleteTask(ctx context.Context, s *board.Session, in completeTaskArgs)
 		return result, err
 	}
 	if in.Done && !in.Force {
-		if err := checkSubtasks(ctx, s, current); err != nil {
+		if err := checkSubtasks(ctx, s, current, "Finish or unlink them first, or pass force=true"); err != nil {
 			return result, err
 		}
 	}
@@ -62,9 +62,10 @@ func runCompleteTask(ctx context.Context, s *board.Session, in completeTaskArgs)
 	return result, err
 }
 
-// setDone closes a task or opens it again, after it wrote the reason as a comment.
-func setDone(ctx context.Context, s *board.Session, current vikunja.Task, done bool, reason string) (commentID int64, shown task, err error) {
-	var made []string
+// setDone closes a task or opens it again, after it wrote the reason as a comment. An error also names
+// what the call has made before.
+func setDone(ctx context.Context, s *board.Session, current vikunja.Task, done bool, reason string, made ...string,
+) (commentID int64, shown task, err error) {
 	step := "comment"
 	defer func() { err = withComment(commentID, stopped(current, step, made, err)) }()
 	leave, err := s.Turn(ctx, current.ID)
@@ -88,8 +89,8 @@ func setDone(ctx context.Context, s *board.Session, current vikunja.Task, done b
 	return commentID, showTask(s, changed), err
 }
 
-// checkSubtasks refuses to close a task before the tasks below it.
-func checkSubtasks(ctx context.Context, s *board.Session, current vikunja.Task) error {
+// checkSubtasks refuses to close a task before the tasks below it. The refusal ends with advice.
+func checkSubtasks(ctx context.Context, s *board.Session, current vikunja.Task, advice string) error {
 	pinned, err := s.Pinned(ctx)
 	if err != nil {
 		return err
@@ -112,8 +113,8 @@ func checkSubtasks(ctx context.Context, s *board.Session, current vikunja.Task) 
 	if hidden := all - len(open); hidden > 0 {
 		open = append(open, fmt.Sprintf("%d outside of the project of this server", hidden))
 	}
-	return board.Fail(board.Refused, "EPIC_OPEN_SUBTASKS: %s has %d open subtasks: %s. Finish or unlink them first, or pass force=true",
-		current.Identifier, all, strings.Join(open, ", "))
+	return board.Fail(board.Refused, "EPIC_OPEN_SUBTASKS: %s has %d open subtasks: %s. %s",
+		current.Identifier, all, strings.Join(open, ", "), advice)
 }
 
 var (

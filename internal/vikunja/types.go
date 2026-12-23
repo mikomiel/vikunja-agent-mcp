@@ -54,6 +54,7 @@ type Task struct {
 	RepeatAfter int64             `json:"repeat_after"`
 	DueDate     string            `json:"due_date"`
 	StartDate   string            `json:"start_date"`
+	Created     string            `json:"created"`
 	Updated     string            `json:"updated"`
 	Labels      []Label           `json:"labels"`
 	Assignees   []User            `json:"assignees"`

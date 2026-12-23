@@ -55,6 +55,9 @@ func NewServer(program *mcp.Implementation, backend Backend) (*mcp.Server, error
 		add(server, backend, checkItem),
 		add(server, backend, deleteTask),
 		add(server, backend, assign),
+		add(server, backend, listBugs),
+		add(server, backend, fileBug),
+		add(server, backend, resolveBug),
 	)
 }
 
@@ -202,7 +205,7 @@ func failure(err error) (*mcp.CallToolResult, error) {
 }
 
 func reply(fields any, failed bool) (*mcp.CallToolResult, error) {
-	content, err := json.Marshal(fields)
+	content, err := json.Marshal(fields, json.Deterministic(true))
 	if err != nil {
 		return nil, fmt.Errorf("encode the result: %w", err)
 	}

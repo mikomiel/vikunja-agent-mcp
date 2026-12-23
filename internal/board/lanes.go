@@ -82,12 +82,14 @@ func laneKey(title string) string {
 	}, folded), folded)
 }
 
+// InProgress reports whether this is the lane where work happens.
+func (s *Session) InProgress(lane string) bool {
+	return lane != "" && laneKey(lane) == laneKey(s.Policy.Lanes.InProgress)
+}
+
 // NotReady reports whether work in this lane is not there to be taken.
 func (s *Session) NotReady(lane string) bool {
-	for _, one := range append([]string{s.Policy.Lanes.InProgress}, s.Policy.Lanes.Blocking...) {
-		if lane != "" && laneKey(one) == laneKey(lane) {
-			return true
-		}
-	}
-	return false
+	return s.InProgress(lane) || slices.ContainsFunc(s.Policy.Lanes.Blocking, func(one string) bool {
+		return lane != "" && laneKey(one) == laneKey(lane)
+	})
 }

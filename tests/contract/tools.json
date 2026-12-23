@@ -414,7 +414,7 @@
         "include_description": {"types": ["boolean"], "default": false},
         "project": {"types": ["integer", "null", "string"], "default": null},
         "page": {"types": ["integer"], "default": 1},
-        "limit": {"types": ["integer"], "default": 100},
+        "limit": {"types": ["integer"], "default": 50},
         "ready_only": {"types": ["boolean"], "default": false},
         "search": {"types": ["null", "string"], "default": null}
       },
@@ -473,7 +473,7 @@
     "Skipped": ["identifier", "lane", "blocked_by", "reason"],
     "ChecklistItem": ["index", "text", "checked"],
     "Comment": ["id", "author", "comment", "created", "updated"],
-    "LaneMove": ["title", "bucket_id"],
+    "LaneMove": ["title", "bucket_id", "error"],
     "Bug": ["id", "identifier", "title", "component", "severity", "done", "labels", "url", "lane", "age_days", "last_activity_days", "description"]
   }
 }
