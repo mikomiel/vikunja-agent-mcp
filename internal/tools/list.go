@@ -52,9 +52,9 @@ var listTasks = tool[listTasksArgs, listTasksResult]{
 	name: "vikunja_list_tasks",
 	description: `List tasks, in all projects or in one. A field that a row does not have is empty.
 
-filter takes the syntax of Vikunja, such as "priority >= 3", and is combined with the other arguments. parent lists the subtasks of a task. due_before takes a date, today, tomorrow or +7d.
+filter takes the syntax of Vikunja, such as "priority >= 3", and is combined with the other arguments. parent lists the subtasks of a task, also those in other projects. due_before takes a date, today, tomorrow or +7d.
 
-ready_only leaves out what nobody can take now: blocked tasks, epics unless label asks for them, and tasks in progress. skipped_blocked says why. Lanes belong to a project, so lane and tasks in progress need project or parent; with parent, only its subtasks in the same project are listed.`,
+ready_only leaves out what nobody can take now: blocked tasks, epics unless label asks for them, and tasks in progress. skipped_blocked says why. Lanes belong to a project: lane needs project or parent, and without one of them ready_only keeps tasks in progress. With parent, these two list only the subtasks in its project.`,
 	readOnly: true,
 	defaults: listTasksArgs{SortBy: "due_date", Page: 1, Limit: vikunja.PerPage},
 	run:      runListTasks,
@@ -201,15 +201,10 @@ func laneOf(task vikunja.Task, kanban int64) string {
 	return ""
 }
 
-// notReady says why nobody can take a task now, or returns nil. Under a pin, a task of another
-// project blocks nothing, because the caller cannot see it.
+// notReady says why nobody can take a task now, or returns nil.
 func notReady(s *board.Session, task vikunja.Task, lane, asked string, pinned *vikunja.Project) *skipped {
-	why := skipped{Identifier: task.Identifier, Lane: lane, BlockedBy: []string{}}
-	for _, one := range related(task, pinned)["blocked"] {
-		if !*one.Done {
-			why.BlockedBy = append(why.BlockedBy, cmp.Or(one.Identifier, fmt.Sprint(one.ID)))
-		}
-	}
+	blockers, _ := openTasks(task, "blocked", pinned)
+	why := skipped{Identifier: task.Identifier, Lane: lane, BlockedBy: append([]string{}, blockers...)}
 	epic := s.Policy.Labels.Epic
 	switch {
 	case len(why.BlockedBy) > 0 || s.NotReady(lane):
@@ -253,14 +248,9 @@ task_id takes an identifier such as DEMO-12 or the id. To tick an item, pass upd
 		result.Task.Lane = cmp.Or(result.Task.Lane, new(stated)) // Null also when the reply does not speak of lanes.
 		markdown := stated(richtext.ToMarkdown(found.Description))
 		result.Task.Description = &markdown
-		if subtasks := result.Relations["subtask"]; len(subtasks) > 0 {
-			done := 0
-			for _, one := range subtasks {
-				if *one.Done {
-					done++
-				}
-			}
-			result.SubtaskProgress = fmt.Sprintf("%d/%d", done, len(subtasks))
+		if all := len(found.Related["subtask"]); all > 0 {
+			_, open := openTasks(found, "subtask", pinned)
+			result.SubtaskProgress = fmt.Sprintf("%d/%d", all-open, all)
 		}
 		if items := richtext.Checklist(found.Description); len(items) > 0 {
 			result.Checklist, result.ChecklistProgress, result.Updated = items, richtext.Progress(items), found.Updated
