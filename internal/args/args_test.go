@@ -86,6 +86,7 @@ type example struct {
 	Done   args.Bool `json:"done"`
 	Mode   string    `json:"mode"`
 	Note   *string   `json:"note"`
+	Remark *string   `json:"remark" arg:"hidden"`
 }
 
 func TestDecode(t *testing.T) {
@@ -102,6 +103,7 @@ func TestDecode(t *testing.T) {
 		{name: "null for a number", in: `{"limit": null}`, err: "argument limit: must not be null"},
 		{name: "null for a text", in: `{"mode": null}`, err: "argument mode: must not be null"},
 		{name: "null for what may be null", in: `{"note": null}`, want: example{Limit: 50, Mode: "add"}},
+		{name: "a name that is not described", in: `{"remark": null}`, want: example{Limit: 50, Mode: "add"}},
 		{name: "a fraction", in: `{"limit": 5.5}`, err: "limit"},
 		{name: "an unknown argument", in: `{"lable": "bug"}`, err: `unknown argument "lable" (this tool has: task_id, limit, done, mode, note)`},
 		{name: "another case of the name", in: `{"Limit": 5}`, err: `unknown argument "Limit"`},

@@ -59,7 +59,9 @@ func Decode(raw []byte, in any) error {
 	case errors.Is(err, json.ErrUnknownName):
 		var known []string
 		for _, one := range fields {
-			known = append(known, one.name)
+			if !one.hidden {
+				known = append(known, one.name)
+			}
 		}
 		return fmt.Errorf("unknown argument %q (this tool has: %s)", name[1], strings.Join(known, ", "))
 	case wrong.Err != nil:

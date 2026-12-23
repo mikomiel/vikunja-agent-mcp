@@ -58,6 +58,7 @@ func NewServer(program *mcp.Implementation, backend Backend) (*mcp.Server, error
 		add(server, backend, listBugs),
 		add(server, backend, fileBug),
 		add(server, backend, resolveBug),
+		add(server, backend, findDuplicates),
 	)
 }
 

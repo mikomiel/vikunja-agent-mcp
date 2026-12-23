@@ -72,3 +72,57 @@ func TestResolveSaysWhatIsWritten(t *testing.T) {
 		})
 	}
 }
+
+// The search for duplicates is a hint: when Vikunja is slow or refuses it, the bug is filed all the same.
+func TestFilingDoesNotDependOnTheSearch(t *testing.T) {
+	for _, one := range []struct {
+		name, want string
+		tasks      http.HandlerFunc
+	}{
+		{"slow", `"possible_duplicates":{"status":"unavailable","duplicates_partial":true}`, func(_ http.ResponseWriter, r *http.Request) {
+			<-r.Context().Done()
+		}},
+		{"refused", `"possible_duplicates":{"status":"unavailable","duplicates_partial":true}`, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+		}},
+		{"cut short", `"identifier":"DEMO-1","title":"importer: fails","score":`, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("page") == "2" {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			fmt.Fprint(w, `{"items":[{"id":7,"identifier":"DEMO-1","title":"importer: fails"}],"page":1,"per_page":1,"total":2,"total_pages":2}`)
+		}},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+				list := `{"items":[%s],"page":1,"per_page":50,"total":1,"total_pages":1}`
+				switch path := r.URL.Path; {
+				case r.Method != "GET":
+					fmt.Fprint(w, `{"id":9,"identifier":"DEMO-9","title":"importer: fails","labels":[{"id":5,"title":"bug"}]}`)
+				case strings.HasSuffix(path, "/labels"):
+					fmt.Fprintf(w, list, `{"id":5,"title":"bug"}`)
+				case strings.HasSuffix(path, "/views"):
+					fmt.Fprintf(w, list, `{"id":8,"title":"Board","view_kind":"kanban"}`)
+				case strings.HasSuffix(path, "/buckets"):
+					fmt.Fprintf(w, list, `{"id":2,"title":"Backlog","project_view_id":8}`)
+				case strings.HasSuffix(path, "/projects/3/tasks"):
+					one.tasks(w, r)
+				case strings.HasSuffix(path, "/tasks/9"):
+					fmt.Fprint(w, `{"id":9,"identifier":"DEMO-9","title":"importer: fails","labels":[{"id":5,"title":"bug"}]}`)
+				default:
+					fmt.Fprintf(w, list, `{"id":3,"title":"Demo","identifier":"DEMO"}`)
+				}
+			})
+			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_file_bug", Arguments: map[string]any{
+				"project": 3, "component": "importer", "summary": "fails", "severity": "P2", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w",
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := result.Content[0].(*mcp.TextContent).Text
+			if result.IsError || !strings.Contains(text, one.want) || !strings.Contains(text, `"identifier":"DEMO-9"`) {
+				t.Errorf("got %s, want %s", text, one.want)
+			}
+		})
+	}
+}
