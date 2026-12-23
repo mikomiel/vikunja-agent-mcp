@@ -131,16 +131,33 @@ func (n *Names) UnmarshalJSON(raw []byte) error {
 	return err
 }
 
-// Titles is Names that keeps whether the call sent a JSON list. Only a list states each name on its
-// own: a string is split at commas and can itself hold a list or item tags.
+// Titles is Names that also keeps the entries of a JSON list as the call sent them.
 type Titles struct {
-	Names  Names
-	Listed bool
+	Names Names
+	// Exact is nil unless the call sent a JSON list. Only a list states each title on its own and
+	// letter for letter: a string is split at commas and can itself hold a list or item tags.
+	Exact []string
 }
 
 func (t *Titles) UnmarshalJSON(raw []byte) error {
-	t.Listed = jsontext.Value(raw).Kind() == '['
-	return t.Names.UnmarshalJSON(raw)
+	if err := t.Names.UnmarshalJSON(raw); err != nil || jsontext.Value(raw).Kind() != '[' {
+		return err
+	}
+	list, err := unboxed(raw)
+	if err != nil {
+		return err
+	}
+	t.Exact = []string{}
+	for _, one := range list {
+		var title string
+		if err := json.Unmarshal(one, &title); err != nil {
+			return err
+		}
+		if title != "" {
+			t.Exact = append(t.Exact, title)
+		}
+	}
+	return nil
 }
 
 // Sentences is a list of texts. A string is split at line breaks only.
@@ -201,20 +218,31 @@ func readList(raw jsontext.Value, separators string, numbers bool) ([]string, er
 	return tidy(parts), nil
 }
 
-// entries reads a JSON list of texts. A client may put each text in a box: {"item": "bug"}.
-func entries(raw []byte, numbers bool) ([]string, error) {
+// unboxed reads a JSON list. A client may put each of its values in a box: {"item": "bug"}.
+func unboxed(raw []byte) ([]jsontext.Value, error) {
 	var list []jsontext.Value
 	if err := json.Unmarshal(raw, &list); err != nil {
 		return nil, err
 	}
-	var parts []string
-	for _, one := range list {
+	for i, one := range list {
 		var box map[string]jsontext.Value
 		if one.Kind() == '{' && json.Unmarshal(one, &box) == nil && len(box) == 1 {
 			for _, inside := range box {
-				one = inside
+				list[i] = inside
 			}
 		}
+	}
+	return list, nil
+}
+
+// entries reads a JSON list of texts.
+func entries(raw []byte, numbers bool) ([]string, error) {
+	list, err := unboxed(raw)
+	if err != nil {
+		return nil, err
+	}
+	var parts []string
+	for _, one := range list {
 		text, ok := scalar(one, numbers)
 		if !ok {
 			return nil, fmt.Errorf("every entry must be a text, not %s", one)

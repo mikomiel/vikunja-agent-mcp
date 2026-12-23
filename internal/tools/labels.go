@@ -36,7 +36,7 @@ var manageLabels = tool[manageLabelsArgs, manageLabelsResult]{
 	name: "vikunja_manage_labels",
 	description: `List the labels, attach them to a task or detach them from it, or delete them.
 
-action is list, attach, detach or delete. attach creates a label that does not exist yet. detach takes labels off one task and keeps the labels. delete removes a label from every task that carries it, so it needs confirm=true, labels as a JSON list and the whole title of each label, as list shows it.`,
+action is list, attach, detach or delete. attach creates a label that does not exist yet. detach takes labels off one task and keeps the labels. delete removes a label from every task that carries it, so it needs confirm=true and labels as a JSON list of exact titles, as list shows them, such as labels: ["docs"].`,
 	defaults: manageLabelsArgs{Action: "list"},
 	run:      runManageLabels,
 }
@@ -52,12 +52,14 @@ func runManageLabels(ctx context.Context, s *board.Session, in manageLabelsArgs)
 		known, err := knownLabels(ctx, s)
 		return manageLabelsResult{Labels: known}, err
 	case "delete":
-		// A delete cannot be taken back, so no title of it may come out of a string that is split or
-		// decoded.
-		if in.Labels != nil && !in.Labels.Listed {
-			return none, errors.New(`delete needs labels as a JSON list of whole titles, such as ["docs"]`)
+		// A delete cannot be taken back, so it takes the titles only as the call states them.
+		var exact []string
+		if in.Labels != nil {
+			if exact = in.Labels.Exact; exact == nil {
+				return none, errors.New(`delete takes labels only as a JSON list of exact titles, such as labels: ["docs"]`)
+			}
 		}
-		return deleteLabels(ctx, s, titles, bool(in.Confirm))
+		return deleteLabels(ctx, s, exact, bool(in.Confirm))
 	case "attach", "detach":
 	default:
 		return none, fmt.Errorf("unknown action %q: use list, attach, detach or delete", in.Action)
@@ -138,7 +140,8 @@ type askedLabel struct {
 // resolveLabels finds every title before the first write, so that one ambiguous title changes
 // nothing. A title is looked for among the labels in first, and among all labels when none of those
 // has it. A label that two of the titles name counts once, and so does a missing one in two
-// spellings. forDelete also refuses a title that does not say beyond doubt which label it means.
+// spellings. A delete cannot be taken back, so forDelete takes a label only by its title letter for
+// letter: a repeated delete of `docs` must not reach `Docs` or `docs `.
 func resolveLabels(ctx context.Context, s *board.Session, titles []string, first []vikunja.Label, forDelete bool,
 ) ([]askedLabel, error) {
 	known, err := knownLabels(ctx, s)
@@ -155,10 +158,9 @@ func resolveLabels(ctx context.Context, s *board.Session, titles []string, first
 		if err != nil {
 			return nil, err
 		}
-		if forDelete && label.ID != 0 {
-			if err := deletable(known, label, title); err != nil {
-				return nil, err
-			}
+		if forDelete && label.ID != 0 && label.Title != title {
+			return nil, board.Fail(board.NotFound, "no label is titled %q, so nothing was deleted. %q (id %d) is "+
+				"spelled differently: pass that title if you mean it", title, label.Title, label.ID)
 		}
 		if !slices.ContainsFunc(found, func(other askedLabel) bool {
 			return other.label.ID == label.ID && (label.ID != 0 || values.FoldLabel(other.asked) == values.FoldLabel(title))
@@ -167,23 +169,6 @@ func resolveLabels(ctx context.Context, s *board.Session, titles []string, first
 		}
 	}
 	return found, nil
-}
-
-// deletable refuses the delete of a label that title only resembles, because a delete cannot be taken
-// back: a repeated delete of `docs` must not reach `Docs`. The titles of a call come trimmed, so a
-// call cannot say that it means a title with white space at an end.
-func deletable(known []vikunja.Label, label vikunja.Label, title string) error {
-	for _, one := range known {
-		if one.Title != title && strings.TrimSpace(one.Title) == title {
-			return board.Fail(board.Refused, "the label %q (id %d) has white space at an end of its title, which a call "+
-				"cannot pass, so nothing was deleted. Rename or delete that label in Vikunja", one.Title, one.ID)
-		}
-	}
-	if label.Title != title {
-		return board.Fail(board.NotFound, "no label is titled %q, so nothing was deleted. %q (id %d) is spelled "+
-			"differently: pass that title if you mean it", title, label.Title, label.ID)
-	}
-	return nil
 }
 
 func deleteLabels(ctx context.Context, s *board.Session, titles []string, confirm bool) (manageLabelsResult, error) {

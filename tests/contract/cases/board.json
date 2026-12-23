@@ -121,16 +121,16 @@
       "after": {"labels": {"$exact": ["Docs"]}, "tasks": {"DEMO-1": {"labels": {"$exact": ["Docs"]}}}}
     },
     {
-      "name": "a delete that cannot tell which label is meant deletes nothing",
+      "name": "a delete takes a title with white space at an end as it is",
       "difference": 36,
       "account": "user",
       "board": {"labels": ["old", "Docs", "keep", "keep "]},
       "steps": [
         {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["old", "docs"], "confirm": true}, "error": ["Docs"]},
-        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["old", "keep"], "confirm": true}, "error": ["white space"]},
-        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["keep "], "confirm": true}, "error": ["white space"]}
+        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["keep "], "confirm": true}, "expect": {"deleted": [{"title": "keep "}]}},
+        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["keep "], "confirm": true}, "error": ["spelled differently"]}
       ],
-      "after": "unchanged"
+      "after": {"labels": {"$exact": ["Docs", "keep", "old"]}}
     },
     {
       "name": "a delete takes the titles only as a list",
@@ -138,7 +138,7 @@
       "account": "user",
       "board": {"labels": ["Design", "UX", "Design, UX"]},
       "steps": [
-        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": "Design, UX", "confirm": true}, "error": ["JSON list"]},
+        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": "Design, UX", "confirm": true}, "error": ["labels: [\"docs\"]"]},
         {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": "<item>UX</item>", "confirm": true}, "error": ["JSON list"]},
         {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["Design, UX"], "confirm": true}, "expect": {"deleted": [{"title": "Design, UX"}]}}
       ],
