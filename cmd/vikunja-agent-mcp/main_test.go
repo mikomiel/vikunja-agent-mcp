@@ -2,6 +2,7 @@ package main
 
 import (
 	"io"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -13,7 +14,7 @@ func empty(string) string { return "" }
 func TestWrongConfigurationStopsTheStart(t *testing.T) {
 	for name, value := range map[string]string{
 		"VIKUNJA_URL": "vikunja.example.com", "VIKUNJA_MCP_CONFIG": "/nonexistent.toml",
-		"VIKUNJA_MCP_PINNED_ACTOR": "nobody", "VIKUNJA_MCP_TRANSPORT": "http",
+		"VIKUNJA_MCP_PINNED_ACTOR": "nobody", "VIKUNJA_MCP_TRANSPORT": "sse",
 	} {
 		var stdout strings.Builder
 		err := run(t.Context(), nil, func(asked string) string {
@@ -52,7 +53,7 @@ func TestCommandLineItDoesNotKnowIsRefused(t *testing.T) {
 
 func TestClientsSeeThisProgramAndVersion(t *testing.T) {
 	serverSide, clientSide := mcp.NewInMemoryTransports()
-	server, err := newServer(empty, io.Discard)
+	server, _, err := newServer(empty, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
