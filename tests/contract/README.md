@@ -22,9 +22,14 @@ python3 tests/contract/run.py --real --check-boards                   # is the f
 ```
 
 `--real` deletes every project and label of the account after each case, and empties its Inbox. The
-projects do not stay in the trash, because a project there keeps its identifier. It
-refuses to start when the account has any project or label. It leaves out the cases that need the
-fake to misbehave. Teams stay. The docstring of `run.py` lists the variables that it reads.
+projects do not stay in the trash, because a project there keeps its identifier. So it first checks
+that there is nothing to lose, and refuses to start, before any change, unless the account has
+exactly one project, the Inbox, without tasks and shares, and no labels and no projects in the
+trash. Teams, saved filters and the trash for tasks are neither checked nor emptied.
+
+It leaves out the cases that need the fake to misbehave; a run that leaves out every case fails.
+The docstring of `run.py` lists the variables that it reads. The driver removes the tokens that it
+knows from the server log and from the reasons it prints.
 
 ## Person and account
 
@@ -59,7 +64,7 @@ Every case gets its own server process, so no case depends on what another one l
 | `account` | `user` or `bot`: run the case for this kind of account only |
 | `permissions` | `add` and `remove`: how the token differs from `permissions.json` |
 | `transport` | `http` for a case about HTTP |
-| `start` | `refused`: the server must stop instead of listening |
+| `start` | `refused`: the server must stop instead of listening. Only with `"transport": "http"`; `after` and the limits on requests hold here too |
 | `board` | `tasks`, `lanes` and `labels` of the project Demo, and other `projects` with their own |
 | `steps` | Tool calls, in order |
 | `after` | The board after the last step, or `"unchanged"` |
@@ -97,6 +102,9 @@ each one that the case names, in any order; `[]` means an empty list. These need
 | `{"$contains": "text"}` | A text contains this, in any case |
 | `{"$any": true}` | There is a value |
 | `{"$absent": true}` | There is no such key |
+
+Inside an `$exact` list, each item is still compared as above: an object there must have the keys
+that the case names, and may have more.
 
 The driver also compares every successful result with `tools.json`: a field that is not listed
 there fails the case, and a full run names each listed field that no case has produced.

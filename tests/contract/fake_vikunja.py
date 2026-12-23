@@ -230,6 +230,7 @@ class Vikunja:
             "owner": owner,
             "users": {} if owner is user else {user["id"]: 2},
             "teams": {},
+            "links": [],
             "created": self.now(),
         }
         self.projects[project["id"]] = project
@@ -293,7 +294,8 @@ class Vikunja:
     # What a client sees
 
     def show_project(self, user: dict[str, Any], project: dict[str, Any]) -> dict[str, Any]:
-        shown = {key: value for key, value in project.items() if key not in ("users", "teams")}
+        apart = ("users", "teams", "links")
+        shown = {key: value for key, value in project.items() if key not in apart}
         shown["views"] = [v for v in self.views.values() if v["project_id"] == project["id"]]
         shown["max_permission"] = self.permission(user, project["id"])
         shown["updated"] = project["created"]
@@ -374,6 +376,16 @@ class Vikunja:
                 raise Refusal(400, "A project with this identifier already exists", 3007)
         return self.show_project(user, project)
 
+    @route("GET", "/projects/deleted", "projects.deleted")
+    def list_trash(self, user: Any, query: Any, body: Any) -> Any:
+        """The trashed projects that the user administrates, each without those below it."""
+        rows = [
+            {"id": key, "title": one["title"]}
+            for key, one in self.trash.items()
+            if self.access(user, one) == 2 and one["parent_project_id"] not in self.trash
+        ]
+        return page_of(rows, query)
+
     @route("GET", "/projects/{project}", "projects.read_one")
     def read_project(self, user: Any, query: Any, body: Any, project: str) -> Any:
         return self.show_project(user, self.project(user, project))
@@ -451,6 +463,16 @@ class Vikunja:
             raise Refusal(404, "This team does not exist.", 6002)
         self.project(user, project, 2)["teams"][body["team_id"]] = body.get("permission", 0)
         return {"id": self.new_id(), **body}
+
+    @route("GET", "/projects/{project}/shares", "projects_shares.read_all")
+    def list_links(self, user: Any, query: Any, body: Any, project: str) -> Any:
+        return page_of(self.project(user, project, 2)["links"], query)
+
+    @route("POST", "/projects/{project}/shares", "projects_shares.create")
+    def share_with_link(self, user: Any, query: Any, body: Any, project: str) -> Any:
+        link = {"id": self.new_id(), "permission": body.get("permission", 0)}
+        self.project(user, project, 2)["links"].append(link)
+        return link
 
     # Teams
 
@@ -1013,7 +1035,9 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = handle_request
 
     def dispatch(self, token: Any, method: str, path: str, query: Any, body: Any) -> Any:
-        if token and path == "/token/test":
+        if token is None:
+            raise Unauthorized
+        if path == "/token/test":
             groups: dict[str, list[str]] = {}
             for one in sorted(token.permissions or ()):
                 group, _, name = one.partition(".")
@@ -1023,7 +1047,7 @@ class Handler(BaseHTTPRequestHandler):
             match = pattern.fullmatch(path)
             if match and wanted == method:
                 needed = {permission} | {EXPAND[v] for v in query.get("expand", []) if v in EXPAND}
-                if token is None or not token.allows(needed):
+                if not token.allows(needed):
                     raise Unauthorized
                 return getattr(self.vikunja, name)(token.user, query, body, **match.groupdict())
         raise Refusal(404, f"The fake has no route {method} {path}")
