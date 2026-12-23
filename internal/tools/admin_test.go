@@ -160,9 +160,10 @@ func TestANumberNamesOnlyTheProjectWithThatID(t *testing.T) {
 		if r.Method != "GET" {
 			writes.Add(1)
 		}
-		fmt.Fprint(w, `{"items":[{"id":4,"title":"42","identifier":"43"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+		fmt.Fprint(w, `{"items":[{"id":4,"title":"42","identifier":"43"},{"id":5,"title":"9223372036854775808"}],`+
+			`"page":1,"per_page":50,"total":2,"total_pages":1}`)
 	}, func(s *config.Settings) { s.AdminTools = true })
-	for _, project := range []any{42, "42", 43} {
+	for _, project := range []any{42, "42", 43, "9223372036854775808"} { // The last is too large for an id.
 		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_share_project",
 			Arguments: map[string]any{"project": project, "username": "sam"}})
 		if err != nil || !result.IsError {

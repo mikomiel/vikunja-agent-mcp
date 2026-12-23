@@ -110,10 +110,13 @@ func (r *Ref) UnmarshalJSON(raw []byte) error {
 }
 
 // IsNumber reports whether the reference is a whole number, and so no name. 0 and -1 are ids that
-// nothing has.
+// nothing has, and neither is a number that is too large for an id.
 func (r Ref) IsNumber() bool {
-	_, err := strconv.ParseInt(string(r), 10, 64)
-	return err == nil
+	digits := string(r)
+	if digits != "" && (digits[0] == '+' || digits[0] == '-') {
+		digits = digits[1:]
+	}
+	return digits != "" && strings.Trim(digits, "0123456789") == ""
 }
 
 // ID returns the id that the reference states, if it states one.

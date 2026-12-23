@@ -81,8 +81,8 @@ func (s *Session) ProjectByWholeName(ctx context.Context, ref args.Ref) (vikunja
 	}
 	found := named(trimmed, string(ref))
 	if ref.IsNumber() {
-		id, _ := ref.ID()
-		found = slices.DeleteFunc(found, func(one vikunja.Project) bool { return one.ID != id })
+		id, stated := ref.ID()
+		found = slices.DeleteFunc(found, func(one vikunja.Project) bool { return !stated || one.ID != id })
 	}
 	switch len(found) {
 	case 1:

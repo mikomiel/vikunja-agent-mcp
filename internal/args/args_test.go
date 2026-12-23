@@ -127,6 +127,17 @@ func TestDecode(t *testing.T) {
 }
 
 // Nothing is not an empty list: a tool that replaces a list with nothing removes all of it.
+func TestWhatIsANumber(t *testing.T) {
+	for ref, want := range map[args.Ref]bool{
+		"42": true, "0": true, "-1": true, "+7": true, "9223372036854775808": true,
+		"": false, "-": false, "-+5": false, "4.0": false, "DEMO-12": false, "99999999999999999999 plan": false,
+	} {
+		if got := ref.IsNumber(); got != want {
+			t.Errorf("%q: %v", ref, got)
+		}
+	}
+}
+
 func TestRequiredArguments(t *testing.T) {
 	for _, in := range []string{"", "null", "{}", `{"mode": "set"}`, `{"names": null}`} {
 		var out struct {

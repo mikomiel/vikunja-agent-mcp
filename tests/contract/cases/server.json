@@ -23,6 +23,18 @@
       "steps": [{"tool": "vikunja_list_projects", "args": {"include_archived": true}, "expect": {"count": 3, "projects": [{"title": "Old", "description": "Use <sample>", "is_archived": true}]}}]
     },
     {
+      "name": "admin tools create a team and refuse an unknown member",
+      "difference": 39,
+      "account": "user",
+      "admin": true,
+      "steps": [
+        {"tool": "vikunja_manage_team", "args": {"action": "create", "team": "Rowers"}, "expect": {"created": {"name": "Rowers"}}},
+        {"tool": "vikunja_manage_team", "args": {"action": "add_member", "team": "Rowers", "username": "Nobody Here"}, "error": ["is the Vikunja username"]},
+        {"tool": "vikunja_manage_team", "args": {"action": "remove_member", "team": "Rowers", "username": "Nobody Here"}, "error": ["is the Vikunja username"]},
+        {"tool": "vikunja_manage_team", "expect": {"teams": [{"name": "Rowers", "members": ["${account}"]}]}}
+      ]
+    },
+    {
       "name": "admin tools create and share a project",
       "difference": 12,
       "account": "user",
@@ -68,11 +80,12 @@
       "difference": 38,
       "account": "user",
       "admin": true,
-      "board": {"projects": [{"title": "987654", "shared": false}]},
+      "board": {"projects": [{"title": "987654", "shared": false}, {"title": "9223372036854775808", "shared": false}]},
       "steps": [
-        {"tool": "vikunja_share_project", "args": {"project": 987654, "username": "${other}"}, "error": ["whole title"]}
+        {"tool": "vikunja_share_project", "args": {"project": 987654, "username": "${other}"}, "error": ["whole title"]},
+        {"tool": "vikunja_share_project", "args": {"project": "9223372036854775808", "username": "${other}"}, "error": ["whole title"]}
       ],
-      "after": {"projects": {"987654": {"users": {"$length": 0}}}}
+      "after": {"projects": {"987654": {"users": {"$length": 0}}, "9223372036854775808": {"users": {"$length": 0}}}}
     },
     {
       "name": "access goes to the username as it is written",

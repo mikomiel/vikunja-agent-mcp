@@ -559,7 +559,9 @@ class Vikunja:
 
     @route("DELETE", "/teams/{team}/members/{username}", "teams_members.delete")
     def remove_member(self, user: Any, query: Any, body: Any, team: str, username: str) -> Any:
-        other = next((one for one in self.users if one["username"] == username), {"id": 0})
+        other = next((one for one in self.users if one["username"] == username), None)
+        if other is None:
+            raise Refusal(404, "The user does not exist.", 1005)
         if int(team) not in self.teams or other["id"] not in self.teams[int(team)]["members"]:
             raise Refusal(404, "The user is not a member of the team.", 6005)
         self.teams[int(team)]["members"].remove(other["id"])
