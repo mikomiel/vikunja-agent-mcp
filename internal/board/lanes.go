@@ -63,6 +63,16 @@ func (s *Session) Lane(ctx context.Context, projectID int64, ref args.Ref) (Lane
 	return Lane{}, Fail(Ambiguous, "the lane %q is ambiguous: %s", ref, listedLanes(found))
 }
 
+// PolicyLane finds the lane that the policy names. A lane whose title only contains that name is
+// another lane.
+func (s *Session) PolicyLane(ctx context.Context, projectID int64, title string) (Lane, error) {
+	lane, err := s.Lane(ctx, projectID, args.Ref(title))
+	if err == nil && laneKey(lane.Title) != laneKey(title) {
+		return Lane{}, Fail(NotFound, "no lane %q: %s only resembles it", title, listedLanes([]vikunja.Bucket{lane.Bucket}))
+	}
+	return lane, err
+}
+
 func listedLanes(lanes []vikunja.Bucket) string {
 	var names []string
 	for _, one := range lanes {

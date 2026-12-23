@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -163,7 +164,7 @@ func runCreateTask(ctx context.Context, s *board.Session, in createTaskArgs) (cr
 		}
 		return result, err
 	}
-	if result.Labels, made, err = finishTask(ctx, s, made, labels, wanted); err != nil {
+	if result.Labels, made, err = finishTask(ctx, s, made, labels, nil, wanted); err != nil {
 		return result, err
 	}
 	result.Relations, result.Task = wanted, showTask(s, made)
@@ -195,19 +196,26 @@ func relationsTo(ctx context.Context, s *board.Session, wanted ...others) ([]rel
 	return found, nil
 }
 
-// finishTask gives a new task its labels and relations, and reads it. An error names the task,
-// because it is there now.
-func finishTask(ctx context.Context, s *board.Session, made vikunja.Task, labels []vikunja.Label, wanted []relation,
+// finishTask gives a new task its labels and relations, and reads it. An error names the task and what
+// it has got, because the task is there now. The call of place comes when the task has its labels.
+func finishTask(ctx context.Context, s *board.Session, made vikunja.Task, labels []vikunja.Label, place func(taskID int64), wanted []relation,
 ) (attached []board.AttachedLabel, finished vikunja.Task, err error) {
-	step := "labels"
+	step, has := "labels", []string{}
 	defer func() {
 		if err != nil {
-			err = partial(made, step, fmt.Errorf("the task %s (id %d) exists, but the step %q failed: %w. Do not create it again",
-				made.Identifier, made.ID, step, err))
+			err = partial(made, step, fmt.Errorf("the task %s (id %d) exists with %s, but the step %q failed: %w. Do not create it again",
+				made.Identifier, made.ID, cmp.Or(strings.Join(has, ", "), "no labels and relations"), step, err))
 		}
 	}()
-	if attached, err = s.Attach(ctx, made.ID, labels); err != nil {
+	attached, err = s.Attach(ctx, made.ID, labels)
+	for _, one := range attached {
+		has = append(has, "the label "+one.Title)
+	}
+	if err != nil {
 		return attached, made, err
+	}
+	if place != nil {
+		place(made.ID)
 	}
 	step = "relations"
 	for i := range wanted {
@@ -215,6 +223,7 @@ func finishTask(ctx context.Context, s *board.Session, made vikunja.Task, labels
 		if err := relate(ctx, s, wanted[i]); err != nil {
 			return attached, made, err
 		}
+		has = append(has, fmt.Sprintf("%s %d", wanted[i].Kind, wanted[i].OtherTaskID))
 	}
 	step = "read"
 	finished, err = s.TaskByID(ctx, made.ID)

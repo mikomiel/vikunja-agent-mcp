@@ -57,7 +57,12 @@ var markdown = parser.New(
 const punctuation = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
 
 // ToHTML renders the Markdown of a caller.
-func ToHTML(markdownText string) string { return readable(markdownText, nil) }
+func ToHTML(markdownText string) string { return readable(markdownText, writer{}) }
+
+// SectionHTML renders the Markdown of a caller as the body of a section under an h3 of this server.
+// Its headings go below that heading, and its task items are plain items, because the boxes to tick
+// belong to the checklist of the document.
+func SectionHTML(markdownText string) string { return readable(markdownText, writer{section: true}) }
 
 // lineEnds normalises the text of a caller before it is read.
 var lineEnds = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\x00", "\uFFFD")
@@ -65,8 +70,8 @@ var lineEnds = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\x00", "\uFFFD")
 // readable is render for a description to be stored. The HTML parser refuses a
 // document nested too deeply, and what it refuses reads back as bare text, so
 // such Markdown is stored as the caller typed it.
-func readable(markdownText string, stored map[string]string) string {
-	out := render(markdownText, stored)
+func readable(markdownText string, w writer) string {
+	out := render(markdownText, w)
 	if _, err := fragment(out); err == nil {
 		return out
 	}
@@ -74,23 +79,22 @@ func readable(markdownText string, stored map[string]string) string {
 	return "<p>" + strings.ReplaceAll(typed, "\n", "<br>") + "</p>"
 }
 
-// render is ToHTML over a stored description: an image whose address is a key
-// of stored keeps the data-src form of the web editor.
-func render(markdownText string, stored map[string]string) string {
+// render writes with the settings of w.
+func render(markdownText string, w writer) string {
 	src := []byte(lineEnds.Replace(markdownText))
 	doc := markdown.Parse(src)
 	// A refused link stays the text the caller wrote: put a backslash before
 	// it and parse again. The writer never emits a refused address, so the
 	// bound only limits how far deeply nested input is kept literally.
 	for range 8 {
-		at := refused(doc, src, stored)
+		at := refused(doc, src, w.stored)
 		if len(at) == 0 {
 			break
 		}
 		src = escapeAt(src, at)
 		doc = markdown.Parse(src)
 	}
-	w := writer{src: src, stored: stored}
+	w.src = src
 	w.children(doc)
 	return w.b.String()
 }
@@ -195,9 +199,11 @@ func encodeURL(address string) string {
 }
 
 type writer struct {
-	src    []byte
-	stored map[string]string
-	b      strings.Builder
+	src []byte
+	// stored has the addresses of the images that keep the data-src form of the web editor.
+	stored  map[string]string
+	section bool
+	b       strings.Builder
 }
 
 func (w *writer) text(s string) { w.b.WriteString(html.EscapeString(s)) }
@@ -246,13 +252,17 @@ func (w *writer) node(n ast.Node) {
 			w.b.WriteString("<br>")
 		}
 	case *ast.Paragraph:
-		if inTightItem(n) {
+		if w.inTightItem(n) {
 			w.children(n)
 		} else {
 			w.wrap("p", n)
 		}
 	case *ast.Heading:
-		w.wrap("h"+strconv.Itoa(n.Level), n)
+		level := n.Level
+		if w.section {
+			level = min(level+3, 6)
+		}
+		w.wrap("h"+strconv.Itoa(level), n)
 	case *ast.Blockquote:
 		w.wrap("blockquote", n)
 	case *ast.Emphasis:
@@ -334,12 +344,12 @@ func (w *writer) link(address, title string, n ast.Node) {
 	w.b.WriteString("</a>")
 }
 
-func inTightItem(n ast.Node) bool {
+func (w *writer) inTightItem(n ast.Node) bool {
 	item, ok := n.Parent().(*ast.ListItem)
 	if !ok {
 		return false
 	}
-	if _, task := extension.TaskStatusOf(item); task {
+	if _, task := extension.TaskStatusOf(item); task && !w.section {
 		return false
 	}
 	list, ok := item.Parent().(*ast.List)
@@ -353,6 +363,13 @@ func (w *writer) list(n *ast.List) {
 	number := n.Start
 	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
 		status, task := extension.TaskStatusOf(c)
+		box := ""
+		if task && w.section {
+			task, box = false, "[ ] "
+			if status == extension.TaskStatusCompleted {
+				box = "[x] "
+			}
+		}
 		tag, start := "ul", "<ul>"
 		switch {
 		case task:
@@ -369,7 +386,9 @@ func (w *writer) list(n *ast.List) {
 			open = want
 		}
 		if !task {
-			w.wrap("li", c)
+			w.b.WriteString("<li>" + box)
+			w.children(c)
+			w.b.WriteString("</li>")
 		} else {
 			w.b.WriteString(`<li data-type="taskItem" data-checked="`)
 			w.b.WriteString(strconv.FormatBool(status == extension.TaskStatusCompleted))

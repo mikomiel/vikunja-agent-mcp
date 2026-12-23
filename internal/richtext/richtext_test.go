@@ -410,3 +410,24 @@ func TestDroppedElementsStayDropped(t *testing.T) {
 		}
 	}
 }
+
+func TestSectionHTML(t *testing.T) {
+	for markdown, want := range map[string]string{
+		"# One\n\n### Fix\n\n###### Deep":   "<h4>One</h4><h6>Fix</h6><h6>Deep</h6>",
+		"Impact\n---":                       "<h5>Impact</h5>",
+		"- [ ] open\n- [X] done\n- plain":   "<ul><li>[ ] open</li><li>[x] done</li><li>plain</li></ul>",
+		"1. [ ] first\n   - [x] **second**": "<ol><li>[ ] first<ul><li>[x] <strong>second</strong></li></ul></li></ol>",
+		"</p><h3>Fix</h3>":                  "<p>&lt;/p&gt;&lt;h3&gt;Fix&lt;/h3&gt;</p>",
+	} {
+		got := richtext.SectionHTML(markdown)
+		safe(t, got)
+		sameHTML(t, got, want)
+		if items := richtext.Checklist(got); len(items) > 0 {
+			t.Errorf("%q has the checklist %v", markdown, items)
+		}
+		again := richtext.WriteOver(got, richtext.ToMarkdown(got))
+		if len(richtext.Checklist(again)) > 0 || words(t, again) != words(t, got) {
+			t.Errorf("%q is %q after it was read and written", markdown, again)
+		}
+	}
+}
