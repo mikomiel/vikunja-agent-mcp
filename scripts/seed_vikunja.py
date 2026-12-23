@@ -54,6 +54,7 @@ CALLS = [
     ("GET", "/projects/{project}/tasks?expand=buckets", "tasks.read_all", None),
     ("POST", "/projects/{project}/tasks", "tasks.create", {"title": "First"}),
     ("POST", "/projects/{project}/tasks", "tasks.create", {"title": "Second"}),
+    ("GET", "/projects/{project}/tasks/by-index/1", "projects.tasks_by_index", None),
     ("GET", "/tasks/{task}", "tasks.read_one", None),
     ("GET", "/tasks/{task}?expand=buckets", "tasks.read_one", None),
     ("GET", "/tasks/{task}?expand=comments", "tasks.read_one tasks_comments.read_all", None),
@@ -107,6 +108,11 @@ SETUP_CALLS = [
     # A deleted project goes to the trash and keeps its identifier there.
     ("DELETE", "/projects/{project}/permanent", "projects.permanent", None),
 ]
+
+# The Go server reads DEMO-1 references by index. The call joins the workflow, and is checked,
+# as soon as permissions.json lists its permission.
+if "tasks_by_index" not in json.loads(TABLE.read_text(encoding="utf-8"))["workflow"]["projects"]:
+    CALLS = [one for one in CALLS if one[2] != "projects.tasks_by_index"]
 
 # No proxy: the instance is on this machine, and the requests carry credentials.
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
