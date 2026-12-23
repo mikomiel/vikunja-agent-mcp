@@ -74,7 +74,7 @@ func New(texts, queries []string) *Index {
 // Scores returns the score of each text, 0 for a text without any word of the query.
 func (x *Index) Scores(query string) []float64 {
 	scores := make([]float64, x.texts)
-	for word := range once(query) {
+	for _, word := range once(query) {
 		for _, one := range x.words[word].places {
 			scores[one.text] += one.weight
 		}
@@ -86,7 +86,7 @@ func (x *Index) Scores(query string) []float64 {
 // length of the text makes no difference.
 func (x *Index) Shares(query string) []float64 {
 	shares, all := make([]float64, x.texts), 0.0
-	for word := range once(query) {
+	for _, word := range once(query) {
 		all += x.words[word].rarity
 		for _, one := range x.words[word].places {
 			shares[one.text] += x.words[word].rarity
@@ -115,11 +115,16 @@ func Best(scores []float64, limit int) []int {
 // Letters that Unicode does not take apart into a letter and an accent.
 var plainLetters = strings.NewReplacer("ł", "l", "Ł", "l", "ø", "o", "Ø", "o", "đ", "d", "Đ", "d")
 
-// once gives the words of a query, each one time.
-func once(query string) map[string]bool {
-	all := map[string]bool{}
+// once gives the words of a query, each one time. They keep their order, because the last digit of a sum
+// depends on it, and the same search has to give the same scores.
+func once(query string) []string {
+	var all []string
+	seen := map[string]bool{}
 	for word := range words(query) {
-		all[word] = true
+		if !seen[word] {
+			seen[word] = true
+			all = append(all, word)
+		}
 	}
 	return all
 }

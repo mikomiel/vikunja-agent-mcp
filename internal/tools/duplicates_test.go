@@ -3,6 +3,7 @@ package tools
 import (
 	json "encoding/json/v2"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -71,6 +72,43 @@ func TestTheSameTitleIsMoreAlikeThanALongText(t *testing.T) {
 	pairs := similarPairs(bugs)
 	if len(pairs) != 2 || pairs[0].A.ID != 3 || pairs[0].B.ID != 4 || pairs[0].Score != 1 || pairs[1].Score >= 1 {
 		t.Errorf("got %+v", pairs)
+	}
+}
+
+// A long description has the words of many short titles.
+func TestLongTextsDoNotHideTheSameTitle(t *testing.T) {
+	evidence := plainText("The importer runs each night. After the crash nobody restarts it.")
+	pairs := similarPairs([]openBug{
+		{ID: 1, Title: "report is empty", Description: evidence}, {ID: 2, Title: "slow export", Description: evidence},
+		{ID: 3, Title: "backup never starts", Description: evidence},
+		{ID: 50, Title: "importer: crash"}, {ID: 51, Title: "importer: crash"},
+	})
+	if len(pairs) != 7 || pairs[0].A.ID != 50 || pairs[0].B.ID != 51 || pairs[0].Score != 1 || pairs[1].Score != 0.5 {
+		t.Errorf("got %+v", pairs)
+	}
+}
+
+// The pages of the list come from separate calls. Here eight bugs are equally close to the first one, each
+// through other words, and only three of them stay.
+func TestTheSameBoardHasTheSamePairs(t *testing.T) {
+	bugs := []openBug{{ID: 1, Title: "one two three w0 w1 w2 w3 w4 w5 w6 w7"}}
+	for i := range 8 {
+		text := "one two three"
+		for word := range 8 {
+			if word != i {
+				text += fmt.Sprintf(" w%d", word)
+			}
+		}
+		bugs = append(bugs, openBug{ID: int64(10 + i), Title: fmt.Sprintf("other%d", i), Description: plainText(text)})
+	}
+	for i, title := range []string{"one", "one two", "one two four", "five"} {
+		bugs = append(bugs, openBug{ID: int64(30 + i), Title: title + fmt.Sprintf(" more%d", i)})
+	}
+	first := similarPairs(bugs)
+	for range 50 {
+		if again := similarPairs(bugs); !slices.Equal(again, first) {
+			t.Fatalf("got %+v and then %+v", first, again)
+		}
 	}
 }
 

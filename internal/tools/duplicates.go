@@ -224,22 +224,30 @@ func texts(bugs []openBug) []string {
 }
 
 // similarPairs searches the board with the title of each bug, and returns each pair once, the most
-// alike first. A score is the share of one title that the other bug has, so that the scores of a short
-// and of a long title can be compared. The order does not depend on the order of the board,
-// so that the pages of two calls fit together.
+// alike first. A score is the mean of two shares: how much of each title the other bug has. One share is
+// not enough, because a long description has all words of many short titles. The order does not depend on
+// the order of the board, so that the pages of two calls fit together.
 func similarPairs(bugs []openBug) []pair {
 	slices.SortFunc(bugs, func(a, b openBug) int { return cmp.Compare(a.ID, b.ID) })
 	var titles []string
 	for _, one := range bugs {
 		titles = append(titles, one.Title)
 	}
-	index, found := search.New(texts(bugs), titles), map[[2]int]float64{}
-	for i, title := range titles {
-		scores := index.Shares(title)
-		scores[i] = 0
+	index := search.New(texts(bugs), titles)
+	var shares [][]float64
+	for _, title := range titles {
+		shares = append(shares, index.Shares(title))
+	}
+	found := map[[2]int]float64{}
+	for i := range bugs {
+		scores := make([]float64, len(bugs))
+		for at := range bugs {
+			if at != i {
+				scores[at] = (shares[i][at] + shares[at][i]) / 2
+			}
+		}
 		for _, at := range search.Best(scores, maxNeighbours) {
-			key := [2]int{min(i, at), max(i, at)}
-			found[key] = max(found[key], scores[at])
+			found[[2]int{min(i, at), max(i, at)}] = scores[at]
 		}
 	}
 	pairs := []pair{}
