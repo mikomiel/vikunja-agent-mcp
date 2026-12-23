@@ -1,0 +1,131 @@
+{
+  "about": "The account that writes and the person that a call serves: a bot, a person, both, and tokens that may do less.",
+  "cases": [
+    {
+      "name": "whoami tells the person from the bot that writes",
+      "account": "bot",
+      "steps": [
+        {"tool": "vikunja_whoami", "expect": {"vikunja_username": "${me}", "projects_visible": 1, "account": {"id": {"$any": true}, "username": "${account}", "kind": "bot", "owner_id": {"$any": true}}}}
+      ]
+    },
+    {
+      "name": "whoami shows a personal account",
+      "account": "user",
+      "steps": [
+        {"tool": "vikunja_whoami", "expect": {"vikunja_username": "${me}", "projects_visible": 2, "account": {"id": {"$any": true}, "username": "${me}", "kind": "user", "owner_id": null}}}
+      ]
+    },
+    {
+      "name": "an account that cannot be read stops no tool",
+      "permissions": {"remove": ["other.user"]},
+      "steps": [
+        {"tool": "vikunja_whoami", "expect": {"vikunja_username": "${me}", "account": {"id": null, "username": null, "kind": "unknown", "owner_id": null}}},
+        {"tool": "vikunja_create_task", "args": {"title": "Work", "project": "Demo"}, "expect": {"task": {"identifier": "DEMO-1"}}}
+      ]
+    },
+    {
+      "name": "two people share the token of one account when the config says so",
+      "config": ["[actors.first]", "username = \"${me}\"", "token_env = \"VIKUNJA_TOKEN\"", "[actors.second]", "username = \"${other}\"", "token_env = \"VIKUNJA_TOKEN\""],
+      "steps": [
+        {"tool": "vikunja_whoami", "args": {"actor": "first"}, "expect": {"actor": "first", "vikunja_username": "${me}", "account": {"username": "${account}"}}},
+        {"tool": "vikunja_whoami", "args": {"actor": "second"}, "expect": {"actor": "second", "vikunja_username": "${other}", "account": {"username": "${account}"}}}
+      ]
+    },
+    {
+      "name": "an actor without a token does not get the token of another",
+      "config": ["[actors.first]", "username = \"${me}\"", "token_env = \"VIKUNJA_TOKEN\"", "[actors.second]", "username = \"${other}\"", "token_env = \"SECOND_TOKEN\""],
+      "steps": [
+        {"tool": "vikunja_create_task", "args": {"actor": "second", "title": "X", "project": "Demo"}, "error": ["SECOND_TOKEN"]},
+        {"tool": "vikunja_create_task", "args": {"actor": "first", "title": "Work", "project": "Demo"}}
+      ],
+      "after": {"tasks": {"$length": 1}}
+    },
+    {
+      "name": "a comment comes from the account and an assignment names the person",
+      "board": {"tasks": [{"title": "Work"}]},
+      "steps": [
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "comment": "Started"}},
+        {"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1"}, "expect": {"comments": [{"comment": "Started", "author": {"username": "${account}"}}]}},
+        {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${me}"]}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"assignees": {"$exact": ["${me}"]}}}}
+    },
+    {
+      "name": "create without a project uses the Inbox of the person",
+      "account": "user",
+      "steps": [{"tool": "vikunja_create_task", "args": {"title": "Buy milk"}, "expect": {"task": {"title": "Buy milk", "project_id": "${Inbox}"}}}],
+      "after": {"inbox": {"$exact": ["Buy milk"]}, "tasks": {"$length": 0}}
+    },
+    {
+      "name": "create without a project uses the Inbox that the person shared with the bot",
+      "account": "bot",
+      "steps": [
+        {"api": ["POST", "/projects/${Inbox}/users", {"username": "${account}", "permission": 1}]},
+        {"tool": "vikunja_create_task", "args": {"title": "Buy milk"}, "expect": {"task": {"title": "Buy milk", "project_id": "${Inbox}"}}}
+      ],
+      "after": {"inbox": {"$exact": ["Buy milk"]}, "tasks": {"$length": 0}}
+    },
+    {
+      "name": "create without a project never falls back to the shared board",
+      "account": "bot",
+      "difference": 14,
+      "config": ["project = \"Demo\""],
+      "steps": [{"tool": "vikunja_create_task", "args": {"title": "Buy milk"}, "error": ["VIKUNJA_MCP_PINNED_PROJECT"]}],
+      "after": "unchanged"
+    },
+    {
+      "name": "create without a project never uses the Inbox of somebody else",
+      "account": "user",
+      "difference": 14,
+      "env": {"VIKUNJA_USERNAME": "${other}"},
+      "steps": [{"tool": "vikunja_create_task", "args": {"title": "Buy milk"}, "error": ["VIKUNJA_MCP_PINNED_PROJECT"]}],
+      "after": "unchanged"
+    },
+    {
+      "name": "create without a project uses the pinned project",
+      "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
+      "steps": [{"tool": "vikunja_create_task", "args": {"title": "Work"}, "expect": {"task": {"identifier": "DEMO-1"}}}],
+      "after": {"inbox": {"$length": 0}, "tasks": {"$length": 1}}
+    },
+    {
+      "name": "a refused read names the permission that the token lacks",
+      "difference": 13,
+      "permissions": {"remove": ["tasks_comments.read_all"]},
+      "board": {"tasks": [{"title": "Work", "comments": ["<p>Hello</p>"]}]},
+      "steps": [{"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1"}, "error": ["tasks_comments.read_all"]}]
+    },
+    {
+      "name": "a refused write names the permission that the token lacks",
+      "difference": 13,
+      "permissions": {"remove": ["tasks_comments.create"]},
+      "board": {"tasks": [{"title": "Work"}]},
+      "steps": [{"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "comment": "Hello"}, "error": ["tasks_comments.create"]}],
+      "after": "unchanged"
+    },
+    {
+      "name": "making a missing project needs its own permission",
+      "difference": 13,
+      "permissions": {"remove": ["projects.create"]},
+      "steps": [{"tool": "vikunja_create_task", "args": {"title": "X", "project": "Garden", "create_project_if_missing": true}, "error": ["projects.create"]}],
+      "after": "unchanged"
+    },
+    {
+      "name": "a create that lacks a permission half way names the task, the step and the permission",
+      "difference": 13,
+      "permissions": {"remove": ["tasks_labels.create"]},
+      "board": {"labels": ["docs"]},
+      "steps": [
+        {"tool": "vikunja_create_task", "args": {"title": "Half made", "project": "Demo", "labels": ["docs"]},
+         "error": ["DEMO-1", "tasks_labels.create"],
+         "expect": {"task_id": {"$any": true}, "identifier": "DEMO-1", "failed_step": "labels"}}
+      ],
+      "after": {"tasks": {"$length": 1}}
+    },
+    {
+      "name": "a token that Vikunja does not know is reported as such",
+      "difference": 13,
+      "env": {"VIKUNJA_TOKEN": "tk_revoked"},
+      "steps": [{"tool": "vikunja_list_projects", "error": ["VIKUNJA_TOKEN", "expired"]}]
+    }
+  ]
+}
