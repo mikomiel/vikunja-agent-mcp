@@ -23,8 +23,8 @@ type whoamiResult struct {
 	Board           *policyBoard `json:"board,omitempty"`
 }
 
-// policyBoard is the project that the config file names. What that file says about the labels and
-// lanes of a write applies to this project only.
+// policyBoard is the project that the config file names. Its labels.allowed and
+// lanes.severity_needs_bug apply to this project only.
 type policyBoard struct {
 	Name    string `json:"name"`
 	Visible bool   `json:"visible"`
@@ -82,12 +82,12 @@ func readBoard(ctx context.Context, s *board.Session) (*policyBoard, error) {
 	switch {
 	case len(found) == 0 && s.Settings.PinnedProject != "":
 		shown.Problem = "VIKUNJA_MCP_PINNED_PROJECT limits this server to another project, or the config file has a wrong name, " +
-			"so its rules for labels and lanes apply to no write."
+			"so its labels.allowed and lanes.severity_needs_bug apply to no write."
 	case len(found) == 0:
-		shown.Problem = "This account can use no project with exactly this id, title or identifier, so its rules for labels and lanes " +
-			"apply to no write. Check the name and the access of the account."
+		shown.Problem = "This account can use no project with exactly this id, title or identifier, so labels.allowed and " +
+			"lanes.severity_needs_bug apply to no write. Check the name and the access of the account."
 	case len(found) > 1:
-		shown.Problem = fmt.Sprintf("%d projects have this name. The rules for labels and lanes apply to each of them, "+
+		shown.Problem = fmt.Sprintf("%d projects have this name. labels.allowed and lanes.severity_needs_bug apply to each of them, "+
 			"and a tool that uses the board by default needs the project in the call.", len(found))
 	}
 	return shown, err
