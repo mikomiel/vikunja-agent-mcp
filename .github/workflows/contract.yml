@@ -37,6 +37,26 @@ jobs:
           persist-credentials: false
       - name: Seed the instance and check the token permissions
         run: python3 scripts/seed_vikunja.py --probe --env-file "$GITHUB_ENV"
+      # Temporary: the driver and the cases are not on main yet, so take them by commit.
+      - name: Compare the boards of the contract cases with the fake
+        if: github.event_name == 'pull_request'
+        env:
+          DRIVER: 71d8f9c56c31b3bb0803e1576e0fd014e8f46068
+          CASES: 4b5a32ad6e267f55efb2d31a0dc19fbe69340642
+        run: |
+          git fetch --quiet --depth=1 origin "$DRIVER" "$CASES"
+          git checkout --quiet "$DRIVER" -- tests/contract
+          git checkout --quiet "$CASES" -- tests/contract
+          status=0
+          python3 tests/contract/run.py --real --check-boards > "$RUNNER_TEMP/boards.log" 2>&1 || status=$?
+          grep -v '^PASS' "$RUNNER_TEMP/boards.log" | python3 -c '
+          import sys
+          text = sys.stdin.read()[-30000:]
+          for at in range(0, len(text), 3500):
+              chunk = text[at:at + 3500].replace("%", "%25").replace("\n", "%0A")
+              print("::notice title=boards::" + chunk)
+          '
+          exit "$status"
       - name: Show the errors in the Vikunja log
         if: failure()
         env:
