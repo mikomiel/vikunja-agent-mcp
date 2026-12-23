@@ -104,6 +104,13 @@ func TestFilingDoesNotDependOnTheSearch(t *testing.T) {
 		{"slow", `"possible_duplicates":{"status":"unavailable","duplicates_partial":true}`, func(_ http.ResponseWriter, r *http.Request) {
 			<-r.Context().Done()
 		}},
+		{"slow on a later page", `"possible_duplicates":{"status":"unavailable","duplicates_partial":true}`, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("page") == "2" {
+				<-r.Context().Done()
+				return
+			}
+			fmt.Fprint(w, `{"items":[{"id":7,"identifier":"DEMO-1","title":"importer: fails"}],"page":1,"per_page":1,"total":2,"total_pages":2}`)
+		}},
 		{"refused", `"possible_duplicates":{"status":"unavailable","duplicates_partial":true}`, func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusInternalServerError)
 		}},

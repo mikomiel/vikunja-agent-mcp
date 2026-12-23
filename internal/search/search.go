@@ -1,6 +1,7 @@
 // Package search ranks texts by the words that they share with a query (BM25): a rare word counts
 // more than a common one, and a word in a short text more than in a long one. Case and accents
-// make no difference.
+// make no difference. A word is a run of letters and digits, so in a script that puts no spaces between
+// words only the same whole run is found.
 package search
 
 import (

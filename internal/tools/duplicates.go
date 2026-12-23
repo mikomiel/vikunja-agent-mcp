@@ -92,7 +92,7 @@ func runFindDuplicates(ctx context.Context, s *board.Session, in findDuplicatesA
 	if err != nil {
 		return none, err
 	}
-	bugs, whole, err := openBugs(ctx, s, project.ID, cmp.Or(strings.TrimSpace(text(in.Label)), s.Policy.Labels.Bug))
+	bugs, whole, err := openBugs(ctx, s, project.ID, strings.TrimSpace(text(in.Label)))
 	if err != nil {
 		return none, err
 	}
@@ -145,6 +145,12 @@ func (b openBug) ref() taskRef { return taskRef{ID: b.ID, Identifier: b.Identifi
 // plainText is the start of a description without its markup.
 type plainText string
 
+// insideWords are the elements that can stand in the middle of a word. All others end it.
+var insideWords = map[string]bool{
+	"a": true, "b": true, "code": true, "del": true, "em": true, "i": true, "ins": true, "mark": true,
+	"s": true, "span": true, "strike": true, "strong": true, "sub": true, "sup": true, "u": true,
+}
+
 func (p *plainText) UnmarshalJSON(raw []byte) error {
 	var document string
 	if err := json.Unmarshal(raw, &document); err != nil {
@@ -158,6 +164,7 @@ func (p *plainText) UnmarshalJSON(raw []byte) error {
 		}
 		if kind == html.TextToken {
 			text.Write(reader.Text())
+		} else if name, _ := reader.TagName(); len(name) > 0 && !insideWords[string(name)] {
 			text.WriteByte(' ')
 		}
 	}
@@ -166,8 +173,12 @@ func (p *plainText) UnmarshalJSON(raw []byte) error {
 }
 
 // openBugs also reports whether these are all. What was read before a failure is still an answer.
+// Without a label it reads those of the policy. A board where that label does not exist has no bugs yet.
 func openBugs(ctx context.Context, s *board.Session, projectID int64, label string) ([]openBug, bool, error) {
-	query, err := withLabel(ctx, s, label, false)
+	query, err := withLabel(ctx, s, cmp.Or(label, s.Policy.Labels.Bug), false)
+	if missing, ok := errors.AsType[*board.Error](err); ok && missing.Code() == board.NotFound && label == "" {
+		return nil, true, nil
+	}
 	if err != nil {
 		return nil, false, err
 	}
@@ -186,8 +197,8 @@ func openBugs(ctx context.Context, s *board.Session, projectID int64, label stri
 	return rows, whole, nil
 }
 
-// possibleDuplicates looks for the bug that is about to be filed. It never fails: the report counts
-// more than the hint.
+// possibleDuplicates looks for the bug that is about to be filed. It never fails, and it never takes
+// longer than its limit: the report counts more than the hint.
 func possibleDuplicates(ctx context.Context, s *board.Session, projectID int64, title string) duplicates {
 	limit := checkTime
 	if deadline, has := ctx.Deadline(); has {
@@ -195,14 +206,26 @@ func possibleDuplicates(ctx context.Context, s *board.Session, projectID int64, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	bugs, whole, err := openBugs(ctx, s, projectID, s.Policy.Labels.Bug)
-	switch {
-	case err == nil:
-		return similarTo(title, bugs, whole, maxHints)
-	case codeOf(err) == board.NotFound: // The label is not there yet, so this is the first bug.
-		return duplicates{Status: "no_candidates"}
+	bugs, whole, err := openBugs(ctx, s, projectID, "")
+	if err != nil {
+		return duplicates{Status: "unavailable", Partial: true}
 	}
-	return duplicates{Status: "unavailable", Partial: true}
+	return rankInTime(ctx, func() duplicates { return similarTo(title, bugs, whole, maxHints) })
+}
+
+// rankInTime gives up when the time is over. The ranking then ends on its own: it only counts words of
+// bugs that nothing else uses.
+func rankInTime(ctx context.Context, rank func() duplicates) duplicates {
+	ranked := make(chan duplicates, 1)
+	if ctx.Err() == nil {
+		go func() { ranked <- rank() }()
+	}
+	select {
+	case found := <-ranked:
+		return found
+	case <-ctx.Done():
+		return duplicates{Status: "unavailable", Partial: true}
+	}
 }
 
 func similarTo(title string, bugs []openBug, whole bool, limit int) duplicates {

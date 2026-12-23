@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	json "encoding/json/v2"
 	"fmt"
 	"slices"
@@ -34,7 +35,8 @@ func TestFindsABugByItsDescription(t *testing.T) {
 
 func TestPlainText(t *testing.T) {
 	for document, want := range map[string]string{
-		`"<p>Row &amp; column</p><img src=\"http://x.test/a.png\"><p>lost</p>"`: "Row & column lost ",
+		`"<p>Row &amp; column</p><img src=\"http://x.test/a.png\"><p>lost</p>"`: " Row & column   lost ",
+		`"<p>Import<strong>er</strong> <em>cra</em>shes</p><p>on<br>start</p>"`: " Importer crashes  on start ",
 		`""`:                                    "",
 		`"` + strings.Repeat("ab ", 5000) + `"`: strings.Repeat("ab ", 5000)[:maxText],
 	} {
@@ -42,6 +44,20 @@ func TestPlainText(t *testing.T) {
 		if err := json.Unmarshal([]byte(document), &got); err != nil || string(got) != want {
 			t.Errorf("got %.40q and %v, want %.40q", got, err, want)
 		}
+	}
+}
+
+// The report is filed in time also when it takes long to rank a long board.
+func TestARankingThatTakesTooLong(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+	defer cancel()
+	release := make(chan struct{})
+	defer close(release)
+	if got := rankInTime(ctx, func() duplicates { <-release; return duplicates{Status: "ok"} }); got.Status != "unavailable" || !got.Partial {
+		t.Errorf("got %+v", got)
+	}
+	if got := rankInTime(ctx, func() duplicates { t.Error("ranked after the time was over"); return duplicates{} }); got.Status != "unavailable" {
+		t.Errorf("got %+v", got)
 	}
 }
 

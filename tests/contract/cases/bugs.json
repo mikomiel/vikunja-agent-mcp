@@ -214,6 +214,17 @@
       ]
     },
     {
+      "name": "before the first bug there is nothing to find",
+      "difference": 16,
+      "board": {"tasks": [{"title": "importer: crash"}]},
+      "steps": [
+        {"tool": "vikunja_find_duplicates", "args": {"project": "Demo", "title": "importer: crash"}, "expect": {"status": "no_candidates", "candidates": {"$exact": []}, "duplicates_partial": false}},
+        {"tool": "vikunja_find_duplicates", "args": {"project": "Demo"}, "expect": {"status": "no_candidates", "pairs": {"$exact": []}, "total_pairs": 0, "duplicates_partial": false}},
+        {"tool": "vikunja_find_duplicates", "args": {"project": "Demo", "title": "importer: crash", "label": "api"}, "error": ["api"], "expect": {"code": "not_found"}}
+      ],
+      "after": "unchanged"
+    },
+    {
       "name": "find open bugs that share words with a title",
       "difference": 16,
       "board": {"lanes": ["Doing"], "tasks": [
