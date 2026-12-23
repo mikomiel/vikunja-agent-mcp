@@ -1,0 +1,65 @@
+{
+  "workflow": {
+    "labels": [
+      "create",
+      "delete",
+      "read_all"
+    ],
+    "other": [
+      "user"
+    ],
+    "projects": [
+      "read_all",
+      "read_one",
+      "users_search",
+      "views_buckets_tasks",
+      "views_buckets_tasks_update"
+    ],
+    "projects_views": [
+      "read_all"
+    ],
+    "tasks": [
+      "create",
+      "delete",
+      "read_all",
+      "read_one",
+      "update"
+    ],
+    "tasks_assignees": [
+      "create",
+      "delete",
+      "update_bulk"
+    ],
+    "tasks_comments": [
+      "create",
+      "read_all"
+    ],
+    "tasks_labels": [
+      "create",
+      "delete"
+    ],
+    "tasks_relations": [
+      "create",
+      "delete"
+    ]
+  },
+  "admin": {
+    "projects": [
+      "create"
+    ],
+    "projects_teams": [
+      "create"
+    ],
+    "projects_users": [
+      "create"
+    ],
+    "teams": [
+      "create",
+      "read_all"
+    ],
+    "teams_members": [
+      "create",
+      "delete"
+    ]
+  }
+}

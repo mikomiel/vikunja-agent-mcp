@@ -1,0 +1,56 @@
+name: contract
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contract-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vikunja:
+    name: real Vikunja
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      vikunja:
+        image: vikunja/vikunja:2.9.1@sha256:16a1048ae97df4a591b5f58e7481445c96a1fbc66bf63c0d76533259612f200a
+        env:
+          VIKUNJA_SERVICE_PUBLICURL: http://127.0.0.1:3456/
+          # The scripts register and log in several accounts within a minute.
+          VIKUNJA_RATELIMIT_NOAUTHLIMIT: "100"
+        ports:
+          - 127.0.0.1:3456:3456
+        # The image has no writable directory of its own for the database and the files.
+        options: >-
+          --tmpfs /db:uid=1000,gid=1000
+          --tmpfs /app/vikunja/files:uid=1000,gid=1000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Seed the instance and check the token permissions
+        run: python3 scripts/seed_vikunja.py --probe --env-file "$GITHUB_ENV"
+      - name: Compare the boards of the contract cases with the fake
+        run: |
+          status=0
+          python3 tests/contract/run.py --real --check-boards > "$RUNNER_TEMP/boards.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/boards.log"
+          if [ "$status" != 0 ]; then
+            failed=$(grep -v '^PASS' "$RUNNER_TEMP/boards.log" | head -c 3500 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::error title=boards::$failed"
+          fi
+          exit "$status"
+      - name: Show the errors in the Vikunja log
+        if: failure()
+        env:
+          CONTAINER: ${{ job.services.vikunja.id }}
+        run: |
+          log=$(docker logs "$CONTAINER" 2>&1 | grep 'level=ERROR' | tail -n 8 | cut -c 1-450 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          if [ -n "$log" ]; then echo "::warning title=Vikunja errors::$log"; fi

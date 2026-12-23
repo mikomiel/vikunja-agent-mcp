@@ -1,0 +1,138 @@
+{
+  "about": "Filing, listing and resolving bugs.",
+  "cases": [
+    {
+      "name": "file a bug with its label, priority, lane, sections and relations",
+      "config": ["[severities.P1]", "priority = 3", "lane = 'P1'"],
+      "board": {"lanes": ["P1"], "labels": ["api"], "tasks": [{"title": "Epic"}, {"title": "Near"}, {"title": "Older report", "labels": ["bug"]}]},
+      "steps": [
+        {"tool": "vikunja_file_bug", "args": {
+          "component": "importer", "summary": "drops the last row.", "severity": "p1", "evidence": "9 of 10 rows arrive", "impact": "Data is lost", "fix": "Flush the buffer",
+          "found_while": "testing the export", "labels": ["api"], "project": "Demo", "done_when": ["Flush added", "10 of 10 rows arrive"],
+          "parent": "DEMO-1", "related_to": ["DEMO-2"], "duplicate_of": "DEMO-3"
+        }, "expect": {
+          "severity": "P1", "priority": 3, "labels_attached": [{"title": "bug", "created": false}, {"title": "api"}], "lane_move": {"title": "P1"},
+          "relations": [{"kind": "parenttask"}, {"kind": "related"}, {"kind": "duplicateof"}], "possible_duplicates": {"status": "unavailable"},
+          "task": {"identifier": "DEMO-4", "title": "importer: drops the last row", "lane": "P1"}
+        }}
+      ],
+      "after": {"tasks": {"DEMO-4": {
+        "title": "importer: drops the last row", "priority": 3, "lane": "P1", "labels": {"$exact": ["api", "bug"]},
+        "description": {"$contains": "9 of 10 rows arrive"},
+        "relations": {"parenttask": ["DEMO-1"], "related": ["DEMO-2"], "duplicateof": ["DEMO-3"]}
+      }}}
+    },
+    {
+      "name": "file refuses a bad report before it writes",
+      "board": {"labels": ["bug"], "tasks": [{"title": "One"}]},
+      "steps": [
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "s", "severity": "P9", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo"}, "error": ["P9"]},
+        {"tool": "vikunja_file_bug", "args": {"component": "Not A Handle", "summary": "s", "severity": "P2", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo"}, "error": ["component"]},
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "s", "severity": "P2", "evidence": " ", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo"}, "error": ["evidence"]},
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "s", "severity": "P2", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo", "labels": ["epic"]}, "error": ["epic"]},
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "s", "severity": "P2", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo", "labels": ["unheard of"]}, "error": ["unheard of"]},
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "s", "severity": "P2", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo", "parent": "DEMO-9"}, "error": ["DEMO", "9"]}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "a bug that is only half filed names the task and the step",
+      "difference": 1,
+      "board": {"labels": ["bug"], "tasks": [{"title": "Epic"}]},
+      "faults": [{"method": "POST", "path": "/tasks/\\d+/relations", "status": 500, "body": {"detail": "database is locked"}}],
+      "steps": [
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "crashes", "severity": "P2", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo", "parent": "DEMO-1"},
+         "error": ["DEMO-2"], "expect": {"task_id": {"$any": true}, "identifier": "DEMO-2", "failed_step": "relations"}}
+      ],
+      "after": {"tasks": {"DEMO-2": {"title": "importer: crashes", "labels": ["bug"]}}}
+    },
+    {
+      "name": "list bugs worst first, and count the whole board",
+      "config": ["[lanes]", "in_progress = 'In Progress'"],
+      "board": {"lanes": ["In Progress"], "tasks": [
+        {"title": "importer: minor", "labels": ["bug"], "priority": 1},
+        {"title": "exporter: major", "labels": ["bug", "api"], "priority": 4, "description": "<p>Details</p>"},
+        {"title": "importer: taken", "labels": ["bug"], "priority": 3, "lane": "In Progress"},
+        {"title": "importer: fixed", "labels": ["bug"], "priority": 4, "done": true},
+        {"title": "Not a bug", "priority": 4}
+      ]},
+      "steps": [
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo"}, "expect": {
+          "project_id": "${Demo}", "count": 3, "page": 1, "per_page": 50, "total": 3, "total_pages": 1, "truncated": false,
+          "by_severity": {"P0": 1, "P1": 1, "P2": 0, "P3": 1, "untriaged": 0}, "by_severity_partial": false, "stale_in_progress": 0,
+          "bugs": {"$exact": [
+            {"id": "${DEMO-2}", "identifier": "DEMO-2", "component": "exporter", "severity": "P0", "labels": ["bug", "api"], "lane": "To-Do", "age_days": 0, "last_activity_days": 0, "url": "${vikunja}/tasks/${DEMO-2}", "description": {"$absent": true}},
+            {"identifier": "DEMO-3", "severity": "P1", "lane": "In Progress"},
+            {"identifier": "DEMO-1", "severity": "P3"}
+          ]}
+        }},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "severity": "P0", "include_description": true}, "expect": {"count": 1, "by_severity": {"P1": 1}, "bugs": [{"description": "Details"}]}},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "component": "importer"}, "expect": {"count": 2}},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "search": "MAJOR"}, "expect": {"count": 1}},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "include_done": true}, "expect": {"count": 4}},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "limit": 1, "page": 2}, "expect": {"count": 1, "total": 3, "truncated": true, "bugs": [{"identifier": "DEMO-3"}]}},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "ready_only": true}, "expect": {"count": 2, "skipped_blocked": [{"identifier": "DEMO-3", "lane": "In Progress"}]}}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "without a classifier no duplicates are looked for",
+      "board": {"tasks": [{"title": "importer: crash", "labels": ["bug"]}, {"title": "importer: crashes", "labels": ["bug"]}]},
+      "steps": [{"tool": "vikunja_find_duplicates", "args": {"project": "Demo"}, "expect": {"status": "unavailable"}}]
+    },
+    {
+      "name": "the board of the policy is the default project",
+      "config": ["project = 'Demo'"],
+      "board": {"tasks": [{"title": "importer: crash", "labels": ["bug"], "priority": 4}]},
+      "steps": [
+        {"tool": "vikunja_list_bugs", "expect": {"project_id": "${Demo}", "count": 1}},
+        {"tool": "vikunja_list_lanes", "expect": {"project_id": "${Demo}"}}
+      ]
+    },
+    {
+      "name": "without a policy the board tools ask for the project",
+      "steps": [{"tool": "vikunja_list_bugs", "error": ["project"]}]
+    },
+    {
+      "name": "resolve records the reason and closes the bug, and reopens it",
+      "board": {"tasks": [{"title": "importer: crash", "labels": ["bug"]}]},
+      "steps": [
+        {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "Buffer flushed"}, "expect": {"resolution_kind": "fixed", "comment_id": {"$any": true}, "relations": [], "task": {"done": true}}},
+        {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "Still happens", "reopen": true}, "expect": {"pr": null, "task": {"done": false}}},
+        {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "x", "resolution_kind": "forgotten"}, "error": ["forgotten"]},
+        {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "x", "resolution_kind": "duplicate"}, "error": ["duplicate_of"]}
+      ],
+      "after": {"tasks": {"DEMO-1": {"done": false, "comments": {"$exact": ["Resolved (fixed): Buffer flushed", "Reopened: Still happens"]}}}}
+    },
+    {
+      "name": "resolve records the pull request",
+      "config": ["[pull_requests]", "repositories = ['example/widget']"],
+      "board": {"tasks": [{"title": "importer: crash", "labels": ["bug"]}]},
+      "steps": [
+        {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "x", "pr": "example/other#1"}, "error": ["PR_REF_INVALID"]},
+        {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "Buffer flushed", "pr": "example/widget#12"}, "expect": {"pr": "example/widget#12"}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"done": true, "comments": {"$exact": ["Resolved (fixed): Buffer flushed\nPR: example/widget#12"]}}}}
+    },
+    {
+      "name": "resolve as a duplicate files the relation",
+      "board": {"tasks": [{"title": "importer: crash", "labels": ["bug"]}, {"title": "importer: crash again", "labels": ["bug"]}]},
+      "steps": [{"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-2", "resolution": "Same cause", "resolution_kind": "duplicate", "duplicate_of": "DEMO-1"}, "expect": {"relations": [{"kind": "duplicateof", "other_task_id": "${DEMO-1}"}], "task": {"done": true}}}],
+      "after": {"tasks": {"DEMO-1": {"done": false}, "DEMO-2": {"done": true, "relations": {"duplicateof": ["DEMO-1"]}, "comments": {"$exact": ["Resolved (duplicate): Same cause"]}}}}
+    },
+    {
+      "name": "a bug is no duplicate of itself",
+      "difference": 5,
+      "board": {"tasks": [{"title": "importer: crash", "labels": ["bug"]}]},
+      "steps": [{"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "Oops", "resolution_kind": "duplicate", "duplicate_of": "DEMO-1"}, "error": ["itself"]}],
+      "after": "unchanged"
+    },
+    {
+      "name": "open subtasks keep a bug open",
+      "difference": 5,
+      "board": {"tasks": [{"title": "importer: crash", "labels": ["bug"], "relations": {"subtask": ["Part"]}}, {"title": "Part"}]},
+      "steps": [{"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "Done"}, "error": ["EPIC_OPEN_SUBTASKS", "DEMO-2"]}],
+      "after": "unchanged"
+    }
+  ]
+}
