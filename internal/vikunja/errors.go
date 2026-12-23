@@ -1,0 +1,89 @@
+package vikunja
+
+import (
+	"encoding/json/jsontext"
+	json "encoding/json/v2"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+const maxErrorText = 400
+
+// Kind is the way in which a request failed.
+type Kind string
+
+const (
+	NoToken    Kind = "token"
+	Refused    Kind = "http"
+	Network    Kind = "network"
+	Timeout    Kind = "timeout"
+	Redirect   Kind = "redirect"
+	TooLarge   Kind = "too_large"
+	Unreadable Kind = "decode"
+	Incomplete Kind = "incomplete"
+)
+
+// Error is one failed request. Decide on Kind, Status and Number, never on the message.
+type Error struct {
+	Kind    Kind
+	Status  int // The HTTP status, for Refused and Redirect.
+	Number  int // Vikunja's own number for the error, or 0.
+	Message string
+}
+
+func (e *Error) Error() string { return e.Message }
+
+// Code names the failure for a program that reads it: http_404, timeout, and so on.
+func (e *Error) Code() string {
+	if e.Kind == Refused {
+		return fmt.Sprintf("%s_%d", e.Kind, e.Status)
+	}
+	return string(e.Kind)
+}
+
+// transient reports whether the same read may succeed a moment later.
+func (e *Error) transient() bool {
+	return e.Kind == Network || e.Kind == Timeout || slices.Contains([]int{502, 503, 504}, e.Status)
+}
+
+// problem returns the error code and a short text from the body of a refusal.
+func problem(content []byte) (int, string) {
+	var said struct {
+		Title   string `json:"title"`
+		Detail  string `json:"detail"`
+		Message string `json:"message"` // Instead of the two above when a token is refused.
+		Code    int    `json:"code"`
+		Errors  []struct {
+			Location string `json:"location"`
+			Message  string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(content, &said, jsontext.AllowInvalidUTF8(true)); err != nil {
+		return 0, short(strings.ToValidUTF8(string(content), "?"))
+	}
+	parts := []string{said.Title, said.Message}
+	if said.Detail != said.Title {
+		parts = append(parts, said.Detail)
+	}
+	for _, one := range said.Errors {
+		parts = append(parts, strings.TrimPrefix(one.Location+": "+one.Message, ": "))
+	}
+	parts = slices.DeleteFunc(parts, func(part string) bool { return part == "" })
+	text := short(strings.Join(parts, "; "))
+	if said.Code > 0 {
+		text = fmt.Sprintf("%s (code %d)", text, said.Code)
+	}
+	return said.Code, text
+}
+
+func short(text string) string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return "no reason given"
+	}
+	if runes := []rune(text); len(runes) > maxErrorText {
+		return string(runes[:maxErrorText])
+	}
+	return text
+}

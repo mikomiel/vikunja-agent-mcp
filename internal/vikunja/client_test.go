@@ -1,0 +1,197 @@
+package vikunja_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
+)
+
+// served starts a Vikunja that answers with handler, and returns a call to it.
+func served(t *testing.T, timeout time.Duration, handler http.HandlerFunc) *vikunja.Call {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	return vikunja.NewClient(server.URL, timeout).Call(func() (vikunja.Token, error) {
+		return vikunja.Token{Name: "VIKUNJA_TOKEN", Value: "secret-value"}, nil
+	})
+}
+
+func answer(w http.ResponseWriter, status int, body string) {
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, body) // A test that misses the body fails on its own.
+}
+
+func TestFailures(t *testing.T) {
+	for _, one := range []struct {
+		name     string
+		write    bool
+		handler  http.HandlerFunc
+		code     string
+		contains string
+		requests int
+	}{
+		{"a refusal with its reasons", false, func(w http.ResponseWriter, _ *http.Request) {
+			answer(w, 422, `{"title":"Bad","detail":"no","code":7,"errors":[{"location":"body.x","message":"wrong"}]}`)
+		}, "http_422", "(HTTP 422): Bad; no; body.x: wrong (code 7)", 1},
+		{"a refusal that is no JSON", false, func(w http.ResponseWriter, _ *http.Request) {
+			answer(w, 400, strings.Repeat("x", 100_000))
+		}, "http_400", "(HTTP 400): xxx", 1},
+		{"a read is tried twice", false, func(w http.ResponseWriter, _ *http.Request) {
+			answer(w, 503, "")
+		}, "http_503", "no reason given", 2},
+		{"a write is tried once", true, func(w http.ResponseWriter, _ *http.Request) {
+			answer(w, 503, "")
+		}, "http_503", "HTTP 503", 1},
+		{"a write without an answer", true, func(http.ResponseWriter, *http.Request) {
+			panic(http.ErrAbortHandler)
+		}, "network", "The change may have been made", 1},
+		{"a slow read", false, func(_ http.ResponseWriter, r *http.Request) {
+			<-r.Context().Done()
+		}, "timeout", "no answer in time", 2},
+		{"a redirect", false, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Location", "/elsewhere")
+			answer(w, 302, "")
+		}, "redirect", "Set VIKUNJA_URL", 1},
+		{"a reply that is too large", false, func(w http.ResponseWriter, _ *http.Request) {
+			answer(w, 200, `"`+strings.Repeat("x", 6<<20)+`"`)
+		}, "too_large", "more than 5 MiB", 1},
+		{"a reply that is no JSON", false, func(w http.ResponseWriter, _ *http.Request) {
+			answer(w, 200, "<html>")
+		}, "decode", "cannot read", 1},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			requests := make(chan struct{}, 10)
+			timeout := 10 * time.Second
+			if one.code == "timeout" {
+				timeout = 100 * time.Millisecond
+			}
+			call := served(t, timeout, func(w http.ResponseWriter, r *http.Request) {
+				requests <- struct{}{}
+				if _, err := io.Copy(io.Discard, r.Body); err != nil { // The end of the request is only seen then.
+					t.Error(err)
+				}
+				one.handler(w, r)
+			})
+			var out any
+			var err error
+			if one.write {
+				err = call.Write(t.Context(), vikunja.CreateLabel, map[string]string{"title": "x"}, &out)
+			} else {
+				err = call.Get(t.Context(), vikunja.ReadUser, nil, &out)
+			}
+			var failed *vikunja.Error
+			if !errors.As(err, &failed) || failed.Code() != one.code || !strings.Contains(err.Error(), one.contains) {
+				t.Errorf("got %#v, want the code %s and the text %q", err, one.code, one.contains)
+			}
+			if strings.Contains(err.Error(), "secret-value") {
+				t.Error("the message shows the token")
+			}
+			if len(requests) != one.requests {
+				t.Errorf("got %d requests, want %d", len(requests), one.requests)
+			}
+		})
+	}
+}
+
+func TestDeadlineEndsTheRetry(t *testing.T) {
+	call := served(t, 10*time.Second, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	var out any
+	err := call.Get(ctx, vikunja.ReadUser, nil, &out)
+	if err == nil || !strings.Contains(err.Error(), "deadline") || time.Since(started) > time.Second {
+		t.Errorf("got %v after %s", err, time.Since(started))
+	}
+}
+
+func TestRefusedToken(t *testing.T) {
+	for _, one := range []struct {
+		name, held string // held is the reply about the token, or "" when it is refused there too.
+		contains   string
+	}{
+		{"a token without the permission", `{"permissions":{"tasks":["read_one"]}}`, "is valid but lacks the permission tasks_comments.read_all"},
+		{"an unknown token", "", "is not valid: it is wrong, expired or disabled"},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			call := served(t, 10*time.Second, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/v2/token/test" && one.held != "" {
+					answer(w, 200, one.held)
+					return
+				}
+				answer(w, 401, `{"code":11,"message":"invalid token"}`)
+			})
+			var out any
+			err := call.Get(t.Context(), vikunja.ReadTask.With(3), map[string][]string{"expand": {"comments"}}, &out)
+			if err == nil || !strings.Contains(err.Error(), one.contains) {
+				t.Errorf("got %v, want %q", err, one.contains)
+			}
+		})
+	}
+}
+
+func TestMissingTokenMakesNoRequest(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("a request was made")
+	}))
+	defer server.Close()
+	call := vikunja.NewClient(server.URL, time.Second).Call(func() (vikunja.Token, error) {
+		return vikunja.Token{}, errors.New("set VIKUNJA_TOKEN")
+	})
+	var out any
+	err := call.Get(t.Context(), vikunja.ReadUser, nil, &out)
+	var failed *vikunja.Error
+	if !errors.As(err, &failed) || failed.Code() != "token" || err.Error() != "set VIKUNJA_TOKEN" {
+		t.Errorf("got %#v", err)
+	}
+}
+
+func TestReadAll(t *testing.T) {
+	page := func(items string, page, perPage, total, pages int) string {
+		return fmt.Sprintf(`{"items":[%s],"page":%d,"per_page":%d,"total":%d,"total_pages":%d}`, items, page, perPage, total, pages)
+	}
+	for _, one := range []struct {
+		name  string
+		pages []string
+		rows  int
+		err   string
+	}{
+		{"one page", []string{page(`{"id":1},{"id":2}`, 1, 50, 2, 1)}, 2, ""},
+		{"nothing", []string{page(``, 1, 50, 0, 0)}, 0, ""},
+		{"a server with smaller pages", []string{page(`{"id":1},{"id":2}`, 1, 2, 3, 2), page(`{"id":3}`, 2, 2, 3, 2)}, 3, ""},
+		{"pseudo rows do not count", []string{page(`{"id":1},{"id":-1}`, 1, 50, 1, 1)}, 1, ""},
+		{"a list that changed meanwhile", []string{page(`{"id":1},{"id":2}`, 1, 2, 3, 2), page(`{"id":2}`, 2, 2, 3, 2)}, 0, "changed meanwhile"},
+		{"no rows at all", []string{`{"page":1,"per_page":50,"total":0,"total_pages":0}`}, 0, "no list of rows"},
+		{"no total", []string{`{"items":[],"page":1,"per_page":50,"total_pages":0}`}, 0, "no usable total"},
+		{"fewer rows than the total", []string{page(`{"id":1}`, 1, 50, 2, 1)}, 0, "do not match"},
+		{"another page", []string{page(`{"id":1}`, 2, 50, 1, 1)}, 0, "not the page"},
+		{"a row without an id", []string{page(`{"title":"x"}`, 1, 50, 1, 1)}, 0, "without an id"},
+		{"the same row twice", []string{page(`{"id":1},{"id":1}`, 1, 50, 2, 1)}, 0, "without an id"},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			next := 0
+			call := served(t, 10*time.Second, func(w http.ResponseWriter, _ *http.Request) {
+				answer(w, 200, one.pages[min(next, len(one.pages)-1)])
+				next++
+			})
+			rows, err := vikunja.ReadAll[vikunja.Label](t.Context(), call, vikunja.ListLabels, nil)
+			if one.err != "" {
+				if err == nil || !strings.Contains(err.Error(), one.err) {
+					t.Errorf("got %v, want %q", err, one.err)
+				}
+				return
+			}
+			if err != nil || len(rows) != one.rows {
+				t.Errorf("got %d rows and %v, want %d", len(rows), err, one.rows)
+			}
+		})
+	}
+}
