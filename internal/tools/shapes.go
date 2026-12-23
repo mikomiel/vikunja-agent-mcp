@@ -125,3 +125,22 @@ func related(from vikunja.Task, pinned *vikunja.Project) map[string][]taskRef {
 	}
 	return kinds
 }
+
+// openTasks names the open tasks of one kind of relation, and counts them all. The pin hides the tasks of
+// other projects, but not that they are open.
+func openTasks(from vikunja.Task, kind string, pinned *vikunja.Project) (names []string, all int) {
+	for _, one := range related(from, pinned)[kind] {
+		if !*one.Done {
+			names = append(names, cmp.Or(one.Identifier, fmt.Sprint(one.ID)))
+		}
+	}
+	for _, one := range from.Related[kind] {
+		if !one.Done {
+			all++
+		}
+	}
+	if hidden := all - len(names); hidden > 0 {
+		names = append(names, fmt.Sprintf("%d outside of the project of this server", hidden))
+	}
+	return names, all
+}
