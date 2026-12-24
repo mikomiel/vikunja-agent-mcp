@@ -623,6 +623,12 @@ class Runner:
             path = Path(self.home.name) / "config.toml"
             path.write_text("\n".join(fill(case["config"], names)))
             settings["VIKUNJA_MCP_CONFIG"] = str(path)
+        if case.get("token_file"):
+            path = Path(self.home.name) / "token"
+            token = settings.pop("VIKUNJA_TOKEN")
+            SECRETS.add(token)
+            path.write_text(token + "\n")
+            settings["VIKUNJA_TOKEN_FILE"] = str(path)
         settings |= dict(one.split("=", 1) for one in self.options.env)
         settings |= fill(case.get("env", {}), names)
         http = case.get("transport", "http" if self.options.http else "stdio") == "http"

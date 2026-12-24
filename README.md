@@ -87,6 +87,7 @@ VIKUNJA_MCP_TRANSPORT=http vikunja-agent-mcp
 
 - With `VIKUNJA_MCP_AUTH_TOKEN` set, every request needs `Authorization: Bearer <that token>`, on loopback too. Without it, every program on the machine can use the server.
 - Without `VIKUNJA_MCP_AUTH_TOKEN`, the server starts only when `VIKUNJA_MCP_HOST` is `localhost` or a loopback IP address and the address that it then listens on is loopback.
+- `VIKUNJA_MCP_AUTH_TOKEN_FILE` gives the same token [as a file](docs/configuration.md#tokens-from-files). Prefer a file on a host that you share with other people or services.
 - The server speaks plain HTTP. Outside loopback, put a proxy with TLS in front of it.
 - On a loopback address, the server answers 403 to a request whose `Host` header is not a loopback name. A proxy on the same machine has to send one, such as `127.0.0.1:8000`.
 

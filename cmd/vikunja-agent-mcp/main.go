@@ -83,6 +83,9 @@ func newServer(getenv func(string) string, log *slog.Logger) (*mcp.Server, confi
 	if err != nil {
 		return nil, settings, err
 	}
+	for _, problem := range actors.Unusable() {
+		log.Error("no API token from a file, so every call for that actor fails", "error", problem)
+	}
 	server, err := tools.NewServer(&mcp.Implementation{Name: name, Version: version()}, tools.Backend{
 		Settings: settings,
 		Policy:   policy,

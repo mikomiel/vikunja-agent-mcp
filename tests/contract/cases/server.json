@@ -8,6 +8,11 @@
       "steps": [{"tool": "vikunja_whoami", "expect": {"actor": {"$any": true}, "vikunja_username": "${me}", "display_name": {"$any": true}, "secret_key": "VIKUNJA_TOKEN", "token_source": "environment", "token_length": {"$any": true}, "projects_visible": {"$any": true}, "vikunja_url": "${vikunja}"}}]
     },
     {
+      "name": "whoami names the setting of a token that came from a file",
+      "token_file": true,
+      "steps": [{"tool": "vikunja_whoami", "expect": {"secret_key": "VIKUNJA_TOKEN_FILE", "token_source": "file", "projects_visible": {"$any": true}}}]
+    },
+    {
       "name": "list projects without the pseudo projects",
       "account": "user",
       "board": {"projects": [{"title": "Old", "is_archived": true, "shared": false}]},
