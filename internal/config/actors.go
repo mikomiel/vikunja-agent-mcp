@@ -141,21 +141,6 @@ func (a *Actors) Choose(requested string) (Actor, error) {
 	return Actor{}, fmt.Errorf("unknown actor %q (known actors: %s)", requested, a.names())
 }
 
-// Token returns the token that the file or the variable of an actor held at the start.
-func (a *Actors) Token(actor Actor) (vikunja.Token, error) {
-	token := a.tokens[actor.Name]
-	if token.Value == "" {
-		remedy := "set " + token.Name + " and restart the server"
-		if actor.TokenFile != "" {
-			remedy = "the file of " + token.Name + " gave no token when the server started. Repair the file and restart the server"
-		}
-		return vikunja.Token{}, &vikunja.Error{
-			Kind: vikunja.NoToken, Message: fmt.Sprintf("no API token for actor %q: %s", actor.Name, remedy),
-		}
-	}
-	return token, nil
-}
-
 // Tokens returns the tokens of the actors that this server can act as, each one once. One without
 // a value is a token that a call would miss.
 func (a *Actors) Tokens() []vikunja.Token {
@@ -170,6 +155,21 @@ func (a *Actors) Tokens() []vikunja.Token {
 		}
 	}
 	return tokens
+}
+
+// Token returns the token that the file or the variable of an actor held at the start.
+func (a *Actors) Token(actor Actor) (vikunja.Token, error) {
+	token := a.tokens[actor.Name]
+	if token.Value == "" {
+		remedy := "set " + token.Name + " and restart the server"
+		if actor.TokenFile != "" {
+			remedy = "the file of " + token.Name + " gave no token when the server started. Repair the file and restart the server"
+		}
+		return vikunja.Token{}, &vikunja.Error{
+			Kind: vikunja.NoToken, Message: fmt.Sprintf("no API token for actor %q: %s", actor.Name, remedy),
+		}
+	}
+	return token, nil
 }
 
 // Username returns the Vikunja username of a person that a caller names by actor, username or
