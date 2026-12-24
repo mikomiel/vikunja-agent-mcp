@@ -26,10 +26,9 @@ type Actor struct {
 type Actors struct {
 	byName map[string]Actor
 	pinned string
-	getenv func(string) string
-	// files holds, by actor, what came from a token file. It is kept out of Actor, so that printing
-	// an actor shows no token.
-	files    map[string]vikunja.Token
+	// tokens holds, by actor, what the start read. It is kept out of Actor, so that printing an actor
+	// shows no token.
+	tokens   map[string]vikunja.Token
 	unusable []error
 }
 
@@ -37,7 +36,7 @@ type Actors struct {
 // Without any, there is one, from the environment. A token file that gives no token does not stop
 // the start, so that one person without a token does not stop the others: see Unusable.
 func NewActors(table map[string]Actor, pinned string, getenv func(string) string) (*Actors, error) {
-	actors := &Actors{byName: map[string]Actor{}, pinned: pinned, getenv: getenv, files: map[string]vikunja.Token{}}
+	actors := &Actors{byName: map[string]Actor{}, pinned: pinned, tokens: map[string]vikunja.Token{}}
 	configured := table != nil
 	if !configured {
 		username := strings.TrimSpace(getenv("VIKUNJA_USERNAME"))
@@ -72,6 +71,8 @@ func NewActors(table map[string]Actor, pinned string, getenv func(string) string
 			return nil, fmt.Errorf("actors.%s has token_env and token_file: keep one of them", name)
 		case actor.TokenEnv == "" && actor.TokenFile == "":
 			return nil, fmt.Errorf("actors.%s needs token_env, the variable with the API token, or token_file", name)
+		case strings.HasPrefix(strings.TrimSpace(actor.TokenEnv), "tk_"): // As every API token of Vikunja.
+			return nil, fmt.Errorf("actors.%s.token_env must be the name of a variable, not a token", name)
 		}
 		if actor.Username == "" && configured {
 			actor.Username = name
@@ -84,6 +85,9 @@ func NewActors(table map[string]Actor, pinned string, getenv func(string) string
 		}
 		actor.Name = name
 		actors.byName[name] = actor
+		if actor.TokenEnv != "" {
+			actors.tokens[name] = vikunja.Token{Name: actor.TokenEnv, Value: strings.TrimSpace(getenv(actor.TokenEnv))}
+		}
 		// A pinned server never acts for another actor, so it leaves their files alone.
 		if actor.TokenFile != "" && (pinned == "" || pinned == name) {
 			setting := "VIKUNJA_TOKEN_FILE"
@@ -101,7 +105,7 @@ func NewActors(table map[string]Actor, pinned string, getenv func(string) string
 			if read.err != nil {
 				actors.unusable = append(actors.unusable, fmt.Errorf("%s: %w", setting, read.err))
 			}
-			actors.files[name] = vikunja.Token{Name: setting, Value: read.token}
+			actors.tokens[name] = vikunja.Token{Name: setting, Value: read.token}
 		}
 	}
 	if _, known := actors.byName[pinned]; pinned != "" && !known {
@@ -137,15 +141,16 @@ func (a *Actors) Choose(requested string) (Actor, error) {
 	return Actor{}, fmt.Errorf("unknown actor %q (known actors: %s)", requested, a.names())
 }
 
-// Token returns the token of an actor: what its file held at the start, or what its variable holds.
+// Token returns the token that the file or the variable of an actor held at the start.
 func (a *Actors) Token(actor Actor) (vikunja.Token, error) {
-	token, fromFile := a.files[actor.Name]
-	if !fromFile {
-		token = vikunja.Token{Name: actor.TokenEnv, Value: strings.TrimSpace(a.getenv(actor.TokenEnv))}
-	}
+	token := a.tokens[actor.Name]
 	if token.Value == "" {
+		remedy := "set " + token.Name + " and restart the server"
+		if actor.TokenFile != "" {
+			remedy = "the file of " + token.Name + " gave no token when the server started. Repair the file and restart the server"
+		}
 		return vikunja.Token{}, &vikunja.Error{
-			Kind: vikunja.NoToken, Message: fmt.Sprintf("no API token for actor %q: set %s", actor.Name, token.Name),
+			Kind: vikunja.NoToken, Message: fmt.Sprintf("no API token for actor %q: %s", actor.Name, remedy),
 		}
 	}
 	return token, nil

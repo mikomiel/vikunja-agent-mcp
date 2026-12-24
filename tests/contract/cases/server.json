@@ -176,10 +176,11 @@
       "steps": [{"tool": "vikunja_list_projects", "error": [""], "within": 3}]
     },
     {
-      "name": "one refused token is read again",
+      "name": "nothing is sent again after a refused token",
       "difference": 7,
       "faults": [{"method": "GET", "path": "/projects", "status": 401, "body": {"detail": "expired token"}}],
-      "steps": [{"tool": "vikunja_list_projects", "expect": {"projects": [{"title": "Demo"}]}}]
+      "steps": [{"tool": "vikunja_list_projects", "error": ["restart"], "expect": {"code": "http_401"}}],
+      "max_requests": 2
     },
     {
       "name": "a list without its total is an error",
@@ -321,6 +322,64 @@
       "transport": "http",
       "env": {"VIKUNJA_MCP_HOST": "0.0.0.0", "VIKUNJA_MCP_AUTH_TOKEN": "   "},
       "start": "refused"
+    },
+    {
+      "name": "a blank project pin stops the start",
+      "difference": 50,
+      "account": "user",
+      "transport": "http",
+      "env": {"VIKUNJA_MCP_PINNED_PROJECT": ""},
+      "start": "refused"
+    },
+    {
+      "name": "a blank actor pin stops the start",
+      "difference": 50,
+      "account": "user",
+      "transport": "http",
+      "env": {"VIKUNJA_MCP_PINNED_ACTOR": " "},
+      "start": "refused"
+    },
+    {
+      "name": "a blank token for HTTP on loopback stops the start",
+      "difference": 50,
+      "account": "user",
+      "transport": "http",
+      "env": {"VIKUNJA_MCP_AUTH_TOKEN": ""},
+      "start": "refused"
+    },
+    {
+      "name": "a blank config path stops the start",
+      "difference": 50,
+      "account": "user",
+      "transport": "http",
+      "env": {"VIKUNJA_MCP_CONFIG": " "},
+      "start": "refused"
+    },
+    {
+      "name": "a token in the place of the variable that holds it stops the start",
+      "account": "user",
+      "transport": "http",
+      "config": ["[actors.first]", "token_env = 'tk_synthetic'"],
+      "start": "refused"
+    },
+    {
+      "name": "a severity named by a number stops the start",
+      "difference": 22,
+      "account": "user",
+      "transport": "http",
+      "config": ["[severities.1]", "priority = 4"],
+      "start": "refused"
+    },
+    {
+      "name": "a severity of the config file wins over a priority of that name",
+      "difference": 22,
+      "config": ["[severities.critical]", "priority = 5", "[severities.high]", "priority = 4", "[severities.medium]", "priority = 3"],
+      "board": {"tasks": [{"title": "Broken", "labels": ["bug"]}]},
+      "steps": [
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "priority": "high"}, "expect": {"task": {"priority": 4}}},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo"}, "expect": {"bugs": [{"identifier": "DEMO-1", "severity": "HIGH"}]}},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "priority": "low"}, "expect": {"task": {"priority": 1}}}
+      ]
     }
   ]
 }

@@ -24,18 +24,15 @@ import (
 const name = "vikunja-agent-mcp"
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr)
-	stop()
-	if err != nil {
+	if err := run(context.Background(), os.Args[1:], os.LookupEnv, os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, name+":", err)
 		os.Exit(1)
 	}
 }
 
-// run answers --version, or else serves MCP until it is stopped: on stdin and stdout until the
-// client leaves, or over HTTP if the settings say so.
-func run(ctx context.Context, arguments []string, getenv func(string) string, stdout, stderr io.Writer) error {
+// run answers --version, or else serves MCP until ctx or a signal stops it: on stdin and stdout until
+// the client leaves, or over HTTP if the settings say so.
+func run(ctx context.Context, arguments []string, environment config.Environment, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	showVersion := flags.Bool("version", false, "print the version and stop")
@@ -52,10 +49,13 @@ func run(ctx context.Context, arguments []string, getenv func(string) string, st
 		return err
 	}
 	log := slog.New(slog.NewTextHandler(stderr, nil)) // Never stdout, which carries the protocol.
-	server, settings, err := newServer(getenv, log)
+	server, settings, err := newServer(environment, log)
 	if err != nil {
 		return err
 	}
+	// Only now: until here a signal ends the program at once, also while it waits for a token file.
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	if settings.HTTP {
 		listener, err := listen(ctx, settings.Address)
 		if err != nil {
@@ -70,16 +70,16 @@ func run(ctx context.Context, arguments []string, getenv func(string) string, st
 }
 
 // newServer reads the configuration and refuses a wrong one before a client sees the server.
-func newServer(getenv func(string) string, log *slog.Logger) (*mcp.Server, config.Settings, error) {
-	settings, err := config.Load(getenv)
+func newServer(environment config.Environment, log *slog.Logger) (*mcp.Server, config.Settings, error) {
+	settings, err := config.Load(environment)
 	if err != nil {
 		return nil, settings, err
 	}
-	policy, err := config.LoadPolicy(strings.TrimSpace(getenv("VIKUNJA_MCP_CONFIG")))
+	policy, err := config.LoadPolicy(strings.TrimSpace(environment.Get("VIKUNJA_MCP_CONFIG")))
 	if err != nil {
 		return nil, settings, err
 	}
-	actors, err := config.NewActors(policy.Actors, settings.PinnedActor, getenv)
+	actors, err := config.NewActors(policy.Actors, settings.PinnedActor, environment.Get)
 	if err != nil {
 		return nil, settings, err
 	}

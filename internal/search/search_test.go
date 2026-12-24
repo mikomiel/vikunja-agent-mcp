@@ -14,6 +14,8 @@ func TestBest(t *testing.T) {
 		"The report of the importer is empty, and nobody knows why it happens on a Monday",
 		"Zażółć gęślą jaźń na ŁÓDCE",
 		"",
+		"ที่นี่ พัง",
+		"Отчёт не открывается",
 	}
 	for _, one := range []struct {
 		name, query string
@@ -24,6 +26,9 @@ func TestBest(t *testing.T) {
 		{"neither case nor accents matter", "JAZN lodce zazolc", []int{3}},
 		{"the order does not matter", "row last", []int{0}},
 		{"a part of a word is no word", "import", nil},
+		{"a part of a word with marks is no word", "ที่", nil},
+		{"the same whole run is found", "ที่นี่", []int{5}},
+		{"a mark that can be left out does not matter", "отчет", []int{6}},
 		{"no common word", "backup", nil},
 		{"no word at all", "?!", nil},
 	} {

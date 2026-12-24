@@ -42,7 +42,7 @@ type account struct {
 var whoami = tool[struct{}, whoamiResult]{
 	name: "vikunja_whoami",
 	description: "Show the person that an actor stands for, the account that writes for them, and whether the token works.\n\n" +
-		"Call it first when you are not sure that the access is set up, and after a token was changed. " +
+		"Call it first when you are not sure that the access is set up, and after a token was changed and the server restarted. " +
 		"account.kind is bot when the token belongs to a bot of the person. " +
 		"board is the project of the config file; its problem says why the rules of that file do not work as meant.",
 	readOnly: true,

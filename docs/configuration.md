@@ -13,7 +13,7 @@ The server needs Vikunja 2.7.1 or later and is tested with 2.9.1. It reads envir
 | `VIKUNJA_TZ` | `UTC` | Time zone for dates without one, such as `Europe/Berlin` |
 | `VIKUNJA_TIMEOUT` | `30` | Seconds without an answer from Vikunja before one request fails |
 | `VIKUNJA_DEADLINE` | `60` | Seconds for one tool call, over all of its requests |
-| `VIKUNJA_MCP_PINNED_PROJECT` | none | Limit the tools to the tasks of this project (id, identifier or title). The [titles of all labels](../README.md#security) stay visible |
+| `VIKUNJA_MCP_PINNED_PROJECT` | none | Limit the tools to the tasks of this project (id, identifier or title). Labels belong to the account and not to a project, so `vikunja_manage_labels` [lists all titles](../README.md#security) |
 | `VIKUNJA_MCP_PINNED_ACTOR` | none | Act as this actor in every call |
 | `VIKUNJA_MCP_ADMIN_TOOLS` | `false` | Offer the tools that create and share projects and manage teams. `create_project_if_missing` of `vikunja_create_task` does not depend on it, but on the [token](#token-permissions) |
 | `VIKUNJA_MCP_CONFIG` | none | Path to the config file |
@@ -23,7 +23,11 @@ The server needs Vikunja 2.7.1 or later and is tested with 2.9.1. It reads envir
 | `VIKUNJA_MCP_AUTH_TOKEN` | none | Token that every HTTP request must send; [required outside loopback](../README.md#http) |
 | `VIKUNJA_MCP_AUTH_TOKEN_FILE` | none | [File with that token](#tokens-from-files), instead of `VIKUNJA_MCP_AUTH_TOKEN` |
 
-A write that was already sent waits for its answer also after a cancel or after the deadline of the call, for up to `VIKUNJA_TIMEOUT` more; after a 401 each further request has its own `VIKUNJA_TIMEOUT`. If that time runs out too, the change can still land later and overwrite a newer one, so read the task before you try again.
+A variable that is set but blank counts as not set. The server does not start with a blank `VIKUNJA_MCP_PINNED_PROJECT`, `VIKUNJA_MCP_PINNED_ACTOR`, `VIKUNJA_MCP_AUTH_TOKEN` or `VIKUNJA_MCP_CONFIG`, so that a template without its value cannot switch off a limit or the rules of the board. The auth token may be blank next to `VIKUNJA_MCP_AUTH_TOKEN_FILE`, and the other way round.
+
+The server reads its settings, the config file and every token once, at the start. After a change, such as a new API token, restart it.
+
+A write that was already sent waits for its answer also after a cancel or after the deadline of the call, for up to `VIKUNJA_TIMEOUT` more; after a 401 the server makes one more request, to [test the token](#token-permissions), with its own `VIKUNJA_TIMEOUT`. If that time runs out too, the change can still land later and overwrite a newer one, so read the task before you try again.
 
 Vikunja keeps the `updated` time of a task to the second, so `if_unchanged_since` does not see a change made within the same second.
 
@@ -41,12 +45,12 @@ Each token can also come from a file, such as a Docker or Kubernetes secret or a
 | Vikunja, an actor of the config file | `token_env` | `token_file` |
 | HTTP clients | `VIKUNJA_MCP_AUTH_TOKEN` | `VIKUNJA_MCP_AUTH_TOKEN_FILE` |
 
-The file holds only the token, at most 4 KiB; white space around it is ignored. A relative path starts at the working directory of the server, as for `VIKUNJA_MCP_CONFIG`. The server reads the file once, at the start, so restart it after a new token. A named pipe without a writer holds the start until somebody writes to it. Give one source for each token: with a variable and a file, or with `token_env` and `token_file` in one actor, the server does not start.
+The file holds only the token, at most 4 KiB; white space around it is ignored. A relative path starts at the working directory of the server, as for `VIKUNJA_MCP_CONFIG`. A named pipe without a writer holds the start until somebody writes to it. Give one source for each token: with a variable and a file, or with `token_env` and `token_file` in one actor, the server does not start.
 
 When a file cannot be read, is empty or is too large:
 
 - For `VIKUNJA_MCP_AUTH_TOKEN_FILE`, the server does not start, so it never runs without the token that you configured.
-- For a Vikunja token, the server starts, logs an error that names the setting, and every call for that actor fails. The other actors work.
+- For a Vikunja token, the server starts, logs an error that names the setting and the reason, and every call for that actor fails until you repair the file and restart the server. The other actors work.
 
 A server with `VIKUNJA_MCP_PINNED_ACTOR` reads only the file of that actor. With an `[actors]` table, `VIKUNJA_TOKEN_FILE` is not read: use `token_file`.
 
@@ -97,7 +101,7 @@ username = "sam"
 token_file = "/run/secrets/vikunja_sam"
 ```
 
-In `[severities.<name>]`, `priority` is required and `lane` is optional. Without a `[severities]` table the severities are `P0` to `P3` with priorities 4 to 1. A table of your own replaces all of them, and each severity needs its own priority from 1 to 5.
+In `[severities.<name>]`, `priority` is required and `lane` is optional. Without a `[severities]` table the severities are `P0` to `P3` with priorities 4 to 1. A table of your own replaces all of them, and each severity needs its own priority from 1 to 5. The name of a severity cannot be a number. In `priority`, a severity named `high` wins over the `high` of Vikunja.
 
 A lane whose title is the name of a severity, or its `lane`, is the lane of that severity, and a task that a call puts there gets its priority. With `lanes.severity_needs_bug`, a call cannot put a task without the bug label into such a lane of the board. Vikunja puts each new task into the default lane of its board, so this rule cannot protect a severity that has the default lane.
 
@@ -105,7 +109,7 @@ A lane whose title is the name of a severity, or its `lane`, is the lane of that
 
 ### More than one person
 
-With an `[actors]` table, each entry names that person's token: in `token_env` the environment variable that holds it, or in `token_file` the [file](#tokens-from-files) that holds it. `username` and `display_name` are optional. The config file holds no token. Two entries may name the same variable or file, for example when one bot serves several people. A call names the person in `actor`; with one entry, `actor` can be left out.
+With an `[actors]` table, each entry names that person's token: in `token_env` the name of the environment variable that holds it, or in `token_file` the [file](#tokens-from-files) that holds it. `username` and `display_name` are optional. The config file holds no token. Two entries may name the same variable or file, for example when one bot serves several people. A call names the person in `actor`; with one entry, `actor` can be left out.
 
 ## Accounts
 
@@ -165,4 +169,4 @@ With `VIKUNJA_MCP_ADMIN_TOOLS` turned on, add:
 
 The server reads a task reference such as `DEMO-12` with `projects`, `tasks_by_index`. The permissions of a token are fixed when it is created: to add one, make a new token.
 
-Vikunja answers 401 for a missing permission as well as for a bad token. The server then checks the token and says which of the two it is, and names the missing permission. When that check fails too, it names both reasons.
+Vikunja answers 401 for a missing permission as well as for a bad token. The server then checks the token and says which of the two it is, and names the missing permission. When that check fails too, it names both reasons. It does not send the refused request again: replace the token, then restart the server.

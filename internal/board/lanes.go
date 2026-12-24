@@ -100,7 +100,7 @@ func listedLanes(lanes []vikunja.Bucket) string {
 func laneKey(title string) string {
 	folded := values.FoldLabel(title)
 	return cmp.Or(strings.Map(func(r rune) rune {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.In(r, unicode.Mn, unicode.Mc) {
 			return r
 		}
 		return -1

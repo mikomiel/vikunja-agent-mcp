@@ -18,7 +18,7 @@ import (
 // connect returns a client of the server that this environment gives.
 func connect(t *testing.T, environment map[string]string, log *strings.Builder) *mcp.ClientSession {
 	t.Helper()
-	server, _, err := newServer(func(name string) string { return environment[name] },
+	server, _, err := newServer(from(environment),
 		slog.New(slog.NewTextHandler(log, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +128,7 @@ func TestAWrongTokenFileStopsItsActorOnly(t *testing.T) {
 		t.Errorf("alex: %s", shown)
 	}
 	failed, shown := whoami(t, client, map[string]any{"actor": "sam"})
-	if want := `no API token for actor \"sam\": set actors.sam.token_file`; !failed || !strings.Contains(shown, want) {
+	if want := `no API token for actor \"sam\": the file of actors.sam.token_file gave no token`; !failed || !strings.Contains(shown, want) {
 		t.Errorf("sam: %s", shown)
 	}
 	for _, text := range []string{shown, log.String()} {
