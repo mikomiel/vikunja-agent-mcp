@@ -1,1 +1,37 @@
 # Changelog
+
+## 0.1.0 (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* replace the Python skeleton with a Go one ([#22](https://github.com/mikomiel/vikunja-agent-mcp/issues/22))
+
+### Features
+
+* add rich text and value rules in Go ([#24](https://github.com/mikomiel/vikunja-agent-mcp/issues/24)) ([348fd57](https://github.com/mikomiel/vikunja-agent-mcp/commit/348fd578a727a6a31453c53133a9aa868cb7b479))
+* add the admin tools and run all contract cases in CI ([#38](https://github.com/mikomiel/vikunja-agent-mcp/issues/38)) ([187ec99](https://github.com/mikomiel/vikunja-agent-mcp/commit/187ec99833cedc94c26b923612e1c4666e869eb7))
+* add the client for the Vikunja API ([#23](https://github.com/mikomiel/vikunja-agent-mcp/issues/23)) ([6430696](https://github.com/mikomiel/vikunja-agent-mcp/commit/6430696e5e8fd9027cdf93529c14fa342e7b56aa))
+* add the package skeleton and its checks ([#15](https://github.com/mikomiel/vikunja-agent-mcp/issues/15)) ([06c98d5](https://github.com/mikomiel/vikunja-agent-mcp/commit/06c98d5c446b0d6246b945a9a9e528bcd23a95bf))
+* add the settings, the board rules and the tool arguments ([#28](https://github.com/mikomiel/vikunja-agent-mcp/issues/28)) ([7cd8912](https://github.com/mikomiel/vikunja-agent-mcp/commit/7cd8912a9cbc95e499c93a3fa23b46f8c844fbec))
+* add the tools for lanes, labels, comments and task links ([#35](https://github.com/mikomiel/vikunja-agent-mcp/issues/35)) ([1d89cba](https://github.com/mikomiel/vikunja-agent-mcp/commit/1d89cbaf71e6e5a9469a80ae089820ac9cfaa613))
+* add the tools that read tasks ([#30](https://github.com/mikomiel/vikunja-agent-mcp/issues/30)) ([2616c43](https://github.com/mikomiel/vikunja-agent-mcp/commit/2616c438f6ab59c4e34a7663d3028366a347aff2))
+* add vikunja_create_task and vikunja_update_task ([#31](https://github.com/mikomiel/vikunja-agent-mcp/issues/31)) ([7c330b3](https://github.com/mikomiel/vikunja-agent-mcp/commit/7c330b3fdfc9d630cb0b8952b3ac91474b474ebf))
+* complete, check, delete and assign tasks ([#32](https://github.com/mikomiel/vikunja-agent-mcp/issues/32)) ([117486b](https://github.com/mikomiel/vikunja-agent-mcp/commit/117486bd31d93a9e0a3546de24fafdfbf6e9841c))
+* list, file and resolve bugs ([#33](https://github.com/mikomiel/vikunja-agent-mcp/issues/33)) ([e836a88](https://github.com/mikomiel/vikunja-agent-mcp/commit/e836a88fdb6822fd41ee957628c0488ae04357e8))
+* replace the Python skeleton with a Go one ([#22](https://github.com/mikomiel/vikunja-agent-mcp/issues/22)) ([598536f](https://github.com/mikomiel/vikunja-agent-mcp/commit/598536f2d395af09f1051a23fa7d5a744f4ab668))
+* search open bugs by the words of a title ([#34](https://github.com/mikomiel/vikunja-agent-mcp/issues/34)) ([6d78fc1](https://github.com/mikomiel/vikunja-agent-mcp/commit/6d78fc1dbfdf21ae31da551949dc58677ab6dc5f))
+* serve MCP over HTTP ([#37](https://github.com/mikomiel/vikunja-agent-mcp/issues/37)) ([9c75d0d](https://github.com/mikomiel/vikunja-agent-mcp/commit/9c75d0d53c2f9f4f5b2e0c919c5363fc7ca2dd4e))
+* serve vikunja_whoami and vikunja_list_projects ([#29](https://github.com/mikomiel/vikunja-agent-mcp/issues/29)) ([ba64f9d](https://github.com/mikomiel/vikunja-agent-mcp/commit/ba64f9d61cba4e85f807f8958a21cd56d4795b40))
+* take each token from a file as well as from the environment ([#41](https://github.com/mikomiel/vikunja-agent-mcp/issues/41)) ([65493d5](https://github.com/mikomiel/vikunja-agent-mcp/commit/65493d5a1c7f0d380c689dda99313e17dd30147b))
+
+
+### Bug Fixes
+
+* bound the conversion of task text and keep the text exact ([#54](https://github.com/mikomiel/vikunja-agent-mcp/issues/54)) ([6229f0c](https://github.com/mikomiel/vikunja-agent-mcp/commit/6229f0c1d467e5a47a65aab496f4bfe78d79344c))
+* correct tool results and errors that could mislead an agent ([#52](https://github.com/mikomiel/vikunja-agent-mcp/issues/52)) ([55b0271](https://github.com/mikomiel/vikunja-agent-mcp/commit/55b0271f104405e6f26879dcd3314ecfa7f38429))
+* keep a date on its day across a skipped midnight, and read self-closed tags ([#27](https://github.com/mikomiel/vikunja-agent-mcp/issues/27)) ([e1b82c5](https://github.com/mikomiel/vikunja-agent-mcp/commit/e1b82c53c3d7da9962eacd8887a819f4e33d7765))
+* refuse blank limits at the start and read names and values correctly ([#53](https://github.com/mikomiel/vikunja-agent-mcp/issues/53)) ([b502522](https://github.com/mikomiel/vikunja-agent-mcp/commit/b5025227152a913bfdac7e544203a0161ba8f5b3))
+* say what a pin gives lane and what updated cannot see ([#40](https://github.com/mikomiel/vikunja-agent-mcp/issues/40)) ([bc391be](https://github.com/mikomiel/vikunja-agent-mcp/commit/bc391be068bf73d214a8a81ff6ee8b449dd471fe))
+
+## Changelog
