@@ -23,8 +23,21 @@
       "steps": [{"tool": "vikunja_list_projects", "args": {"include_archived": true}, "expect": {"count": 3, "projects": [{"title": "Old", "description": "Use <sample>", "is_archived": true}]}}]
     },
     {
+      "name": "admin tools create a team and refuse an unknown member",
+      "difference": 39,
+      "account": "user",
+      "admin": true,
+      "steps": [
+        {"tool": "vikunja_manage_team", "args": {"action": "create", "team": "Rowers"}, "expect": {"created": {"name": "Rowers"}}},
+        {"tool": "vikunja_manage_team", "args": {"action": "add_member", "team": "Rowers", "username": "Nobody Here"}, "error": ["is the Vikunja username"]},
+        {"tool": "vikunja_manage_team", "args": {"action": "remove_member", "team": "Rowers", "username": "Nobody Here"}, "error": ["is the Vikunja username"]},
+        {"tool": "vikunja_manage_team", "expect": {"teams": [{"name": "Rowers", "members": ["${account}"]}]}}
+      ]
+    },
+    {
       "name": "admin tools create and share a project",
       "difference": 12,
+      "account": "user",
       "admin": true,
       "steps": [
         {"tool": "vikunja_manage_team", "args": {"action": "create", "team": "Crew"}, "expect": {"created": {"name": "Crew"}}},
@@ -35,6 +48,67 @@
         {"tool": "vikunja_manage_team", "args": {"action": "remove_member", "team": "Crew", "username": "${other}"}, "expect": {"removed": "${other}"}}
       ],
       "after": {"projects": {"Garden": {"users": {"${other}": 1}, "teams": {"Crew": 2}}}}
+    },
+    {
+      "name": "admin tools create and share a project, as a bot",
+      "difference": 12,
+      "account": "bot",
+      "admin": true,
+      "steps": [
+        {"tool": "vikunja_manage_team", "args": {"action": "create", "team": "Crew"}, "expect": {"created": {"name": "Crew"}}},
+        {"tool": "vikunja_manage_team", "args": {"action": "add_member", "team": "Crew", "username": "${other}"}, "expect": {"team": "Crew", "added": "${other}"}},
+        {"tool": "vikunja_manage_team", "expect": {"teams": [{"name": "Crew", "members": ["${account}", "${other}"]}]}},
+        {"tool": "vikunja_create_project", "args": {"title": "Garden", "share_with_team": "Crew"}, "expect": {"project": {"title": "Garden"}, "shared": {"team": "Crew", "right": "admin"}}},
+        {"tool": "vikunja_share_project", "args": {"project": "Garden", "username": "${other}", "right": "write"}, "expect": {"project_id": {"$any": true}, "shared": {"username": "${other}", "right": "write"}}},
+        {"tool": "vikunja_manage_team", "args": {"action": "remove_member", "team": "Crew", "username": "${other}"}, "expect": {"removed": "${other}"}}
+      ],
+      "after": {"projects": {"Garden": {"users": {"${other}": 1}, "teams": {"$length": 1}}}}
+    },
+    {
+      "name": "a project is shared only when it is named in whole",
+      "difference": 38,
+      "account": "user",
+      "admin": true,
+      "board": {"projects": [{"title": "Website", "shared": false}]},
+      "steps": [
+        {"tool": "vikunja_share_project", "args": {"project": "Web", "username": "${other}"}, "error": ["whole title"]}
+      ],
+      "after": {"projects": {"Website": {"users": {"$length": 0}}}}
+    },
+    {
+      "name": "a number names only the project with that id",
+      "difference": 38,
+      "account": "user",
+      "admin": true,
+      "board": {"projects": [{"title": "987654", "shared": false}, {"title": "9223372036854775808", "shared": false}]},
+      "steps": [
+        {"tool": "vikunja_share_project", "args": {"project": 987654, "username": "${other}"}, "error": ["whole title"]},
+        {"tool": "vikunja_share_project", "args": {"project": "9223372036854775808", "username": "${other}"}, "error": ["whole title"]}
+      ],
+      "after": {"projects": {"987654": {"users": {"$length": 0}}, "9223372036854775808": {"users": {"$length": 0}}}}
+    },
+    {
+      "name": "access goes to the username as it is written",
+      "difference": 39,
+      "account": "user",
+      "admin": true,
+      "config": ["[actors.first]", "username = \"${me}\"", "display_name = \"${other}\"", "token_env = \"VIKUNJA_TOKEN\""],
+      "board": {"projects": [{"title": "Website", "shared": false}]},
+      "steps": [
+        {"tool": "vikunja_share_project", "args": {"project": "Website", "username": "${other}"}, "expect": {"shared": {"username": "${other}"}}}
+      ],
+      "after": {"projects": {"Website": {"users": {"${other}": 2}}}}
+    },
+    {
+      "name": "an unknown username is refused with what a username is",
+      "difference": 39,
+      "account": "user",
+      "admin": true,
+      "board": {"projects": [{"title": "Website", "shared": false}]},
+      "steps": [
+        {"tool": "vikunja_share_project", "args": {"project": "Website", "username": "Nobody Here"}, "error": ["is the Vikunja username"]}
+      ],
+      "after": {"projects": {"Website": {"users": {"$length": 0}}}}
     },
     {
       "name": "a pinned server stays inside its project",
@@ -129,6 +203,82 @@
         {"tool": "vikunja_create_task", "args": {"title": "After", "project": "Demo"}, "expect": {"task": {"identifier": "NEW-1"}}}
       ],
       "after": {"tasks": {"$length": 1, "NEW-1": {"title": "After"}}}
+    },
+    {
+      "name": "a new project is shared with nobody",
+      "admin": true,
+      "steps": [
+        {"tool": "vikunja_manage_team", "args": {"action": "create", "team": "Onlookers"}},
+        {"tool": "vikunja_create_project", "args": {"title": "Garden"}, "expect": {"project": {"title": "Garden"}, "shared": {"$absent": true}}}
+      ],
+      "after": {"projects": {"Garden": {"teams": {"$length": 0}, "users": {"$length": 0}}}}
+    },
+    {
+      "name": "a project that cannot be shared is reported as created",
+      "difference": 1,
+      "admin": true,
+      "faults": [{"method": "POST", "path": "/projects/\\d+/teams", "status": 500, "body": {"detail": "database is locked"}}],
+      "steps": [
+        {"tool": "vikunja_manage_team", "args": {"action": "create", "team": "Builders"}},
+        {"tool": "vikunja_create_project", "args": {"title": "Garden", "share_with_team": "Builders"},
+         "error": ["Garden", "database is locked", "vikunja_share_project"],
+         "expect": {"project_id": {"$any": true}, "failed_step": "share"}}
+      ],
+      "after": {"projects": {"Garden": {"teams": {"$length": 0}, "users": {"$length": 0}}}}
+    },
+    {
+      "name": "create_project writes nothing for an unknown team",
+      "difference": 18,
+      "admin": true,
+      "steps": [
+        {"tool": "vikunja_create_project", "args": {"title": "Garden", "share_with_team": "Nobody"},
+         "error": ["Nobody"], "expect": {"code": "not_found", "project_id": {"$absent": true}}}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "a name that two teams have gives access to nobody",
+      "difference": 17,
+      "admin": true,
+      "steps": [
+        {"tool": "vikunja_manage_team", "args": {"action": "create", "team": "Twins"}, "save": "first"},
+        {"tool": "vikunja_manage_team", "args": {"action": "create", "team": "twins"}, "save": "second"},
+        {"tool": "vikunja_create_project", "args": {"title": "Garden", "share_with_team": "Twins"},
+         "error": ["Twins", "${first.created.id}", "${second.created.id}"], "expect": {"code": "ambiguous"}},
+        {"tool": "vikunja_share_project", "args": {"project": "Demo", "team": "Twins"}, "error": ["Twins"], "expect": {"code": "ambiguous"}},
+        {"tool": "vikunja_manage_team", "args": {"action": "add_member", "team": "Twins", "username": "${other}"},
+         "error": ["Twins"], "expect": {"code": "ambiguous"}},
+        {"tool": "vikunja_manage_team", "expect": {"teams": [{"name": "Twins", "members": ["${account}"]}, {"name": "twins", "members": ["${account}"]}]}}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "share_project takes one of team and username, and a known right",
+      "admin": true,
+      "steps": [
+        {"tool": "vikunja_share_project", "args": {"project": "Demo"}, "error": ["team", "username"]},
+        {"tool": "vikunja_share_project", "args": {"project": "Demo", "team": "Crew", "username": "${other}"}, "error": ["team", "username"]},
+        {"tool": "vikunja_share_project", "args": {"project": "Demo", "username": "${other}", "right": "owner"}, "error": ["owner", "write"]}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "an admin tool names the permission that the token lacks",
+      "admin": true,
+      "permissions": {"remove": ["teams.read_all"]},
+      "steps": [{"tool": "vikunja_manage_team", "error": ["teams.read_all"]}]
+    },
+    {
+      "name": "a pinned server changes no project access and no team",
+      "admin": true,
+      "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
+      "steps": [
+        {"tool": "vikunja_create_project", "args": {"title": "Garden"}, "error": ["PROJECT_OUT_OF_SCOPE"]},
+        {"tool": "vikunja_share_project", "args": {"project": "Demo", "username": "${other}"}, "error": ["PROJECT_OUT_OF_SCOPE"]},
+        {"tool": "vikunja_manage_team", "error": ["PROJECT_OUT_OF_SCOPE"]}
+      ],
+      "after": "unchanged",
+      "max_requests": 0
     },
     {
       "name": "HTTP on loopback needs the token when one is set",

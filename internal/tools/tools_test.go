@@ -27,7 +27,8 @@ func connected(t *testing.T, table map[string]config.Actor, handler http.Handler
 	return logged(t, table, slog.DiscardHandler, handler)
 }
 
-func logged(t *testing.T, table map[string]config.Actor, log slog.Handler, handler http.HandlerFunc) *mcp.ClientSession {
+func logged(t *testing.T, table map[string]config.Actor, log slog.Handler, handler http.HandlerFunc,
+	change ...func(*config.Settings)) *mcp.ClientSession {
 	t.Helper()
 	upstream := httptest.NewServer(handler)
 	t.Cleanup(upstream.Close)
@@ -39,8 +40,12 @@ func logged(t *testing.T, table map[string]config.Actor, log slog.Handler, handl
 	if err != nil {
 		t.Fatal(err)
 	}
+	settings := config.Settings{URL: upstream.URL, Timezone: time.UTC, Timeout: time.Second, Deadline: time.Second}
+	for _, one := range change {
+		one(&settings)
+	}
 	server, err := tools.NewServer(&mcp.Implementation{Name: "test", Version: "0"}, tools.Backend{
-		Settings: config.Settings{URL: upstream.URL, Timezone: time.UTC, Timeout: time.Second, Deadline: time.Second},
+		Settings: settings,
 		Policy:   policy,
 		Actors:   actors,
 		Client:   vikunja.NewClient(upstream.URL, time.Second),

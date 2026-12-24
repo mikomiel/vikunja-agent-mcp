@@ -96,6 +96,7 @@ SETUP_CALLS = [
     ("GET", "/projects/{project}/users", "projects_users.read_all", None),
     ("DELETE", "/projects/{project}/users/{second}", "projects_users.delete", None),
     ("GET", "/projects/{project}/teams", "projects_teams.read_all", None),
+    ("DELETE", "/projects/{project}/teams/{team}", "projects_teams.delete", None),
     ("GET", "/projects/{project}/views", "projects_views.read_all", None),
     ("GET", "/projects/{project}/views/{view}/buckets", "projects.views_buckets", None),
     ("POST", "/projects/{project}/views/{view}/buckets", "projects.views_buckets_create",

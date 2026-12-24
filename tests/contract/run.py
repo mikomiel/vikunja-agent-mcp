@@ -749,14 +749,6 @@ def needs_fake(case: dict[str, Any]) -> bool:
     return any(key in case for key in FAKE_ONLY) or "remove" in case.get("permissions", {})
 
 
-def lacking(case: dict[str, Any], have: set[str]) -> set[str]:
-    """The tools, or HTTP, that the case needs besides `have`. A look at the tool list needs all."""
-    steps = case.get("steps", [])
-    needed = {one["tool"] for one in steps if "tool" in one}
-    needed |= {"HTTP"} if case.get("transport") == "http" else set()
-    return (needed | {"every tool"} if any("tools" in one for one in steps) else needed) - have
-
-
 def load(pattern: str) -> list[dict[str, Any]]:
     cases = []
     for path in sorted((HERE / "cases").glob("*.json")):
@@ -773,9 +765,6 @@ def main() -> int:
     parser.add_argument("--only", default="", help="run the cases whose name matches this regex")
     parser.add_argument("--actor", help="add this actor to every call that names none")
     parser.add_argument("--env", action="append", default=[], help="NAME=VALUE for the server")
-    parser.add_argument(
-        "--partial", action="store_true", help="skip a case when the server lacks a tool or HTTP"
-    )
     parser.add_argument("--check-boards", action="store_true", help="compare --real and the fake")
     parser.add_argument("command", nargs="*", help="the command that starts the server")
     options = parser.parse_args()
@@ -794,24 +783,9 @@ def main() -> int:
         and case.get("account", account.kind) == account.kind
     ]
     try:
-        have: set[str] | None = None
-        if options.partial and options.command:
-            vikunja.account = accounts[0]
-            with runner.server({"admin": True}, {}) as server:
-                server.initialize()
-                have = {one["name"] for one in server.tools()}
-            # A server without HTTP says so by naming the variable. Any other stop is a failure.
-            with runner.server({"transport": "http"}, {}) as server:
-                if server.wait_for_port() or "VIKUNJA_MCP_TRANSPORT" not in server.log():
-                    have.add("HTTP")
-            if have >= {*runner.snapshot.tools, "HTTP"}:
-                raise SystemExit("The server has every tool and HTTP: run it without --partial")
         for vikunja.account, case in runs:
             name = f"{vikunja.account.kind}: {case['name']}"
-            missing = set() if have is None else lacking(case, have)
-            if missing:
-                print(f"SKIP {name}: the server lacks {', '.join(sorted(missing))}", flush=True)
-            if missing or (not vikunja.fake and not options.check_boards and needs_fake(case)):
+            if not vikunja.fake and not options.check_boards and needs_fake(case):
                 skipped += 1
                 continue
             try:

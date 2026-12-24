@@ -55,9 +55,10 @@ jobs:
           python -m pip install --disable-pip-version-check pytest==9.2.0 ruff==0.17.4
           ruff check .
           python -m pytest -q --strict-config --strict-markers tests
-      # --partial goes when the server has every tool and HTTP.
-      - name: Run the contract cases of the tools that exist
-        run: python tests/contract/run.py --partial -- "$RUNNER_TEMP/vikunja-agent-mcp"
+      - name: Run the contract cases over stdio and HTTP
+        run: |
+          python tests/contract/run.py -- "$RUNNER_TEMP/vikunja-agent-mcp"
+          python tests/contract/run.py --http -- "$RUNNER_TEMP/vikunja-agent-mcp"
 
   public-content:
     runs-on: ubuntu-24.04
