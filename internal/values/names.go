@@ -28,17 +28,18 @@ var relationKinds = map[string]string{
 	"parenttask":  "subtask",
 }
 
-// ParsePriority reads a priority name, a number from 0 to 5, or a severity name
-// of the board, in any case.
+// ParsePriority reads a severity name of the board, a priority name, or a number
+// from 0 to 5, in any case. The board can give a name such as "high" a priority
+// of its own.
 func ParsePriority(text string, severities map[string]int) (int, error) {
 	key := strings.ToLower(strings.TrimSpace(text))
-	if p, ok := priorityNames[key]; ok {
-		return p, nil
-	}
 	for name, p := range severities {
 		if strings.EqualFold(name, key) {
 			return p, nil
 		}
+	}
+	if p, ok := priorityNames[key]; ok {
+		return p, nil
 	}
 	if n, err := strconv.Atoi(key); err == nil && n >= 0 && n <= maxPriority {
 		return n, nil
@@ -59,13 +60,32 @@ func RelationKind(text string) (kind, inverse string, err error) {
 }
 
 // FoldLabel is the key of a label title: two titles with one key are one label.
-// Compatibility decomposition, no combining marks, case folded, trimmed.
+// Case, compatibility forms and optional marks make no difference.
 func FoldLabel(title string) string {
 	var b strings.Builder
+	var marked rune
 	for _, r := range norm.NFKD.String(strings.TrimSpace(title)) {
 		if !unicode.Is(unicode.Mn, r) {
-			b.WriteRune(r)
+			marked = r
+		} else if optional(marked, r) {
+			continue
 		}
+		b.WriteRune(r)
 	}
-	return cases.Fold().String(b.String())
+	return norm.NFC.String(cases.Fold().String(b.String()))
+}
+
+// optional reports whether people leave this mark of a letter out, as an accent or a vowel sign.
+// Any other mark makes another letter, such as "ポ" from "ホ" or "й" from "и".
+func optional(letter, mark rune) bool {
+	switch {
+	case unicode.Is(unicode.Variation_Selector, mark):
+		return true
+	case unicode.Is(unicode.Arabic, letter):
+		// Madda and hamza make another letter, but on alef they are often left out.
+		return letter == 'ا' || mark < 0x0653 || mark > 0x0655
+	case letter == 'е' || letter == 'Е': // Cyrillic: "ё" is often written without its dots.
+		return mark == 0x0308
+	}
+	return unicode.In(letter, unicode.Latin, unicode.Greek, unicode.Hebrew, unicode.Common) // Common has the emoji.
 }

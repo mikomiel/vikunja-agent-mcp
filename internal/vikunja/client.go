@@ -59,11 +59,10 @@ type Token struct {
 // Call makes the requests of one tool call. The context of each request holds the deadline.
 type Call struct {
 	client *Client
-	// token returns the current token. It is asked again after Vikunja refused the last one.
-	token func() (Token, error)
+	token  Token
 }
 
-func (c *Client) Call(token func() (Token, error)) *Call { return &Call{client: c, token: token} }
+func (c *Client) Call(token Token) *Call { return &Call{client: c, token: token} }
 
 // Get reads a route into out. Rich text comes as the HTML that Vikunja stores.
 func (c *Call) Get(ctx context.Context, route Route, query url.Values, out any) error {
@@ -123,31 +122,11 @@ func (c *Call) request(ctx context.Context, route Route, query url.Values, body 
 			return nil, fmt.Errorf("encode the body of %s: %w", route, err)
 		}
 	}
-	token, err := c.currentToken()
-	if err != nil {
-		return nil, err
-	}
-	content, err := c.send(ctx, route, query, payload, token)
-	if !isUnauthorized(err) {
-		return content, err
-	}
-	// Vikunja does nothing for a token that it refuses, so a write may be sent again too.
-	if token, err = c.currentToken(); err != nil {
-		return nil, err
-	}
-	content, err = c.send(ctx, route, query, payload, token)
+	content, err := c.send(ctx, route, query, payload)
 	if isUnauthorized(err) {
-		return nil, c.explain(ctx, err, route, query, token)
+		return nil, c.explain(ctx, err, route, query)
 	}
 	return content, err
-}
-
-func (c *Call) currentToken() (Token, error) {
-	token, err := c.token()
-	if err != nil {
-		return Token{}, &Error{Kind: NoToken, Message: err.Error()}
-	}
-	return token, nil
 }
 
 func isUnauthorized(err error) bool {
@@ -155,7 +134,7 @@ func isUnauthorized(err error) bool {
 	return errors.As(err, &failed) && failed.Status == http.StatusUnauthorized
 }
 
-func (c *Call) send(ctx context.Context, route Route, query url.Values, payload []byte, token Token) ([]byte, error) {
+func (c *Call) send(ctx context.Context, route Route, query url.Values, payload []byte) ([]byte, error) {
 	limited, cancel := context.WithTimeout(ctx, c.client.timeout)
 	defer cancel()
 	target := c.client.base + "/api/v2" + route.Path
@@ -170,7 +149,7 @@ func (c *Call) send(ctx context.Context, route Route, query url.Values, payload 
 	if err != nil {
 		return nil, fmt.Errorf("prepare %s: %w", route, err)
 	}
-	request.Header.Set("Authorization", "Bearer "+token.Value)
+	request.Header.Set("Authorization", "Bearer "+c.token.Value)
 	request.Header.Set("Accept", "application/json")
 	if payload != nil {
 		media := "application/json"
@@ -191,16 +170,32 @@ func (c *Call) send(ctx context.Context, route Route, query url.Values, payload 
 		limit = maxErrorBody
 	}
 	content, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
+	if refused { // Also when the rest of the answer got lost: the status says enough.
+		if err != nil {
+			content = nil // It can end inside of a repeated token.
+		}
+		return nil, refusal(route, response, without(c.token, content))
+	}
 	switch {
 	case err != nil:
 		return nil, c.unreachable(ctx, route, err)
-	case refused:
-		// A proxy can repeat the request in its error page.
-		return nil, refusal(route, response, bytes.ReplaceAll(content, []byte(token.Value), []byte("[token]")))
 	case int64(len(content)) > limit:
 		return nil, &Error{Kind: TooLarge, Message: fmt.Sprintf("Vikunja answered %s with more than %d MiB", route, maxBody>>20)}
 	}
 	return content, nil
+}
+
+// without takes the token out of a refusal: a proxy can repeat the request in its error page. JSON can
+// write any letter as an escape, so it is first written again without them. Of a text with escapes
+// that is no JSON, or not all of it, nothing is left.
+func without(token Token, content []byte) []byte {
+	plain := jsontext.Value(bytes.Clone(content))
+	if plain.Format(jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true)) == nil {
+		content = plain
+	} else if bytes.ContainsRune(content, '\\') {
+		return nil
+	}
+	return bytes.ReplaceAll(content, []byte(token.Value), []byte("[token]"))
 }
 
 func refusal(route Route, response *http.Response, content []byte) *Error {
@@ -233,22 +228,22 @@ func (c *Call) unreachable(ctx context.Context, route Route, err error) *Error {
 
 // explain says why a token was refused. Vikunja answers 401 to a token that is not valid and to one
 // that lacks a permission, so the reason takes one more request.
-func (c *Call) explain(ctx context.Context, cause error, route Route, query url.Values, token Token) error {
+func (c *Call) explain(ctx context.Context, cause error, route Route, query url.Values) error {
 	var failed *Error
 	if !errors.As(cause, &failed) {
 		return cause
 	}
 	explained := *failed
-	content, err := c.send(ctx, testToken, nil, nil, token)
+	content, err := c.send(ctx, testToken, nil, nil)
 	var held struct {
 		Permissions map[string][]string `json:"permissions"`
 	}
 	switch {
 	case isUnauthorized(err):
-		explained.Message += fmt.Sprintf(". The API token %s is not valid: it is wrong, expired or disabled", token.Name)
+		explained.Message += fmt.Sprintf(". The API token %s is not valid: it is wrong, expired or disabled", c.token.Name)
 	case err != nil || json.Unmarshal(content, &held) != nil:
 		explained.Message += fmt.Sprintf(". The API token %s is not valid or lacks the permission %s",
-			token.Name, strings.Join(route.permissions(query), " and "))
+			c.token.Name, strings.Join(route.permissions(query), " and "))
 	default:
 		missing := slices.DeleteFunc(route.permissions(query), func(one string) bool {
 			group, name, _ := strings.Cut(one, ".")
@@ -259,7 +254,8 @@ func (c *Call) explain(ctx context.Context, cause error, route Route, query url.
 		}
 		explained.Message += fmt.Sprintf(". The API token %s is valid but lacks the permission %s. "+
 			"The permissions of a token are fixed when it is created, so make a new one",
-			token.Name, strings.Join(missing, " and "))
+			c.token.Name, strings.Join(missing, " and "))
 	}
+	explained.Message += ". The server reads a token only at its start: restart the server after you replace it"
 	return &explained
 }

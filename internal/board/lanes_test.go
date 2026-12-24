@@ -22,7 +22,7 @@ func TestALaneOfThePolicyIsATitle(t *testing.T) {
 		fmt.Fprint(w, `{"items":[{"id":8,"view_kind":"kanban"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
 	}))
 	defer upstream.Close()
-	s := &Session{Call: vikunja.NewClient(upstream.URL, 20*time.Second).Call(func() (vikunja.Token, error) { return vikunja.Token{}, nil })}
+	s := &Session{Call: vikunja.NewClient(upstream.URL, 20*time.Second).Call(vikunja.Token{})}
 	for _, one := range []struct {
 		name               string
 		ofCaller, ofPolicy int64 // 0 means an error.
@@ -41,6 +41,19 @@ func TestALaneOfThePolicyIsATitle(t *testing.T) {
 		lane, err = s.PolicyLane(t.Context(), 7, one.name)
 		if lane.ID != one.ofPolicy || (err != nil) != (one.ofPolicy == 0) {
 			t.Errorf("the policy gets %d and %v for %q, want %d", lane.ID, err, one.name, one.ofPolicy)
+		}
+	}
+}
+
+func TestLaneKey(t *testing.T) {
+	for _, same := range [][2]string{{"To-Do", "to do"}, {"\u26a0\ufe0f Bloqué", "bloque"}, {"\u3299\ufe0f", "\u3299"}, {"Отчёты", "отчеты"}, {"!?", "!?"}} {
+		if laneKey(same[0]) != laneKey(same[1]) {
+			t.Errorf("%q and %q are two lanes", same[0], same[1])
+		}
+	}
+	for _, other := range [][2]string{{"ホスト", "ポスト"}, {"กิ", "กี"}, {"कि", "का"}, {"май", "маи"}} {
+		if laneKey(other[0]) == laneKey(other[1]) {
+			t.Errorf("%q and %q are one lane", other[0], other[1])
 		}
 	}
 }

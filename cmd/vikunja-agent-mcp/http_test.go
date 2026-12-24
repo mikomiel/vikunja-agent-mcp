@@ -22,7 +22,7 @@ const hello = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":` +
 	`{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}`
 
 func TestOnlyTheTokenOpensTheServer(t *testing.T) {
-	server, _, err := newServer(empty, slog.New(slog.DiscardHandler))
+	server, _, err := newServer(from(nil), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func (reached) Addr() net.Addr { return &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1),
 
 // The settings see only the name of the host, and localhost can resolve to any address.
 func TestAnAddressThatOthersReachNeedsAToken(t *testing.T) {
-	server, settings, err := newServer(empty, slog.New(slog.DiscardHandler))
+	server, settings, err := newServer(from(nil), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestAnAddressThatOthersReachNeedsAToken(t *testing.T) {
 }
 
 func TestOnlyASmallPostIsTaken(t *testing.T) {
-	server, _, err := newServer(empty, slog.New(slog.DiscardHandler))
+	server, _, err := newServer(from(nil), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,8 +139,8 @@ func TestOnlyASmallPostIsTaken(t *testing.T) {
 func TestAnAnswerHasTheTimeOfTheLongestCall(t *testing.T) {
 	settings := config.Settings{Deadline: time.Minute, Timeout: 2 * time.Minute}
 	serving := newHTTPServer(nil, settings, slog.New(slog.DiscardHandler))
-	// A write that gets a 401 is sent once more, and after a second 401 the token is tested.
-	if longest := settings.Deadline + 3*settings.Timeout; serving.WriteTimeout <= longest {
+	// After a write that gets a 401, the token is tested.
+	if longest := settings.Deadline + 2*settings.Timeout; serving.WriteTimeout <= longest {
 		t.Errorf("the server writes for %s, and a call takes up to %s", serving.WriteTimeout, longest)
 	}
 }
@@ -159,9 +159,9 @@ func TestStopLetsACallInFlightFinish(t *testing.T) {
 		fmt.Fprint(w, `{"id":99}`)
 	}))
 	t.Cleanup(upstream.Close)
-	server, settings, err := newServer(func(name string) string {
-		return map[string]string{"VIKUNJA_URL": upstream.URL, "VIKUNJA_TOKEN": "synthetic-token", "VIKUNJA_DEADLINE": "0.5"}[name]
-	}, slog.New(slog.DiscardHandler))
+	server, settings, err := newServer(from(map[string]string{
+		"VIKUNJA_URL": upstream.URL, "VIKUNJA_TOKEN": "synthetic-token", "VIKUNJA_DEADLINE": "2",
+	}), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestStopLetsACallInFlightFinish(t *testing.T) {
 			t.Fatal("the server still listens")
 		}
 	}
-	time.Sleep(time.Second) // Longer than the deadline of the call.
+	time.Sleep(2 * time.Second) // The deadline of the call is over then.
 	close(release)
 	if err := <-answered; err != nil {
 		t.Errorf("the call in flight: %v", err)
