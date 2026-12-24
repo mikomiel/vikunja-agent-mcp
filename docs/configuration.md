@@ -12,9 +12,9 @@ The server needs Vikunja 2.7.1 or later and is tested with 2.9.1. It reads envir
 | `VIKUNJA_TZ` | `UTC` | Time zone for dates without one, such as `Europe/Berlin` |
 | `VIKUNJA_TIMEOUT` | `30` | Seconds without an answer from Vikunja before one request fails |
 | `VIKUNJA_DEADLINE` | `60` | Seconds for one tool call, over all of its requests |
-| `VIKUNJA_MCP_PINNED_PROJECT` | none | Limit every tool to this project (id, identifier or title) |
+| `VIKUNJA_MCP_PINNED_PROJECT` | none | Limit the tools to the tasks of this project (id, identifier or title). The [titles of all labels](../README.md#security) stay visible |
 | `VIKUNJA_MCP_PINNED_ACTOR` | none | Act as this actor in every call |
-| `VIKUNJA_MCP_ADMIN_TOOLS` | `false` | Offer the tools that create and share projects and manage teams |
+| `VIKUNJA_MCP_ADMIN_TOOLS` | `false` | Offer the tools that create and share projects and manage teams. `create_project_if_missing` of `vikunja_create_task` does not depend on it, but on the [token](#token-permissions) |
 | `VIKUNJA_MCP_CONFIG` | none | Path to the config file |
 | `VIKUNJA_MCP_TRANSPORT` | `stdio` | `stdio` or [`http`](../README.md#http) |
 | `VIKUNJA_MCP_HOST` | `127.0.0.1` | Address that the HTTP server listens on |
@@ -134,8 +134,10 @@ With `VIKUNJA_MCP_ADMIN_TOOLS` turned on, add:
 | `teams` | `create`, `read_all` |
 | `teams_members` | `create`, `delete` |
 
+`create_project_if_missing` of `vikunja_create_task` needs `projects`, `create` as well, with or without the admin tools. Without that permission no call can make a project.
+
 `other`, `user` lets the server read the account the token belongs to. Do not tick the rest of `other`.
 
 The server reads a task reference such as `DEMO-12` with `projects`, `tasks_by_index`. The permissions of a token are fixed when it is created: to add one, make a new token.
 
-Vikunja answers 401 for a missing permission as well as for a bad token. The server then checks the token and says which of the two it is, and names the missing permission.
+Vikunja answers 401 for a missing permission as well as for a bad token. The server then checks the token and says which of the two it is, and names the missing permission. When that check fails too, it names both reasons.

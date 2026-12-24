@@ -12,9 +12,9 @@ The tool names, argument names and result fields are those of the server that th
 8. A list reply without its total, or with fewer rows than the total, is an error and not a short success.
 9. `create_project_if_missing` creates a project only after a complete lookup found none.
 10. A pinned project that was replaced is looked up again.
-11. `vikunja_list_projects` shows archived projects with `include_archived`.
-12. The tools that create and share projects and manage teams are off unless `VIKUNJA_MCP_ADMIN_TOOLS` is on.
-13. A refused request names the permission that the token lacks, or says that the token is not valid.
+11. `vikunja_list_projects` shows archived projects with `include_archived`. A server with a pinned project ignores it.
+12. The tools that create and share projects and manage teams are off unless `VIKUNJA_MCP_ADMIN_TOOLS` is on. `create_project_if_missing` of `vikunja_create_task` works without it.
+13. A refused request names the permission that the token lacks, or says that the token is not valid. When the server cannot find out which of the two it is, it names both.
 14. A task without a project goes to the pinned project or to the Inbox of the actor, never to another board or Inbox.
 15. `vikunja_move_task` refuses a task of another project than the one whose lanes it would use. Name the project of the task.
 16. `vikunja_find_duplicates` takes `title` and returns up to 10 open bugs that share words with it in their title or description, the closest first. It uses no classifier, so `p_duplicate`, `title_similarity`, `model`, `checked` and `unanswered_pairs` are gone. Each entry has a `score`, which only serves to compare the entries of one answer. `next_offset` is left out on the last page. The default label comes from the config file, and the result has `actor`. `vikunja_file_bug` names up to 3 such bugs in `possible_duplicates`. All of these are leads to check, no verdict.

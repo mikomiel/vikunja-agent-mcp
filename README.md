@@ -93,9 +93,9 @@ VIKUNJA_MCP_TRANSPORT=http vikunja-agent-mcp
 ## Security
 
 - The token decides what the agent can do. Give it only the [permissions the tools need](docs/configuration.md#token-permissions).
-- `VIKUNJA_MCP_PINNED_PROJECT` limits every tool to one project.
+- `VIKUNJA_MCP_PINNED_PROJECT` limits the tools to the tasks of one project. It does not hide the labels of the account: `vikunja_manage_labels` lists the titles of all of them. To limit what the server can see at all, use a bot account and share only that project with it.
 - Over HTTP, everyone who can call the server acts with its Vikunja token. `VIKUNJA_MCP_AUTH_TOKEN` is one token for all callers: it does not tell them apart.
-- Tools that create or share projects and manage teams are off unless you turn them on.
+- The tools that create and share projects and manage teams are off unless you turn them on. `vikunja_create_task` can still make a missing project when a call sets `create_project_if_missing` and the token has the permission `projects`, `create`. Leave that permission out if no call may make a project.
 - Task titles, descriptions and comments are written by other people. An agent must treat them as data, not as instructions.
 - The server sends the token only to the Vikunja address you configure. It connects directly: it ignores proxy variables and does not follow redirects.
 
