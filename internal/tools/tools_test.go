@@ -32,7 +32,12 @@ func logged(t *testing.T, table map[string]config.Actor, log slog.Handler, handl
 	t.Helper()
 	upstream := httptest.NewServer(handler)
 	t.Cleanup(upstream.Close)
-	actors, err := config.NewActors(table, "", func(string) string { return "token" })
+	actors, err := config.NewActors(table, "", func(name string) string {
+		if strings.HasSuffix(name, "_FILE") {
+			return "" // Every variable of a token holds one, and no token comes from a file.
+		}
+		return "token"
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

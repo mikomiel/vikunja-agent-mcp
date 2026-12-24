@@ -59,11 +59,15 @@ var whoami = tool[struct{}, whoamiResult]{
 		if err != nil {
 			return whoamiResult{}, err
 		}
+		source := "environment"
+		if s.Actor.TokenFile != "" {
+			source = "file"
+		}
 		return whoamiResult{
 			Username:        s.Actor.Username,
 			DisplayName:     s.Actor.DisplayName,
 			SecretKey:       token.Name,
-			TokenSource:     "environment",
+			TokenSource:     source,
 			TokenLength:     len(token.Value),
 			ProjectsVisible: len(projects),
 			URL:             s.Settings.URL,

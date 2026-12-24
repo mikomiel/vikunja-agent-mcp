@@ -69,8 +69,20 @@ func Load(getenv func(string) string) (Settings, error) {
 	if _, err := strconv.ParseUint(port, 10, 16); err != nil {
 		return Settings{}, fmt.Errorf("VIKUNJA_MCP_PORT must be a port number, not %q", port)
 	}
+	// A token file that gives no token stops the start, so the server never runs without the token
+	// that somebody configured.
+	path, err := tokenFile(getenv, "VIKUNJA_MCP_AUTH_TOKEN", "VIKUNJA_MCP_AUTH_TOKEN_FILE")
+	if err != nil {
+		return Settings{}, err
+	}
+	if path != "" {
+		if settings.AuthToken, err = readToken(path); err != nil {
+			return Settings{}, fmt.Errorf("VIKUNJA_MCP_AUTH_TOKEN_FILE: %w", err)
+		}
+	}
 	if settings.HTTP && !isLoopback(host) && settings.AuthToken == "" {
-		return Settings{}, fmt.Errorf("VIKUNJA_MCP_HOST is %s, which others can reach: set VIKUNJA_MCP_AUTH_TOKEN", host)
+		return Settings{}, fmt.Errorf("VIKUNJA_MCP_HOST is %s, which others can reach: "+
+			"set VIKUNJA_MCP_AUTH_TOKEN or VIKUNJA_MCP_AUTH_TOKEN_FILE", host)
 	}
 	settings.Address = net.JoinHostPort(host, port)
 	return settings, nil

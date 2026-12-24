@@ -8,6 +8,7 @@ The server needs Vikunja 2.7.1 or later and is tested with 2.9.1. It reads envir
 |---|---|---|
 | `VIKUNJA_URL` | `http://localhost:3456` | Address of Vikunja |
 | `VIKUNJA_TOKEN` | none | API token, when the server acts as one person |
+| `VIKUNJA_TOKEN_FILE` | none | [File with that token](#tokens-from-files), instead of `VIKUNJA_TOKEN` |
 | `VIKUNJA_USERNAME` | none | Vikunja username of that person |
 | `VIKUNJA_TZ` | `UTC` | Time zone for dates without one, such as `Europe/Berlin` |
 | `VIKUNJA_TIMEOUT` | `30` | Seconds without an answer from Vikunja before one request fails |
@@ -20,6 +21,7 @@ The server needs Vikunja 2.7.1 or later and is tested with 2.9.1. It reads envir
 | `VIKUNJA_MCP_HOST` | `127.0.0.1` | Address that the HTTP server listens on |
 | `VIKUNJA_MCP_PORT` | `8000` | Port that the HTTP server listens on |
 | `VIKUNJA_MCP_AUTH_TOKEN` | none | Token that every HTTP request must send; [required outside loopback](../README.md#http) |
+| `VIKUNJA_MCP_AUTH_TOKEN_FILE` | none | [File with that token](#tokens-from-files), instead of `VIKUNJA_MCP_AUTH_TOKEN` |
 
 A write that was already sent waits for its answer also after a cancel or after the deadline of the call, for up to `VIKUNJA_TIMEOUT` more; after a 401 each further request has its own `VIKUNJA_TIMEOUT`. If that time runs out too, the change can still land later and overwrite a newer one, so read the task before you try again.
 
@@ -28,6 +30,25 @@ Vikunja keeps the `updated` time of a task to the second, so `if_unchanged_since
 A task that repeats stays open after `vikunja_complete_task` and gets its next dates, so do not repeat a call that succeeded.
 
 The server connects to `VIKUNJA_URL` directly: it ignores proxy variables and does not follow redirects. If Vikunja answers only through a redirect, set the final address.
+
+## Tokens from files
+
+Each token can also come from a file, such as a Docker or Kubernetes secret or a systemd credential. On a host that you share with other people or services, use a file: a process with enough rights can read the environment of another process.
+
+| Token | Environment variable | File |
+|---|---|---|
+| Vikunja, one person | `VIKUNJA_TOKEN` | `VIKUNJA_TOKEN_FILE` |
+| Vikunja, an actor of the config file | `token_env` | `token_file` |
+| HTTP clients | `VIKUNJA_MCP_AUTH_TOKEN` | `VIKUNJA_MCP_AUTH_TOKEN_FILE` |
+
+The file holds only the token, at most 4 KiB; white space around it is ignored. A relative path starts at the working directory of the server, as for `VIKUNJA_MCP_CONFIG`. The server reads the file once, at the start, so restart it after a new token. A named pipe without a writer holds the start until somebody writes to it. Give one source for each token: with a variable and a file, or with `token_env` and `token_file` in one actor, the server does not start.
+
+When a file cannot be read, is empty or is too large:
+
+- For `VIKUNJA_MCP_AUTH_TOKEN_FILE`, the server does not start, so it never runs without the token that you configured.
+- For a Vikunja token, the server starts, logs an error that names the setting, and every call for that actor fails. The other actors work.
+
+A server with `VIKUNJA_MCP_PINNED_ACTOR` reads only the file of that actor. With an `[actors]` table, `VIKUNJA_TOKEN_FILE` is not read: use `token_file`.
 
 ## Config file
 
@@ -70,6 +91,10 @@ priority = 1
 [actors.alex]
 username = "alex"
 token_env = "VIKUNJA_TOKEN_ALEX"
+
+[actors.sam]
+username = "sam"
+token_file = "/run/secrets/vikunja_sam"
 ```
 
 In `[severities.<name>]`, `priority` is required and `lane` is optional. Without a `[severities]` table the severities are `P0` to `P3` with priorities 4 to 1. A table of your own replaces all of them, and each severity needs its own priority from 1 to 5.
@@ -80,7 +105,7 @@ A lane whose title is the name of a severity, or its `lane`, is the lane of that
 
 ### More than one person
 
-With an `[actors]` table, each entry names in `token_env` the environment variable that holds that person's token; `username` and `display_name` are optional. The file holds no token. Two entries may name the same variable, for example when one bot serves several people. A call names the person in `actor`; with one entry, `actor` can be left out.
+With an `[actors]` table, each entry names that person's token: in `token_env` the environment variable that holds it, or in `token_file` the [file](#tokens-from-files) that holds it. `username` and `display_name` are optional. The config file holds no token. Two entries may name the same variable or file, for example when one bot serves several people. A call names the person in `actor`; with one entry, `actor` can be left out.
 
 ## Accounts
 

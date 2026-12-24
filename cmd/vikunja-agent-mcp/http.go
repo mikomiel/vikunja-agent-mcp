@@ -66,7 +66,8 @@ func serveHTTP(ctx context.Context, listener net.Listener, server *mcp.Server, s
 	address, ok := listener.Addr().(*net.TCPAddr)
 	exposed := !ok || !address.IP.IsLoopback()
 	if exposed && settings.AuthToken == "" {
-		return errors.Join(fmt.Errorf("the server would listen on %s, which others can reach: set VIKUNJA_MCP_AUTH_TOKEN",
+		return errors.Join(fmt.Errorf("the server would listen on %s, which others can reach: "+
+			"set VIKUNJA_MCP_AUTH_TOKEN or VIKUNJA_MCP_AUTH_TOKEN_FILE",
 			listener.Addr()), listener.Close())
 	}
 	serving := newHTTPServer(server, settings, log)
