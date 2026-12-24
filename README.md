@@ -95,11 +95,25 @@ VIKUNJA_MCP_TRANSPORT=http vikunja-agent-mcp
 }
 ```
 
-- With `VIKUNJA_MCP_AUTH_TOKEN` set, every request needs `Authorization: Bearer <that token>`, on loopback too. Without it, every program on the machine can use the server.
+- With `VIKUNJA_MCP_AUTH_TOKEN` set, every request but [`GET /healthz`](#health-and-readiness) needs `Authorization: Bearer <that token>`, on loopback too. Without it, every program on the machine can use the server.
 - Without `VIKUNJA_MCP_AUTH_TOKEN`, the server starts only when `VIKUNJA_MCP_HOST` is `localhost` or a loopback IP address and the address that it then listens on is loopback.
 - `VIKUNJA_MCP_AUTH_TOKEN_FILE` gives the same token [as a file](docs/configuration.md#tokens-from-files). Prefer a file on a host that you share with other people or services.
 - The server speaks plain HTTP. Outside loopback, put a proxy with TLS in front of it.
 - On a loopback address, the server answers 403 to a request whose `Host` header is not a loopback name. A proxy on the same machine has to send one, such as `127.0.0.1:8000`.
+
+### Health and readiness
+
+The HTTP transport has two routes for a monitor:
+
+| Route | Token | Answer | What it proves |
+|---|---|---|---|
+| `GET /healthz` | none | 200 `ok` | The process serves HTTP. It does not ask Vikunja, so it says nothing about the address or the API tokens |
+| `GET /readyz` | as `/mcp` | 200 `ok`, or 503 with a [code](docs/configuration.md#log) | Vikunja answers at `VIKUNJA_URL` and takes each API token that the server can act with. It does not check the permissions of a token |
+
+- Use `/healthz` to decide on a restart. A failed `/readyz` is a reason for an alert, not for a restart: a restart does not renew a token or bring Vikunja back.
+- `/readyz` asks Vikunja once for each token, waits at most 10 seconds and keeps the answer for 30 seconds, so frequent probes add no load. A change can take that long to show.
+- The body of a failed `/readyz` is only the code, such as `token` (an actor has no token), `http_401`, `network` or `timeout`. The [log](docs/configuration.md#log) names the setting of the token.
+- The rule about the `Host` header above applies to both routes. A probe of `http://127.0.0.1:8000/healthz` or `http://localhost:8000/healthz` passes it.
 
 ## Security
 

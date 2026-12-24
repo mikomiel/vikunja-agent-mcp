@@ -69,8 +69,14 @@ func run(ctx context.Context, arguments []string, environment config.Environment
 	return nil
 }
 
+// service is the MCP server, and what the HTTP routes beside it ask.
+type service struct {
+	*mcp.Server
+	ready *readiness
+}
+
 // newServer reads the configuration and refuses a wrong one before a client sees the server.
-func newServer(environment config.Environment, log *slog.Logger) (*mcp.Server, config.Settings, error) {
+func newServer(environment config.Environment, log *slog.Logger) (*service, config.Settings, error) {
 	settings, err := config.Load(environment)
 	if err != nil {
 		return nil, settings, err
@@ -86,14 +92,16 @@ func newServer(environment config.Environment, log *slog.Logger) (*mcp.Server, c
 	for _, problem := range actors.Unusable() {
 		log.Error("no API token from a file, so every call for that actor fails", "error", problem)
 	}
+	client := vikunja.NewClient(settings.URL, settings.Timeout)
 	server, err := tools.NewServer(&mcp.Implementation{Name: name, Version: version()}, tools.Backend{
 		Settings: settings,
 		Policy:   policy,
 		Actors:   actors,
-		Client:   vikunja.NewClient(settings.URL, settings.Timeout),
+		Client:   client,
 		Log:      log,
 	})
-	return server, settings, err
+	ready := &readiness{actors: actors, client: client, log: log, keep: readyFor, deadline: readyDeadline}
+	return &service{server, ready}, settings, err
 }
 
 // version is the release that Go recorded in this program: the tag for `go install` and for a
