@@ -432,7 +432,8 @@ func longestRun(s string, c rune) int {
 
 func code(n *html.Node) block {
 	class := attr(n, "class")
-	if c := n.FirstChild; c != nil && c.Data == "code" {
+	// A mark around the block stands between the pre and its code.
+	for c := n.FirstChild; c != nil; c = c.FirstChild {
 		class += " " + attr(c, "class")
 	}
 	language := ""
