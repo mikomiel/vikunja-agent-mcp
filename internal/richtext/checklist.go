@@ -241,10 +241,13 @@ func WriteOver(previousHTML, markdownText string) string {
 			kept[i], ids[t.Text] = queue[0], queue[1:]
 		}
 	}
-	for i, t := range slices.Backward(items) {
+	var b strings.Builder
+	done := 0
+	for i, t := range items {
 		if kept[i] != "" {
-			out = out[:t.end-1] + ` data-task-id="` + html.EscapeString(kept[i]) + `"` + out[t.end-1:]
+			b.WriteString(out[done:t.end-1] + ` data-task-id="` + html.EscapeString(kept[i]) + `"`)
+			done = t.end - 1
 		}
 	}
-	return out
+	return b.String() + out[done:]
 }

@@ -2,6 +2,7 @@ package richtext_test
 
 import (
 	"encoding/json"
+	"math/rand"
 	"os"
 	"regexp"
 	"slices"
@@ -178,8 +179,8 @@ func written(t *testing.T, markdown string) string {
 
 var tags = regexp.MustCompile(`</?(p|u|sub|sup|mark|span|table|tbody|tr|th|td|div|blockquote)\b[^>]*>`)
 
-// The parser takes 512 nested elements. Deeper Markdown is stored as typed, not
-// as HTML that reads back as bare text.
+// Markdown beyond the depth limit is stored as typed, not as HTML that reads
+// back as bare text.
 func TestTooDeepMarkdownStaysAsTyped(t *testing.T) {
 	for name, markdown := range map[string]string{
 		"emphasis": strings.Repeat("**", 600) + "a" + strings.Repeat("**", 600),
@@ -343,6 +344,37 @@ func TestDeepNestingKeepsTheText(t *testing.T) {
 	document := strings.Repeat("<div>", 600) + "<p>deep words</p>" + strings.Repeat("</div>", 600)
 	if got := richtext.ToMarkdown(document); got != "deep words" {
 		t.Errorf("got %q", got)
+	}
+}
+
+// Tags without a partner part the words as they do in a browser: two lines never
+// become one word.
+func TestReadPartsWordsLikeABrowser(t *testing.T) {
+	names := strings.Fields("p div ul ol li h2 h3 blockquote pre strong em s br hr")
+	random := rand.New(rand.NewSource(1))
+	signs := strings.NewReplacer("*", "", "~", "")
+	for range 20000 {
+		var b strings.Builder
+		for i := range 2 + random.Intn(7) {
+			name := names[random.Intn(len(names))]
+			b.WriteString([]string{"<" + name + ">", "</" + name + ">", ""}[random.Intn(3)] + "w" + strconv.Itoa(i))
+		}
+		var browser strings.Builder
+		for _, n := range tree(t, b.String()) {
+			if err := html.Render(&browser, n); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, want := signs.Replace(richtext.ToMarkdown(b.String())), signs.Replace(richtext.ToMarkdown(browser.String()))
+		for i := range strings.Count(b.String(), "w") {
+			word := "w" + strconv.Itoa(i)
+			if !strings.Contains(got, word) {
+				t.Fatalf("%s\nis read as %q without %s", b.String(), got, word)
+			}
+			if pair := word + "w" + strconv.Itoa(i+1); strings.Contains(got, pair) && !strings.Contains(want, pair) {
+				t.Fatalf("%s\nis read as %q, want %q", b.String(), got, want)
+			}
+		}
 	}
 }
 

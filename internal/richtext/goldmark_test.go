@@ -13,7 +13,7 @@ import (
 // outline is the tree that goldmark builds, with the facts the writer reads.
 func outline(src []byte) string {
 	var b strings.Builder
-	_ = ast.Walk(markdown.Parse(src), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+	_ = ast.Walk((&work{left: writeSteps}).parse(src), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			b.WriteByte(')')
 			return ast.WalkContinue, nil
