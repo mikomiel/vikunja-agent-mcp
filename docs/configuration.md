@@ -29,7 +29,12 @@ The server reads its settings, the config file and every token once, at the star
 
 A write that was already sent waits for its answer also after a cancel or after the deadline of the call, for up to `VIKUNJA_TIMEOUT` more; after a 401 the server makes one more request, to [test the token](#token-permissions), with its own `VIKUNJA_TIMEOUT`. If that time runs out too, the change can still land later and overwrite a newer one, so read the task before you try again.
 
-Vikunja keeps the `updated` time of a task to the second, so `if_unchanged_since` does not see a change made within the same second.
+`vikunja_get_task` returns the `updated` time of a task. `vikunja_update_task` and `vikunja_check_item` take it as `if_unchanged_since` and refuse with `conflict` when `updated` has moved since then. Without it, a new description replaces what somebody else wrote after your read. With it, a lost update is unlikely, but not ruled out, because Vikunja has no write that fails when the task changed:
+
+- A change between the check and the write is not seen.
+- A change that does not move `updated` is not seen. In Vikunja 2.9.1, a move between lanes that does not change `done` is such a change, and so is a new list of assignees that only takes people away. A call with `lane` or `assignees` can then undo it.
+- Vikunja keeps `updated` to the second, so a change in the same second as the version that you read is not seen.
+- Calls that write one description wait for each other inside one server process, not between several processes on one board. With stdio, each client starts its own process. For several agents, run one shared [HTTP server](../README.md#http).
 
 A task that repeats stays open after `vikunja_complete_task` and gets its next dates, so do not repeat a call that succeeded.
 
