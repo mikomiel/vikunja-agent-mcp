@@ -9,6 +9,7 @@ on:
       - go.mod
       - .github/workflows/release.yml
       - .github/workflows/release-wheels.yml
+      - .github/workflows/release-please.yml
 
 permissions:
   contents: read
@@ -33,4 +34,5 @@ jobs:
           python3 scripts/build_wheels.py --only linux/amd64 0.0.1 "$RUNNER_TEMP/dist"
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check --no-index "$RUNNER_TEMP"/dist/*.whl
-          test "$("$RUNNER_TEMP/venv/bin/vikunja-agent-mcp" --version)" = "vikunja-agent-mcp 0.0.1"
+          printed="$("$RUNNER_TEMP/venv/bin/vikunja-agent-mcp" --version)"
+          test "$printed" = "vikunja-agent-mcp 0.0.1"

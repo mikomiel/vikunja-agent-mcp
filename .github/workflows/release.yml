@@ -61,7 +61,8 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check --no-index \
             "$RUNNER_TEMP"/dist/*-manylinux_*_x86_64.whl
           cd "$RUNNER_TEMP"
-          test "$(venv/bin/vikunja-agent-mcp --version)" = "vikunja-agent-mcp $VERSION"
+          printed="$(venv/bin/vikunja-agent-mcp --version)"  # a failure ends the step here
+          test "$printed" = "vikunja-agent-mcp $VERSION"
 
   # Only a program that starts shows that a platform accepts a program built on another one.
   platforms:
@@ -97,7 +98,8 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check --no-index \
             dist/*-"$OS"_*_"$ARCH".whl
-          test "$("$RUNNER_TEMP/venv/bin/vikunja-agent-mcp" --version)" = "vikunja-agent-mcp $VERSION"
+          printed="$("$RUNNER_TEMP/venv/bin/vikunja-agent-mcp" --version)"
+          test "$printed" = "vikunja-agent-mcp $VERSION"
 
   # PyPI trusts this file name, so this job cannot move to a shared workflow or
   # action. It runs no code of the repository. An upload cannot be taken back, so it

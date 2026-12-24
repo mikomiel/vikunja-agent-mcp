@@ -31,13 +31,13 @@ The cost: it is a second process to install and update, and it does not cover ev
 
 ## Install
 
-The package on PyPI holds the program for Linux and macOS, on x86-64 and arm64. It needs no Python at run time. With [uv](https://docs.astral.sh/uv/):
+From version 0.1.0 on, the package on PyPI holds the program for Linux and macOS, on x86-64 and arm64. It needs no Python at run time. With [uv](https://docs.astral.sh/uv/):
 
 ```sh
 uv tool install vikunja-agent-mcp
 ```
 
-`pipx install vikunja-agent-mcp` does the same. On another platform, build it with Go 1.27.5 or later:
+`pipx install vikunja-agent-mcp` does the same. On another platform, or before 0.1.0 is released, build it with Go 1.27.5 or later:
 
 ```sh
 go install github.com/mikomiel/vikunja-agent-mcp/cmd/vikunja-agent-mcp@latest
