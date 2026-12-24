@@ -93,9 +93,9 @@ var empty = map[string]bool{
 
 // closes names the open elements that a start tag ends when they stand inside the last of within.
 var closes = map[string]struct{ names, within []string }{
-	"li": {[]string{"li", "p"}, []string{"ul", "ol", "table"}},
-	"dt": {[]string{"dt", "dd", "p"}, []string{"dl", "table"}},
-	"dd": {[]string{"dt", "dd", "p"}, []string{"dl", "table"}},
+	"li": {[]string{"li", "p"}, []string{"ul", "ol", "blockquote", "table"}},
+	"dt": {[]string{"dt", "dd", "p"}, []string{"dl", "blockquote", "table"}},
+	"dd": {[]string{"dt", "dd", "p"}, []string{"dl", "blockquote", "table"}},
 	"tr": {[]string{"caption", "colgroup", "tr"}, []string{"table"}},
 	"td": {[]string{"caption", "colgroup", "td", "th"}, []string{"table"}},
 	"th": {[]string{"caption", "colgroup", "td", "th"}, []string{"table"}},
@@ -165,18 +165,23 @@ func (t *tree) push(n *html.Node) {
 // no block, and nothing in a cell ends what is around the table. A lone "</br>"
 // is a line break and a lone "</p>" an empty paragraph.
 func (t *tree) end(name string) {
-	if marks[name] != "" {
-		for i, mark := range slices.Backward(t.marks) {
-			if mark == name {
+	mark := marks[name]
+	if mark != "" {
+		for i, open := range slices.Backward(t.marks) {
+			if open == name {
 				t.marks = slices.Delete(t.marks, i, i+1)
 				break
 			}
+		}
+		// The same mark around this one goes on, and so does its element.
+		if slices.ContainsFunc(t.marks, func(open string) bool { return marks[open] == mark }) {
+			return
 		}
 	}
 	heading := slices.Contains(headings, name)
 	for i := len(t.open) - 1; i > 0; i-- {
 		around := t.open[i].Data
-		if around == name || heading && slices.Contains(headings, around) {
+		if around == name || mark != "" && marks[around] == mark || heading && slices.Contains(headings, around) {
 			t.cut(i)
 			return
 		}

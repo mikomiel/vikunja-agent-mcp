@@ -200,6 +200,9 @@ func TestATextBeyondTheLimitKeepsItsLines(t *testing.T) {
 func TestWordsInUnusualPlacesStay(t *testing.T) {
 	for _, c := range []struct{ stored, want string }{
 		{"<ul>li<li>keep</li></ul>", "- li\n- keep"},
+		{`<b><a href="https://example.com">Read <strong>this</strong> first</a></b>`, "**[Read this first](https://example.com)**"},
+		{"<strong><code>a <b>b</b> c</code></strong> d", "**`a b c`** d"},
+		{"<ul><li>a<blockquote>b<li>c</li></blockquote></li></ul>", "- a\n  > b\n  > - c"},
 		{"<ol><li><ul></ul><p>a</p></li><li>b</li></ol>", "1. a\n2. b"},
 		{"<table>caption<tr>td<td>keep</td></tr>tr</table>", "caption\n\ntd\n\ntr\n\n| keep |\n| --- |"},
 	} {
