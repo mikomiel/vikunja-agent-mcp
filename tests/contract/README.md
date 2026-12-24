@@ -47,7 +47,10 @@ python3 tests/contract/measure.py -- ./vikunja-agent-mcp                  # 20 m
 python3 tests/contract/measure.py --delay 0.2 --only file_bug -- ./vikunja-agent-mcp
 ```
 
-Each request waits `--delay` seconds. The times compare runs on one machine only.
+Each request waits `--delay` seconds. Every column is the median of `--runs` runs; for the requests
+and the hints, an even number of runs gives the lower of the two middle values. The routes below
+the table are those of one call in a run with the median number of requests. The times compare runs
+on one machine only.
 
 ## Person and account
 

@@ -6,7 +6,9 @@ It needs Linux (/proc) and the standard library. The board is synthetic and live
 Vikunja, in this process. Every request waits --delay seconds before its answer. The fake answers
 a repeated GET from memory, so that its own work stays out of the numbers; a list therefore does
 not show what a measured write added. Each measurement starts a new server, so nothing is warm
-there. `peak` is the highest resident set of that process (VmHWM), its start included.
+there. `peak` is the highest resident set of that process (VmHWM), its start included. A column is
+the median of the runs (counts: the lower middle one); the routes are of a run with that many
+requests. A request that the fake has not logged when its server has ended is not counted.
 """
 
 import argparse
@@ -52,7 +54,11 @@ class Fake(fake_vikunja.Handler):
     def handle_request(self) -> None:
         if self.path.startswith("/_fake/"):
             return super().handle_request()
+        log = self.vikunja.requests
         time.sleep(self.delay)
+        if log is not self.vikunja.requests:  # An ended server sent it: not the next run's.
+            self.close_connection = True
+            return None
         self.key = (self.headers.get("Authorization", ""), self.path)
         if self.command == "GET" and self.key in self.cache:
             with self.vikunja.lock:
@@ -200,23 +206,27 @@ def measure_board(options: argparse.Namespace, bugs: int, home: str) -> None:
             handler.delay, rows = options.delay, []
             for _ in range(options.runs):
                 vikunja.requests = []
-                rows.append(measure(options.command, settings, tool, count))
-            made = [
-                f"{one['method']} "
-                + re.sub(r"/\d+", "/N", one["path"].split("?")[0].removeprefix("/api/v2"))
-                for one in vikunja.requests
-            ]
-            if count == 1:
-                routes.append((tool, collections.Counter(made)))
+                row = measure(options.command, settings, tool, count)  # Its server has ended.
+                made = list(vikunja.requests)
+                rows.append(row | {"requests": len(made), "made": made})
             ms, cpu, peak = (statistics.median(r[k] for r in rows) for k in ("ms", "cpu", "peak"))
-            hints = f"{min(r['hints'] for r in rows)}/{count}" if tool == "file_bug" else ""
+            requests = statistics.median_low(r["requests"] for r in rows)
+            hinted = statistics.median_low(r["hints"] for r in rows)
+            if count == 1:
+                made = [
+                    f"{one['method']} "
+                    + re.sub(r"/\d+", "/N", one["path"].split("?")[0].removeprefix("/api/v2"))
+                    for one in next(r["made"] for r in rows if r["requests"] == requests)
+                ]
+                routes.append((tool, collections.Counter(made)))
+            hints = f"{hinted}/{count}" if tool == "file_bug" else ""
             print(
-                f"| {bugs} | {tool} | {count} | {len(made)} | {ms:.0f} | {cpu:.0f} "
+                f"| {bugs} | {tool} | {count} | {requests} | {ms:.0f} | {cpu:.0f} "
                 f"| {peak:.1f} | {hints} |",
                 flush=True,
             )
     fake.shutdown()
-    print()
+    print("\nRequests of one call, in a run with the median number of requests:")
     for tool, made in routes:
         print(f"{bugs} bugs, {tool}: " + ", ".join(f"{n} x {route}" for route, n in made.items()))
 
@@ -226,7 +236,7 @@ def main() -> None:
     parser.add_argument("--delay", type=float, default=0.02, help="seconds per request (0.02)")
     parser.add_argument("--bugs", type=int, nargs="+", default=[50, 500], help="open bugs")
     parser.add_argument("--parallel", type=int, default=12, help="calls at the same time")
-    parser.add_argument("--runs", type=int, default=3, help="runs; the table has the median")
+    parser.add_argument("--runs", type=int, default=3, help="runs; each column is their median")
     parser.add_argument("--only", nargs="+", choices=TOOLS, default=TOOLS, help="tools")
     parser.add_argument("command", nargs="+", help="the command that starts the server")
     options = parser.parse_args()
