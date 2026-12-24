@@ -82,7 +82,8 @@ func ToMarkdown(document string) string {
 	return joined(r.escape("", whole, ""))
 }
 
-// plain returns the text of a document, with a line break at the edge of each block.
+// plain returns the text of a document, with a line break at the edge of each
+// block. Mentions and the names of images are text too.
 func plain(document string) string {
 	var b strings.Builder
 	z := html.NewTokenizer(strings.NewReader(document))
@@ -95,6 +96,10 @@ func plain(document string) string {
 			b.WriteString(token.Data)
 		case blockTags[token.Data], token.Data == "br":
 			b.WriteByte('\n')
+		case token.Data == "mention-user" && kind != html.EndTagToken:
+			b.WriteString("@" + attr(&html.Node{Attr: token.Attr}, "data-id"))
+		case token.Data == "img":
+			b.WriteString(attr(&html.Node{Attr: token.Attr}, "alt"))
 		}
 	}
 	return strings.TrimLeft(strings.TrimSpace("x" + emptyLines.ReplaceAllString(b.String(), "\n\n"))[1:], "\n")
@@ -116,6 +121,14 @@ func attr(n *html.Node, name string) string {
 		}
 	}
 	return ""
+}
+
+// tag is the name of an element, and empty for a text that is the same word.
+func tag(n *html.Node) string {
+	if n.Type != html.ElementNode {
+		return ""
+	}
+	return n.Data
 }
 
 var blockTags = map[string]bool{
@@ -219,7 +232,9 @@ func (r *reader) blocks(out []block, nodes iter.Seq[*html.Node]) []block {
 			if c.Data == "li" {
 				items = only(c)
 			}
-			out = append(out, r.list(c, items, avoid))
+			if list := r.list(c, items, avoid); len(list.pieces) > 0 {
+				out = append(out, list)
+			}
 		case "blockquote":
 			// The line break that indented needs before the first line is cut again.
 			quoted := indented(slices.Insert(join(r.blocks(nil, c.ChildNodes())), 0, syntax("\n")), "> ")
@@ -342,7 +357,7 @@ func (r *reader) list(n *html.Node, items iter.Seq[*html.Node], avoid byte) bloc
 			number = min(number+1, maxNumber)
 		}
 		content := only(c)
-		if c.Data == "li" {
+		if tag(c) == "li" {
 			content = c.ChildNodes()
 		}
 		task := strings.EqualFold(attr(c, "data-type"), "taskItem")
@@ -472,12 +487,12 @@ func (r *reader) table(out []block, n *html.Node) []block {
 	walk = func(n *html.Node) {
 		var cells [][]piece
 		for c := range n.ChildNodes() {
-			switch {
-			case rowGroups[c.Data], c.Data == "colgroup", c.Data == "tr":
+			switch name := tag(c); {
+			case rowGroups[name], name == "colgroup", name == "tr":
 				walk(c)
-			case n.Data == "tr" && (c.Data == "td" || c.Data == "th"):
+			case n.Data == "tr" && (name == "td" || name == "th"):
 				cells = append(cells, r.cell(c))
-			case c.Data == "caption":
+			case name == "caption":
 				out = r.blocks(out, c.ChildNodes())
 			default:
 				out = r.blocks(out, only(c))

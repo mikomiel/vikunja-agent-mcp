@@ -196,6 +196,28 @@ func TestATextBeyondTheLimitKeepsItsLines(t *testing.T) {
 	}
 }
 
+// Some words of a document are the name of a tag, stand in an attribute or follow an empty list.
+func TestWordsInUnusualPlacesStay(t *testing.T) {
+	for _, c := range []struct{ stored, want string }{
+		{"<ul>li<li>keep</li></ul>", "- li\n- keep"},
+		{"<ol><li><ul></ul><p>a</p></li><li>b</li></ol>", "1. a\n2. b"},
+		{"<table>caption<tr>td<td>keep</td></tr>tr</table>", "caption\n\ntd\n\ntr\n\n| keep |\n| --- |"},
+	} {
+		if got := richtext.ToMarkdown(c.stored); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.stored, got, c.want)
+		}
+	}
+	const one = `<p>ask <mention-user data-id="alex"></mention-user><img src="https://example.com/a.png" alt="plan"></p>`
+	for name, filler := range map[string]string{
+		"much text":   strings.Repeat("a", maxText+1),
+		"much markup": strings.Repeat("<span></span>", 4*maxText/13+1),
+	} {
+		if got := richtext.ToMarkdown(one + filler); !strings.HasPrefix(got, "ask @alexplan") {
+			t.Errorf("%s: got %.40q", name, got)
+		}
+	}
+}
+
 // character is one character of a document and the formatting it stands in.
 type character struct {
 	r     rune
