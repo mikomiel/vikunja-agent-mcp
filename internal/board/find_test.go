@@ -126,3 +126,31 @@ func TestAnIDThatCannotBeReadOnALongList(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+// A project that cannot be read by its id can still be the board, whose labels are limited.
+func TestTheBoardThatCannotBeReadByItsID(t *testing.T) {
+	for _, total := range []int{1, 1001} {
+		s, _ := found(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/v2/projects/3":
+				w.WriteHeader(http.StatusForbidden)
+			case "/api/v2/projects": // The board is in the first page.
+				number, _ := strconv.Atoi(r.URL.Query().Get("page"))
+				rows := []string{`{"id":3,"title":"Demo"}`}
+				for id := 2; total > 1 && id <= 50; id++ {
+					rows = append(rows, fmt.Sprintf(`{"id":%d,"title":"other"}`, 50*number+id))
+				}
+				fmt.Fprintf(w, `{"items":[%s],"page":%d,"per_page":50,"total":%d,"total_pages":%d}`,
+					strings.Join(rows, ","), number, total, (total+49)/50)
+			default:
+				fmt.Fprint(w, `{"items":[],"page":1,"per_page":50,"total":0,"total_pages":0}`)
+			}
+		})
+		s.Policy.Project, s.Policy.Labels.Allowed = "Demo", []string{"docs"}
+		labels, err := s.Labels(t.Context(), 3, []string{"other"})
+		failed, _ := errors.AsType[*Error](err)
+		if total == 1 && (failed == nil || failed.Code() != Refused) || total > 1 && !errors.Is(err, ErrTooManyProjects) {
+			t.Errorf("%d projects: got %v and %v", total, labels, err)
+		}
+	}
+}

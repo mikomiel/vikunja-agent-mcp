@@ -98,8 +98,11 @@ func (s *Session) IsBoard(ctx context.Context, id int64) (bool, error) {
 	// A name is compared with the project itself, so the rules hold without the list. The id 0 is a
 	// project that is still to be made.
 	if _, numbered := args.Ref(s.Policy.Project).ID(); !numbered && s.Settings.PinnedProject == "" && id != 0 {
-		one, found, err := s.openByID(ctx, id)
-		return found && len(named([]vikunja.Project{one}, s.Policy.Project)) > 0, err
+		one, found, err := s.projectByID(ctx, id)
+		if err != nil || found {
+			return found && !one.IsArchived && len(named([]vikunja.Project{one}, s.Policy.Project)) > 0, err
+		}
+		// A project that cannot be read can still be the board, which then only the list can tell.
 	}
 	found, err := s.OfPolicy(ctx)
 	return slices.ContainsFunc(found, func(one vikunja.Project) bool { return one.ID == id }), err
@@ -349,14 +352,18 @@ func (s *Session) person(ctx context.Context, projectID int64, name string, know
 			return none, err
 		}
 	}
-	meant := s.Actors.Usernames(name, Usernames(seen))
-	// The search for a name of an actor does not have to find the account of that actor.
-	if len(meant) == 1 && meant[0] != name && has(meant[0]) < 0 {
-		if err := search(meant[0]); err != nil {
-			return none, err
+	// The search for a name of an actor does not have to find the account of that actor, and an account
+	// in another case counts only when the username of the actor is not found.
+	if has(name) < 0 {
+		for _, username := range s.Actors.Usernames(name, nil) {
+			if username != name && has(username) < 0 {
+				if err := search(username); err != nil {
+					return none, err
+				}
+			}
 		}
-		meant = s.Actors.Usernames(name, Usernames(seen))
 	}
+	meant := s.Actors.Usernames(name, Usernames(seen))
 	if len(meant) > 1 {
 		return none, Fail(Ambiguous, "%q can mean several accounts: %s. Give the username as it is written",
 			name, strings.Join(meant, ", "))

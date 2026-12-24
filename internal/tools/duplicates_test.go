@@ -6,10 +6,17 @@ import (
 	json "encoding/json/v2"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mikomiel/vikunja-agent-mcp/internal/board"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/config"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
 )
 
 func TestFindsABugByItsDescription(t *testing.T) {
@@ -59,6 +66,32 @@ func TestASearchThatTakesTooLong(t *testing.T) {
 	got := inTime(ctx, slog.New(slog.DiscardHandler), func(context.Context) duplicates { <-release; return duplicates{Status: "ok"} })
 	if got.Status != "unavailable" || !got.Partial || ctx.Err() != nil {
 		t.Errorf("got %+v, and the call ended with %v", got, ctx.Err())
+	}
+}
+
+// The hint does not say that there is no such bug when the search for the bug label does not find it.
+func TestNoHintWithoutTheBugLabelOfALongList(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("q") != "" {
+			fmt.Fprint(w, `{"items":[],"page":1,"per_page":50,"total":0,"total_pages":0}`)
+			return
+		}
+		number, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		var rows []string
+		for id := 50*(number-1) + 1; id <= 50*number; id++ {
+			rows = append(rows, fmt.Sprintf(`{"id":%d,"title":"other"}`, id))
+		}
+		fmt.Fprintf(w, `{"items":[%s],"page":%d,"per_page":50,"total":1001,"total_pages":21}`, strings.Join(rows, ","), number)
+	}))
+	defer upstream.Close()
+	policy, err := config.LoadPolicy("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := &board.Session{Call: vikunja.NewClient(upstream.URL, 5*time.Second).Call(vikunja.Token{}), Policy: policy,
+		Log: slog.New(slog.DiscardHandler)}
+	if got := possibleDuplicates(t.Context(), session, 3, "Broken"); got.Status != "unavailable" || !got.Partial {
+		t.Errorf("got %+v", got)
 	}
 }
 

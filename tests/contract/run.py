@@ -45,7 +45,7 @@ HERE = Path(__file__).parent
 DEMO = {"title": "Demo", "identifier": "DEMO"}
 START_SECONDS = 30
 CALL_SECONDS = 90
-FAKE_ONLY = ("faults", "max_requests", "more_projects", "not_requested")
+FAKE_ONLY = ("faults", "max_requests", "more_labels", "more_projects", "not_requested")
 #: The tokens in use. `hide` keeps them out of everything that the driver prints.
 SECRETS: set[str] = set()
 
@@ -651,6 +651,7 @@ class Runner:
         before = self.vikunja.state() if case.get("after") == "unchanged" else None
         if self.vikunja.fake:
             self.vikunja.control("POST", "projects", {"count": case.get("more_projects", 0)})
+            self.vikunja.control("POST", "labels", {"count": case.get("more_labels", 0)})
             self.vikunja.control("POST", "faults", fill(case.get("faults", []), names))
         with self.server(case, names) as server:
             if refused:

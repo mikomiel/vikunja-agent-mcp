@@ -410,6 +410,37 @@
       "not_requested": ["/projects/${Demo}/tasks"]
     },
     {
+      "name": "a project that cannot be read by its id is still the board when the list names it",
+      "config": ["project = 'Demo'", "[labels]", "allowed = ['docs']"],
+      "board": {"tasks": [{"title": "One"}]},
+      "faults": [{"method": "GET", "path": "/projects/${Demo}", "times": 9, "status": 403}],
+      "steps": [
+        {"tool": "vikunja_manage_labels", "args": {"action": "attach", "task_id": "${DEMO-1}", "labels": ["other"]}, "error": ["LABEL_NOT_IN_VOCABULARY"]}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "a write fails when a list too long to read cannot say whether the project is the board",
+      "config": ["project = 'Demo'", "[labels]", "allowed = ['docs']"],
+      "board": {"tasks": [{"title": "One"}]},
+      "more_projects": 1001,
+      "faults": [{"method": "GET", "path": "/projects/${Demo}", "times": 9, "status": 403}],
+      "steps": [
+        {"tool": "vikunja_manage_labels", "args": {"action": "attach", "task_id": "${DEMO-1}", "labels": ["other"]}, "error": ["id"], "expect": {"code": "incomplete"}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"labels": []}}}
+    },
+    {
+      "name": "on a label list too long to read, a label that the search does not find is not taken as missing",
+      "board": {"tasks": [{"title": "One"}]},
+      "more_labels": 1001,
+      "steps": [
+        {"tool": "vikunja_find_duplicates", "args": {"title": "One", "project": "Demo"}, "error": ["bug"], "expect": {"code": "incomplete"}},
+        {"tool": "vikunja_manage_labels", "args": {"action": "attach", "task_id": "DEMO-1", "labels": ["2026"]}, "error": ["2026"], "expect": {"code": "incomplete"}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"labels": []}}}
+    },
+    {
       "name": "a pinned project given by id is read without the list, and no other one is",
       "env": {"VIKUNJA_MCP_PINNED_PROJECT": "${Demo}"},
       "board": {"tasks": [{"title": "One"}]},

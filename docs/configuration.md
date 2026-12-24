@@ -122,9 +122,9 @@ A call that assigns people takes a username, or the name or `display_name` of an
 
 One call reads at most 1,000 rows of a list.
 
-A project given by its id is read directly, also in `VIKUNJA_MCP_PINNED_PROJECT` and in `project` of the config file. With more than 1,000 projects, give the id: a project is then not found by its title or identifier, and a task not by a reference such as `DEMO-12`. Such a call fails with `incomplete`, and so do `vikunja_list_projects`, `create_project_if_missing` with a name, and a new task without a project or a pin, because the Inbox cannot be found.
+A project given by its id is read directly, also in `VIKUNJA_MCP_PINNED_PROJECT` and in `project` of the config file. With more than 1,000 projects, give the id: a project is then not found by its title or identifier, and a task not by a reference such as `DEMO-12`. Such a call fails with `incomplete`, and so do `vikunja_list_projects`, `create_project_if_missing` with a name, and a new task without a project or a pin, because the Inbox cannot be found. So does a change of labels or lanes in a project that the account cannot read by its id, when `project` of the config file is a title or an identifier: only the list could tell whether it is that project.
 
-With more than 1,000 labels, a label is found through the search of Vikunja, and the title is then compared as usual. A title that the search does not find is an error, and no label is made. The search may miss a spelling with other accents. It does not find a title that is a number, or has a number between commas, such as `2026` or `docs,5`, because Vikunja takes that for a label id. The `list` action of `vikunja_manage_labels` fails.
+With more than 1,000 labels, a label is found through the search of Vikunja, and the title is then compared as usual. A title that the search does not find fails with `incomplete`, and no label is made: this also holds for the bug label of the config file in the tools that list or file bugs. The search may miss a spelling with other accents. A title that is a number, or has a number between commas, such as `2026` or `docs,5`, fails with `incomplete` without a search, because Vikunja takes that for a label id. The `list` action of `vikunja_manage_labels` fails.
 
 ## Accounts
 

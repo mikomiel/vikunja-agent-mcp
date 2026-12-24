@@ -26,18 +26,20 @@ func (s *Session) KnownLabels(ctx context.Context, titles ...string) ([]vikunja.
 	}
 	var known []vikunja.Label
 	for _, title := range titles {
+		// Vikunja returns the labels with those ids, and one with this title would look like the only one.
+		if readAsIDs(title) {
+			return nil, Fail(string(vikunja.Incomplete), "this account has too many labels to read them all, so nothing was done "+
+				"with the label %q, which only the search of Vikunja could find. That search takes a number, also one between "+
+				"commas, for a label id, so it cannot find this title", title)
+		}
 		found, err := vikunja.ReadAll[vikunja.Label](ctx, s.Call, vikunja.ListLabels, url.Values{"q": {strings.TrimSpace(title)}})
 		if err != nil {
 			return nil, err
 		}
 		like := LabelsLike(found, title)
 		if len(like) == 0 {
-			advice := "Give the title as it is stored, or make the label in Vikunja"
-			if readAsIDs(title) {
-				advice = "That search takes a number, also one between commas, for a label id, so it cannot find this title"
-			}
-			return nil, Fail(NotFound, "this account has too many labels to read them all, and the search of Vikunja finds no "+
-				"label %q, so nothing was done with it. %s", title, advice)
+			return nil, Fail(string(vikunja.Incomplete), "this account has too many labels to read them all, and the search of "+
+				"Vikunja finds no label %q, so nothing was done with it. Give the title as it is stored, or make the label in Vikunja", title)
 		}
 		for _, one := range like {
 			if !slices.Contains(known, one) {
