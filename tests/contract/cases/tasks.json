@@ -345,6 +345,19 @@
       "after": "unchanged"
     },
     {
+      "name": "a new task for an archived project is refused",
+      "difference": 9,
+      "config": ["project = 'Garden'", "[labels]", "allowed = ['bug']"],
+      "board": {"projects": [{"title": "Garden", "is_archived": true}], "tasks": [{"title": "Water"}]},
+      "steps": [
+        {"tool": "vikunja_create_task", "args": {"title": "Water", "project": "${Garden}", "labels": "docs"}, "error": ["Garden", "archived", "Unarchive"], "expect": {"code": "refused"}},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "project": "${Garden}"}, "error": ["Garden", "archived"], "expect": {"code": "refused"}},
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "crashes", "severity": "P1", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "${Garden}"},
+         "error": ["Garden", "archived"], "expect": {"code": "refused"}}
+      ],
+      "after": "unchanged"
+    },
+    {
       "name": "the name of an archived project is not taken for a part of another title",
       "difference": 9,
       "board": {"projects": [{"title": "Garden", "is_archived": true}, {"title": "Garden Old"}, {"title": "Kitchen", "is_archived": true}, {"title": "Kitchen 1"}, {"title": "Kitchen 2"}]},

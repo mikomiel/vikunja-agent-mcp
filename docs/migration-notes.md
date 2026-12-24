@@ -12,7 +12,7 @@ The tool names, argument names and result fields are those of the server that th
 8. A list reply without its total, or with fewer rows than the total, is an error and not a short success.
 9. `create_project_if_missing` creates a project only after a complete lookup found none, also among the archived projects. The name of an archived project is refused, also when the title of another project contains it, and the error states its id.
 10. A pinned project that was replaced is looked up again.
-11. `vikunja_list_projects` shows archived projects with `include_archived`. A server with a pinned project ignores it. In the other tools `project` takes an archived project by its id, except in `vikunja_share_project`.
+11. `vikunja_list_projects` shows archived projects with `include_archived`. A server with a pinned project ignores it. The other tools that read take an archived project by its id in `project`. A new task for it is refused, because Vikunja changes nothing in an archived project.
 12. The tools that create and share projects and manage teams are off unless `VIKUNJA_MCP_ADMIN_TOOLS` is on. `create_project_if_missing` of `vikunja_create_task` works without it.
 13. A refused request names the permission that the token lacks, or says that the token is not valid. When the server cannot find out which of the two it is, it names both.
 14. A task without a project goes to the pinned project or to the Inbox of the actor, never to another board or Inbox.

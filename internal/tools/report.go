@@ -80,7 +80,12 @@ func runFileBug(ctx context.Context, s *board.Session, in fileBugArgs) (fileBugR
 	if err != nil {
 		return none, err
 	}
-	project, err := s.ProjectOrBoard(ctx, in.Project)
+	var project vikunja.Project
+	if in.Project == nil {
+		project, err = s.Board(ctx)
+	} else {
+		project, err = s.OpenProject(ctx, *in.Project)
+	}
 	if err != nil {
 		return none, err
 	}
@@ -113,6 +118,9 @@ func runFileBug(ctx context.Context, s *board.Session, in fileBugArgs) (fileBugR
 	}
 	finished, err := finishTask(ctx, s, made, labels, place, wanted)
 	if err != nil {
+		if result.LaneMove != nil && result.LaneMove.Error != "" {
+			err = fmt.Errorf("%w. It is also not in the lane of its severity: %s", err, result.LaneMove.Error)
+		}
 		return none, err
 	}
 	if finished.noLane != nil {

@@ -14,7 +14,7 @@ const (
 	// PerPage is the default page limit of Vikunja. A server may allow fewer rows.
 	PerPage = 50
 	// maxRows and maxBytes are how much of one list a tool call reads. Full pages of the largest size that
-	// can be read reach both.
+	// can be read reach both. The last page may go a little beyond them.
 	maxRows  = 1000
 	maxBytes = maxRows / PerPage * maxBody
 )

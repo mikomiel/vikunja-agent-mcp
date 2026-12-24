@@ -303,7 +303,7 @@ def date(text: str | None) -> str | None:
 
 
 def free_port() -> int:
-    """A free port below those that outgoing connections get, so that none takes it first."""
+    """A free port below those that Linux gives to outgoing connections, so that none takes it first."""
     while True:
         port = random.randrange(20000, 32000)
         with contextlib.suppress(OSError), socket.socket() as probe:

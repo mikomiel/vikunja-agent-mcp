@@ -171,9 +171,9 @@
     },
     {
       "name": "detach leaves out a label that is not on the task",
-      "board": {"tasks": [{"title": "Work", "labels": ["b"]}, {"title": "Other", "labels": ["a"]}]},
+      "board": {"labels": ["twice", "twice"], "tasks": [{"title": "Work", "labels": ["b"]}, {"title": "Other", "labels": ["a"]}]},
       "steps": [
-        {"tool": "vikunja_manage_labels", "args": {"action": "detach", "task_id": "DEMO-1", "labels": ["a", "b"]}, "expect": {"detached": {"$exact": ["b"]}}},
+        {"tool": "vikunja_manage_labels", "args": {"action": "detach", "task_id": "DEMO-1", "labels": ["a", "b", "twice"]}, "expect": {"detached": {"$exact": ["b"]}}},
         {"tool": "vikunja_manage_labels", "args": {"action": "detach", "task_id": "DEMO-1", "labels": ["b"]}, "expect": {"detached": {"$exact": []}}}
       ],
       "after": {"tasks": {"DEMO-1": {"labels": {"$length": 0}}, "DEMO-2": {"labels": ["a"]}}}

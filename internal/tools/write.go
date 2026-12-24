@@ -289,7 +289,7 @@ func projectForTask(ctx context.Context, s *board.Session, in createTaskArgs) (p
 	case bool(in.CreateProjectIfMissing) && !in.Project.IsNumber():
 		return s.NamedProject(ctx, string(*in.Project))
 	default:
-		project, err = s.Project(ctx, *in.Project)
+		project, err = s.OpenProject(ctx, *in.Project)
 	}
 	return project, false, err
 }
@@ -356,7 +356,7 @@ func runUpdateTask(ctx context.Context, s *board.Session, in updateTaskArgs) (re
 	defer done()
 	projectID := current.ProjectID
 	if in.Project != nil {
-		target, err := s.Project(ctx, *in.Project)
+		target, err := s.OpenProject(ctx, *in.Project)
 		if err != nil {
 			return result, err
 		}
