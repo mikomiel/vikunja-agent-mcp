@@ -69,6 +69,7 @@ func TestCostlyTextStaysCheap(t *testing.T) {
 		{"read", "nested items without a list", repeat("<table><caption><li>", 33) + repeat("a<br>", 50000)},
 		{"read", "nested numbered lists", repeat("<ol start=999999999><li>", 250) + repeat("a<br>", 20000)},
 		{"read", "nested quotes", repeat("<blockquote>", 450) + repeat("a<br>", 20000)},
+		{"read", "white space between blocks", repeat("<hr>\n", 50000)},
 		{"read", "nested blocks", repeat("<div>", 1000000)},
 		{"read", "nested marks", repeat("<b>", 200000) + repeat("a<br>", 200000)},
 		{"read", "nested spans", repeat("<span>", 450) + repeat("a<i>b</i>", 60000)},
@@ -90,7 +91,7 @@ func TestCostlyTextStaysCheap(t *testing.T) {
 			if len(out) > 4*len(c.in)+3<<20 {
 				t.Errorf("%d bytes became %d", len(c.in), len(out))
 			}
-			if took > 15*time.Second {
+			if took > 10*time.Second {
 				t.Errorf("%d bytes took %v", len(c.in), took)
 			}
 		})

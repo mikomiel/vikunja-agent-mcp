@@ -33,6 +33,7 @@ var (
 	digits    = regexp.MustCompile(`^[0-9]+$`)
 	// A box that is only text, as a program leaves it that stores Markdown without rendering it.
 	typedBox = regexp.MustCompile(`(?:^|[\n>])[ \t]*[-*+] \[[ xX]\] `)
+	codeTags = regexp.MustCompile(`(?is)<pre\b.*?</pre>`)
 )
 
 // scan collects the task items in document order. A tokenizer and not a tree,
@@ -208,7 +209,7 @@ func withChecked(tag string, checked bool) string {
 func SetChecklistItem(document, item string, checked bool) (string, Item, error) {
 	found := scan(document)
 	if len(found) == 0 {
-		if typedBox.MatchString(document) {
+		if typedBox.MatchString(codeTags.ReplaceAllString(document, "")) {
 			return document, Item{}, errors.New(`this task has no checklist: lines such as "- [ ] step" are stored as plain text. ` +
 				"To make items of them, write the whole description again with vikunja_update_task, without backslashes before the signs")
 		}

@@ -265,6 +265,22 @@ func TestRichTextTables(t *testing.T) {
 }
 
 // A caller reports the picked item also when nothing changed.
+// A box in ordinary text was meant as one, and a box in code was not.
+func TestOnlyABoxInTextGetsTheRepair(t *testing.T) {
+	for document, want := range map[string]bool{
+		"<p>- [ ] step</p>":                       true,
+		"<p>a<br>* [x] step</p>":                  true,
+		"- [ ] step":                              true,
+		"<p>write - [ ] step</p>":                 false,
+		"<pre><code>a\n- [ ] step\n</code></pre>": false,
+	} {
+		_, _, err := richtext.SetChecklistItem(document, "step", true)
+		if err == nil || strings.Contains(err.Error(), "vikunja_update_task") != want {
+			t.Errorf("%s: got %v, want the repair: %v", document, err, want)
+		}
+	}
+}
+
 func TestSetChecklistItemReturnsTheItem(t *testing.T) {
 	document, err := richtext.ChecklistHTML([]string{"build", "ship it"})
 	if err != nil {

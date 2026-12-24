@@ -185,6 +185,7 @@ func (r *reader) blocks(out []block, nodes iter.Seq[*html.Node]) []block {
 	var run []piece
 	flush := func() {
 		text := trimmed(run)
+		run = nil
 		if len(text) == 0 {
 			return
 		}
@@ -193,7 +194,6 @@ func (r *reader) blocks(out []block, nodes iter.Seq[*html.Node]) []block {
 		if p := r.run(lead, text, ""); len(p) > 0 {
 			out = append(out, block{pieces: lines(p), kind: "p"})
 		}
-		run = nil
 	}
 	for c := range nodes {
 		if !isBlock(c) {
