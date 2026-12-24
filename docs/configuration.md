@@ -111,6 +111,16 @@ A lane whose title is the name of a severity, or its `lane`, is the lane of that
 
 With an `[actors]` table, each entry names that person's token: in `token_env` the name of the environment variable that holds it, or in `token_file` the [file](#tokens-from-files) that holds it. `username` and `display_name` are optional. The config file holds no token. Two entries may name the same variable or file, for example when one bot serves several people. A call names the person in `actor`; with one entry, `actor` can be left out.
 
+A call that assigns people takes a username, or the name or `display_name` of an actor. An exact username wins over the name of an actor, and that over a display name. Another case is accepted only when one account can be meant: when several can, the call fails with `ambiguous`. The answer shows the usernames that were used. The server knows the accounts that can see the project, not the others. The same holds for `username`, `VIKUNJA_USERNAME` and the Inbox of a new task: the exact account wins, and without it the only one that differs in case is taken.
+
+## Long lists
+
+One call reads at most 1,000 rows of a list.
+
+A project given by its id is read directly, also in `VIKUNJA_MCP_PINNED_PROJECT` and in `project` of the config file. With more than 1,000 projects, give the id: a project is then not found by its title or identifier, and a task not by a reference such as `DEMO-12`. Such a call fails with `incomplete`, and so do `vikunja_list_projects`, `create_project_if_missing` with a name, and a new task without a project or a pin, because the Inbox cannot be found.
+
+With more than 1,000 labels, a label is found through the search of Vikunja, and the title is then compared as usual. A title that the search does not find is an error, and no label is made. The search may miss a spelling with other accents. It does not find a title that is a number, or has a number between commas, such as `2026` or `docs,5`, because Vikunja takes that for a label id. The `list` action of `vikunja_manage_labels` fails.
+
 ## Accounts
 
 The token decides which account writes. The server works the same with a bot account and with your own.

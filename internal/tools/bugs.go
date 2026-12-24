@@ -154,7 +154,7 @@ func runListBugs(ctx context.Context, s *board.Session, in listBugsArgs) (listBu
 
 // withLabel is the query for the tasks with a label, the highest priority first.
 func withLabel(ctx context.Context, s *board.Session, title string, done bool) (url.Values, error) {
-	known, err := vikunja.ReadAll[vikunja.Label](ctx, s.Call, vikunja.ListLabels, nil)
+	known, err := s.KnownLabels(ctx, title)
 	if err != nil {
 		return nil, err
 	}

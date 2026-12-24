@@ -3,8 +3,10 @@ package board
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -25,7 +27,61 @@ type Session struct {
 	Turns    *Turns
 	Log      *slog.Logger // The log of the server, which names the tool of this call.
 
-	projects []vikunja.Project // Those this call may see, once they are read.
+	projects []vikunja.Project         // Those this call may see, once they are read.
+	byID     map[int64]vikunja.Project // Those that were read by their id.
+	unread   int64                     // The last id that this account could read no project with.
+}
+
+// ErrTooManyProjects is for a list of projects that cannot be read whole. A search of Vikunja cannot
+// stand for it: it is not said to find identifiers, so another project with the name could stay unseen.
+var ErrTooManyProjects = Fail(string(vikunja.Incomplete), "cannot read all projects: this account has more than one call "+
+	"reads, which is 1,000, or the list changed meanwhile. A project is then found only by its id and a task only by its "+
+	"numeric id, so give those, also in VIKUNJA_MCP_PINNED_PROJECT and in project of the config file")
+
+// projectByID returns the project with this id, without the list. It reports false when this account
+// can read none with it.
+func (s *Session) projectByID(ctx context.Context, id int64) (vikunja.Project, bool, error) {
+	none := vikunja.Project{}
+	if at := slices.IndexFunc(s.projects, func(one vikunja.Project) bool { return one.ID == id }); at >= 0 {
+		return s.projects[at], true, nil
+	}
+	if one, read := s.byID[id]; read {
+		return one, true, nil
+	}
+	var one vikunja.Project
+	err := s.Get(ctx, vikunja.ReadProject.With(id), nil, &one)
+	if failed, ok := errors.AsType[*vikunja.Error](err); ok && (failed.Status == http.StatusNotFound || failed.Status == http.StatusForbidden) {
+		s.unread = id
+		return none, false, nil
+	}
+	if err == nil && one.ID != id {
+		err = &vikunja.Error{Kind: vikunja.Unreadable, Message: fmt.Sprintf("Vikunja answered for project %d with another one", id)}
+	}
+	if err != nil {
+		return none, false, err
+	}
+	if s.byID == nil {
+		s.byID = map[int64]vikunja.Project{}
+	}
+	s.byID[id] = one
+	return one, true, nil
+}
+
+// tooMany is ErrTooManyProjects, which also says that the id of the call was read in vain.
+func (s *Session) tooMany() error {
+	if s.unread == 0 {
+		return ErrTooManyProjects
+	}
+	return fmt.Errorf("this account can read no project with the id %d; %w", s.unread, ErrTooManyProjects)
+}
+
+// openByID is projectByID where only a project of the list counts, which has no archived ones.
+func (s *Session) openByID(ctx context.Context, id int64) (vikunja.Project, bool, error) {
+	one, found, err := s.projectByID(ctx, id)
+	if one.IsArchived {
+		return vikunja.Project{}, false, err
+	}
+	return one, found, err
 }
 
 // Projects returns the projects that this call may see. With a pin that is one.
@@ -33,7 +89,20 @@ func (s *Session) Projects(ctx context.Context) ([]vikunja.Project, error) {
 	if s.projects != nil {
 		return s.projects, nil
 	}
-	all, err := vikunja.ReadAll[vikunja.Project](ctx, s.Call, vikunja.ListProjects, nil)
+	if id, stated := args.Ref(s.Settings.PinnedProject).ID(); stated {
+		one, found, err := s.openByID(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			s.projects = []vikunja.Project{one}
+			return s.projects, nil
+		}
+	}
+	all, whole, err := vikunja.ReadMost[vikunja.Project](ctx, s.Call, vikunja.ListProjects, nil)
+	if err == nil && !whole {
+		err = s.tooMany()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -72,6 +141,11 @@ func named(all []vikunja.Project, name string) []vikunja.Project {
 // that this account cannot see. Titles that differ only by white space at an end count as one.
 func (s *Session) ProjectByWholeName(ctx context.Context, ref args.Ref) (vikunja.Project, error) {
 	none := vikunja.Project{}
+	if id, stated := ref.ID(); stated && s.Settings.PinnedProject == "" {
+		if one, found, err := s.openByID(ctx, id); err != nil || found {
+			return one, err
+		}
+	}
 	projects, err := s.Projects(ctx)
 	if err != nil {
 		return none, err
@@ -99,6 +173,15 @@ func (s *Session) ProjectByWholeName(ctx context.Context, ref args.Ref) (vikunja
 // OfPolicy returns the projects that this call can see and that the config file names. That should be
 // one.
 func (s *Session) OfPolicy(ctx context.Context) ([]vikunja.Project, error) {
+	if id, stated := args.Ref(s.Policy.Project).ID(); stated && s.Settings.PinnedProject == "" {
+		one, found, err := s.openByID(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			return []vikunja.Project{one}, nil
+		}
+	}
 	projects, err := s.Projects(ctx)
 	return named(projects, s.Policy.Project), err
 }
@@ -133,6 +216,12 @@ func (s *Session) Project(ctx context.Context, ref args.Ref) (vikunja.Project, e
 	if ref == "" {
 		return none, fmt.Errorf("project must not be empty")
 	}
+	id, isID := ref.ID()
+	if isID && s.Settings.PinnedProject == "" {
+		if one, found, err := s.projectByID(ctx, id); err != nil || found {
+			return one, err
+		}
+	}
 	projects, err := s.Projects(ctx)
 	if err != nil {
 		return none, err
@@ -141,19 +230,15 @@ func (s *Session) Project(ctx context.Context, ref args.Ref) (vikunja.Project, e
 		return one.ID, []string{one.Title, one.Identifier}
 	})
 	pinned := s.Settings.PinnedProject != ""
-	id, isID := ref.ID()
-	exact := named(found, string(ref))
-	// A project titled 42 does not hide the archived project with the id 42.
-	if !pinned && (len(exact) == 0 || isID && exact[0].ID != id) {
-		all, err := vikunja.ReadAll[vikunja.Project](ctx, s.Call, vikunja.ListProjects, url.Values{"is_archived": {"true"}})
+	if !pinned && len(named(found, string(ref))) == 0 {
+		all, whole, err := vikunja.ReadMost[vikunja.Project](ctx, s.Call, vikunja.ListProjects, url.Values{"is_archived": {"true"}})
+		if err == nil && !whole {
+			err = s.tooMany()
+		}
 		if err != nil {
 			return none, err
 		}
-		archived := named(all, string(ref))
-		if isID && len(archived) == 1 && archived[0].ID == id {
-			return archived[0], nil
-		}
-		if len(archived) > 0 && len(exact) == 0 {
+		if archived := named(all, string(ref)); len(archived) > 0 {
 			return none, Fail(Refused, "the project %q is archived: %s. Unarchive it, or read it by its id", ref, listed(archived))
 		}
 	}

@@ -156,16 +156,63 @@ func (a *Actors) Token(actor Actor) (vikunja.Token, error) {
 	return token, nil
 }
 
-// Username returns the Vikunja username of a person that a caller names by actor, username or
-// display name. A name that no actor has is returned as it is.
-func (a *Actors) Username(person string) string {
+// Spelled returns the account with this username, or else those whose username differs only in case. A
+// username that no account has in any case is returned as it is.
+func Spelled(username string, accounts []string) []string {
+	if slices.Contains(accounts, username) {
+		return []string{username}
+	}
+	found := slices.DeleteFunc(slices.Clone(accounts), func(one string) bool { return !strings.EqualFold(one, username) })
+	if len(found) == 0 {
+		return []string{username}
+	}
+	slices.Sort(found)
+	return slices.Compact(found)
+}
+
+// Usernames returns the usernames that a caller can mean by person: a username, or the name or display
+// name of an actor. accounts are the usernames that the call has found. An exact username wins over the
+// name of an actor, and that over a display name. Only then does another case of any of them count.
+// The username of an actor is Spelled as the accounts have it. More than one username means that the
+// name is ambiguous. A name that nobody has is returned as it is.
+func (a *Actors) Usernames(person string, accounts []string) []string {
+	var actors []Actor // Those with a username.
 	for _, name := range slices.Sorted(maps.Keys(a.byName)) {
-		actor := a.byName[name]
-		for _, one := range []string{actor.Name, actor.Username, actor.DisplayName} {
-			if actor.Username != "" && strings.EqualFold(one, person) {
-				return actor.Username
-			}
+		if actor := a.byName[name]; actor.Username != "" {
+			actors = append(actors, actor)
 		}
 	}
-	return person
+	if slices.Contains(accounts, person) || slices.ContainsFunc(actors, func(one Actor) bool { return one.Username == person }) {
+		return Spelled(person, accounts)
+	}
+	var found []string
+	add := func(username string) { found = append(found, Spelled(username, accounts)...) }
+	once := func() []string {
+		slices.Sort(found)
+		return slices.Compact(found)
+	}
+	for _, alias := range []func(Actor) string{
+		func(one Actor) string { return one.Name },
+		func(one Actor) string { return one.DisplayName },
+	} {
+		for _, one := range actors {
+			if alias(one) == person {
+				add(one.Username)
+			}
+		}
+		if found != nil {
+			return once()
+		}
+	}
+	same := func(one string) bool { return strings.EqualFold(one, person) }
+	found = slices.DeleteFunc(slices.Clone(accounts), func(one string) bool { return !same(one) })
+	for _, one := range actors {
+		if slices.ContainsFunc([]string{one.Name, one.Username, one.DisplayName}, same) {
+			add(one.Username)
+		}
+	}
+	if len(found) == 0 {
+		return []string{person}
+	}
+	return once()
 }

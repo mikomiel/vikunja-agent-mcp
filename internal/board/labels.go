@@ -2,13 +2,59 @@ package board
 
 import (
 	"cmp"
+	"context"
 	"fmt"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/mikomiel/vikunja-agent-mcp/internal/values"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
 )
+
+// KnownLabels returns the labels among which these titles are looked for: all of them, or what the
+// search of Vikunja finds when they are too many to read. What that search does not find is not known
+// to be missing, so such a title is an error.
+func (s *Session) KnownLabels(ctx context.Context, titles ...string) ([]vikunja.Label, error) {
+	all, whole, err := vikunja.ReadMost[vikunja.Label](ctx, s.Call, vikunja.ListLabels, nil)
+	if err != nil {
+		return nil, err
+	}
+	if whole {
+		return all, nil
+	}
+	var known []vikunja.Label
+	for _, title := range titles {
+		found, err := vikunja.ReadAll[vikunja.Label](ctx, s.Call, vikunja.ListLabels, url.Values{"q": {strings.TrimSpace(title)}})
+		if err != nil {
+			return nil, err
+		}
+		like := LabelsLike(found, title)
+		if len(like) == 0 {
+			advice := "Give the title as it is stored, or make the label in Vikunja"
+			if readAsIDs(title) {
+				advice = "That search takes a number, also one between commas, for a label id, so it cannot find this title"
+			}
+			return nil, Fail(NotFound, "this account has too many labels to read them all, and the search of Vikunja finds no "+
+				"label %q, so nothing was done with it. %s", title, advice)
+		}
+		for _, one := range like {
+			if !slices.Contains(known, one) {
+				known = append(known, one)
+			}
+		}
+	}
+	return known, nil
+}
+
+// readAsIDs reports whether Vikunja 2.9.1 searches the ids of labels for this text, not their titles.
+func readAsIDs(text string) bool {
+	return slices.ContainsFunc(strings.Split(strings.TrimSpace(text), ","), func(part string) bool {
+		_, err := strconv.ParseInt(part, 10, 64)
+		return err == nil
+	})
+}
 
 // LabelsLike returns the labels with exactly this title, or else those with it in another spelling.
 func LabelsLike(known []vikunja.Label, title string) []vikunja.Label {

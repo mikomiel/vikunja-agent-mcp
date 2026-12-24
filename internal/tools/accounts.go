@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 
@@ -51,7 +52,7 @@ var whoami = tool[struct{}, whoamiResult]{
 		if err != nil {
 			return whoamiResult{}, err
 		}
-		projects, err := s.Projects(ctx)
+		visible, err := countProjects(ctx, s)
 		if err != nil {
 			return whoamiResult{}, err
 		}
@@ -69,12 +70,22 @@ var whoami = tool[struct{}, whoamiResult]{
 			SecretKey:       token.Name,
 			TokenSource:     source,
 			TokenLength:     len(token.Value),
-			ProjectsVisible: len(projects),
+			ProjectsVisible: visible,
 			URL:             s.Settings.URL,
 			Account:         readAccount(ctx, s),
 			Board:           rules,
 		}, nil
 	},
+}
+
+// countProjects also counts the projects that are too many to read, so that this tool still works.
+func countProjects(ctx context.Context, s *board.Session) (int, error) {
+	projects, err := s.Projects(ctx)
+	if errors.Is(err, board.ErrTooManyProjects) && s.Settings.PinnedProject == "" {
+		page, err := vikunja.ReadPage[vikunja.Project](ctx, s.Call, vikunja.ListProjects, nil, 1, 1)
+		return page.Total, err
+	}
+	return len(projects), err
 }
 
 func readBoard(ctx context.Context, s *board.Session) (*policyBoard, error) {
@@ -83,6 +94,10 @@ func readBoard(ctx context.Context, s *board.Session) (*policyBoard, error) {
 	}
 	found, err := s.OfPolicy(ctx)
 	shown := &policyBoard{Name: s.Policy.Project, Visible: len(found) > 0}
+	if errors.Is(err, board.ErrTooManyProjects) {
+		shown.Problem = err.Error()
+		return shown, nil
+	}
 	switch {
 	case len(found) == 0 && s.Settings.PinnedProject != "":
 		shown.Problem = "VIKUNJA_MCP_PINNED_PROJECT limits this server to another project, or the config file has a wrong name, " +

@@ -14,6 +14,17 @@ import (
 // An id is meant before a title, also when the project with the id is archived.
 func TestANumberIsAnIDBeforeATitle(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/projects/1":
+			fmt.Fprint(w, `{"id":1,"title":"42"}`)
+			return
+		case "/api/v2/projects/42":
+			fmt.Fprint(w, `{"id":42,"title":"Garden","is_archived":true}`)
+			return
+		case "/api/v2/projects/43":
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		rows, total := `{"id":1,"title":"42"},{"id":2,"title":"43"}`, 2
 		if r.URL.Query().Get("is_archived") == "true" {
 			rows, total = rows+`,{"id":42,"title":"Garden","is_archived":true},{"id":5,"title":"43","is_archived":true}`, 4

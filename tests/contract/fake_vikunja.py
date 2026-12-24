@@ -767,7 +767,8 @@ class Vikunja:
             if one["id"] in used
             or one["created_by"].get("bot_owner_id", one["created_by"]["id"]) == root
         ]
-        return page_of(mine, query)
+        wanted = query.get("q", [""])[0].casefold()
+        return page_of([one for one in mine if wanted in one["title"].casefold()], query)
 
     @route("POST", "/labels", "labels.create")
     def create_label(self, user: Any, query: Any, body: Any) -> Any:
@@ -1141,6 +1142,10 @@ class Handler(BaseHTTPRequestHandler):
         with self.vikunja.lock:
             if path == "/_fake/state":
                 self.vikunja.reset()
+            elif path == "/_fake/projects":  # More than a case can seed by its names.
+                bot = self.vikunja.users[-1]  # Both accounts see what the bot adds.
+                for number in range(body["count"]):
+                    self.vikunja.add_project(bot, {"title": f"More {number}"})
             elif path == "/_fake/faults":
                 self.vikunja.faults = [Fault(**one) for one in body]
                 self.vikunja.requests = []
