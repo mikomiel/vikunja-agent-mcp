@@ -72,7 +72,7 @@ func TestAnAmbiguousLabelChangesNothing(t *testing.T) {
 		"delete": {"confirm": true},
 	} {
 		t.Run(action, func(t *testing.T) {
-			session, deleted := labelled(t)
+			session, deleted := labelled(t, `{"id":1,"title":"Backend"}`, `{"id":3,"title":"ops"}`, `{"id":4,"title":"ops"}`)
 			arguments["action"], arguments["labels"] = action, []string{"Backend", "ops"}
 			text := refusal(t, session, "vikunja_manage_labels", arguments)
 			for _, part := range []string{`"code":"ambiguous"`, "id 3", "id 4"} {

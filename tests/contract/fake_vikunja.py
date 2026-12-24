@@ -206,7 +206,13 @@ class Vikunja:
             raise Refusal(404, "This project does not exist.", 3001)
         if self.permission(user, number) < need:
             raise Refusal(403, "You're not allowed to do this.", 1)
+        self.check_open(number, need)
         return self.projects[number]
+
+    def check_open(self, project_id: int, need: int) -> None:
+        """Nothing in an archived project can change. Only its administrators can change itself."""
+        if need == 1 and self.projects[project_id]["is_archived"]:
+            raise Refusal(412, "This project is archived.", 3008)
 
     def task(self, user: dict[str, Any], task_id: Any, need: int = 0) -> dict[str, Any]:
         task = self.tasks.get(whole(task_id, "path.task"))
@@ -214,6 +220,7 @@ class Vikunja:
             raise Refusal(404, "This task does not exist", 4002)
         if self.permission(user, task["project_id"]) < need:
             raise Refusal(403, "You're not allowed to do this.", 1)
+        self.check_open(task["project_id"], need)
         return task
 
     def kanban(self, user: dict[str, Any], project: Any, view: Any, need: int = 0) -> int:

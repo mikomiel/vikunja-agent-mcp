@@ -303,7 +303,7 @@ def date(text: str | None) -> str | None:
 
 
 def free_port() -> int:
-    """A free port below those that Linux gives to outgoing connections, so that none takes it first."""
+    """A free port below those that Linux gives to outgoing connections, so that none has it."""
     while True:
         port = random.randrange(20000, 32000)
         with contextlib.suppress(OSError), socket.socket() as probe:
@@ -712,6 +712,8 @@ class Runner:
             for name, username in (("me", vikunja.me), ("other", vikunja.other)):
                 state = state.replace(json.dumps(username), json.dumps(name))
             states.append(json.loads(state))
+            for task in states[-1]["tasks"].values():
+                task["assignees"].sort()  # The real usernames can have another order.
         check({"$exact": states[0]}, states[1], "the board differs from the fake")
 
     @staticmethod

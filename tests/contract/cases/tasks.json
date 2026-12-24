@@ -336,9 +336,9 @@
     {
       "name": "an archived project is read by its id, and its name says so",
       "difference": 11,
-      "board": {"projects": [{"title": "Garden", "identifier": "GARDEN", "is_archived": true, "tasks": [{"title": "Water"}]}]},
+      "board": {"projects": [{"title": "Garden", "identifier": "GARDEN", "is_archived": true}]},
       "steps": [
-        {"tool": "vikunja_list_tasks", "args": {"project": "${Garden}"}, "expect": {"count": 1, "tasks": [{"title": "Water"}]}},
+        {"tool": "vikunja_list_tasks", "args": {"project": "${Garden}"}, "expect": {"count": 0}},
         {"tool": "vikunja_list_lanes", "args": {"project": "${Garden}"}, "expect": {"project_id": "${Garden}"}},
         {"tool": "vikunja_list_tasks", "args": {"project": "garden"}, "error": ["Garden", "${Garden}", "archived"], "expect": {"code": "refused"}}
       ],
