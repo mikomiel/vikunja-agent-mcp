@@ -47,7 +47,7 @@ func TestEveryNamedLabelIsTaken(t *testing.T) {
 		"delete": {"/labels/1", "/labels/2"},
 	} {
 		t.Run(action, func(t *testing.T) {
-			session, deleted := labelled(t)
+			session, deleted := labelled(t, `{"id":1,"title":"Backend"}`, `{"id":2,"title":"backend"}`)
 			arguments := map[string]any{"action": action, "labels": []string{"Backend", "backend", "Backend"}}
 			if action == "detach" {
 				arguments["task_id"] = 7

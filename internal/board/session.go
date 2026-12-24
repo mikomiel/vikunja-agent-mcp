@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -125,7 +126,8 @@ func (s *Session) Pinned(ctx context.Context) (*vikunja.Project, error) {
 }
 
 // Project finds a project by id, identifier or title: an exact match, or else the only partial one.
-// It says NotFound only after a lookup that was complete.
+// It says NotFound only after a lookup that was complete. An archived project is found only by its id,
+// and its name is refused, so that nobody takes the project for missing or for one with a longer title.
 func (s *Session) Project(ctx context.Context, ref args.Ref) (vikunja.Project, error) {
 	none := vikunja.Project{}
 	if ref == "" {
@@ -138,12 +140,26 @@ func (s *Session) Project(ctx context.Context, ref args.Ref) (vikunja.Project, e
 	found := match(ref, projects, strings.ToLower, func(one vikunja.Project) (int64, []string) {
 		return one.ID, []string{one.Title, one.Identifier}
 	})
+	pinned := s.Settings.PinnedProject != ""
+	if !pinned && len(named(found, string(ref))) == 0 {
+		all, err := vikunja.ReadAll[vikunja.Project](ctx, s.Call, vikunja.ListProjects, url.Values{"is_archived": {"true"}})
+		if err != nil {
+			return none, err
+		}
+		archived := named(all, string(ref))
+		if id, isID := ref.ID(); isID && len(archived) == 1 && archived[0].ID == id {
+			return archived[0], nil
+		}
+		if len(archived) > 0 {
+			return none, Fail(Refused, "the project %q is archived: %s. Unarchive it, or read it by its id", ref, listed(archived))
+		}
+	}
 	switch {
 	case len(found) == 1:
 		return found[0], nil
 	case len(found) > 1:
 		return none, Fail(Ambiguous, "the project %q is ambiguous: %s", ref, listed(found))
-	case s.Settings.PinnedProject != "":
+	case pinned:
 		return none, Fail(OutOfScope, "PROJECT_OUT_OF_SCOPE: this server is limited to the project %s; %q is outside of it",
 			listed(projects), ref)
 	}

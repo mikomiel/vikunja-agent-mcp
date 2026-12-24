@@ -25,6 +25,7 @@ import argparse
 import contextlib
 import json
 import os
+import random
 import re
 import socket
 import subprocess
@@ -301,6 +302,15 @@ def date(text: str | None) -> str | None:
     return None if not text or text.startswith("0001-") else text
 
 
+def free_port() -> int:
+    """A free port below those that outgoing connections get, so that none takes it first."""
+    while True:
+        port = random.randrange(20000, 32000)
+        with contextlib.suppress(OSError), socket.socket() as probe:
+            probe.bind(("127.0.0.1", port))
+            return port
+
+
 class Server:
     """One run of the server under test."""
 
@@ -309,9 +319,7 @@ class Server:
         self.errors = tempfile.TemporaryFile()  # noqa: SIM115
         self.url = ""
         if http:
-            with socket.socket() as probe:
-                probe.bind(("127.0.0.1", 0))
-                port = str(probe.getsockname()[1])
+            port = str(free_port())
             settings = {"VIKUNJA_MCP_TRANSPORT": "http", "VIKUNJA_MCP_PORT": port} | settings
             self.url = f"http://127.0.0.1:{port}/mcp"
         SECRETS.update(one for name, one in settings.items() if name.endswith("TOKEN") and one)

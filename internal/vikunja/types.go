@@ -34,12 +34,16 @@ type View struct {
 	ID       int64  `json:"id"`
 	Title    string `json:"title"`
 	ViewKind string `json:"view_kind"`
+	// DoneBucketID is the lane that closes the tasks in it, and 0 when there is none.
+	DoneBucketID int64 `json:"done_bucket_id"`
 }
 
 type Bucket struct {
-	ID            int64  `json:"id"`
-	Title         string `json:"title"`
-	ProjectViewID int64  `json:"project_view_id"`
+	ID            int64   `json:"id"`
+	Title         string  `json:"title"`
+	ProjectViewID int64   `json:"project_view_id"`
+	Count         int     `json:"count"` // Of all tasks in it.
+	Position      float64 `json:"position"`
 }
 
 type Label struct {

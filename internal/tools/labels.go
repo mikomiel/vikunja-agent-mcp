@@ -91,10 +91,9 @@ func runManageLabels(ctx context.Context, s *board.Session, in manageLabelsArgs)
 	}
 	result.Detached = []string{}
 	for _, one := range found {
-		if one.label.ID == 0 {
-			continue
+		if !slices.ContainsFunc(task.Labels, func(held vikunja.Label) bool { return held.ID == one.label.ID }) {
+			continue // Vikunja refuses a label that is not on the task.
 		}
-		// Vikunja refuses a label that is not on the task.
 		if err := s.Write(ctx, vikunja.DetachLabel.With(task.ID, one.label.ID), nil, nil); err != nil {
 			err = fmt.Errorf("cannot detach %q from %s: %w", one.label.Title, task.Identifier, err)
 			return none, detachedSoFar(task, result.Detached, err)

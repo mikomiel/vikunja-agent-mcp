@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -33,7 +34,7 @@ type createTaskResult struct {
 	CreatedProject *project              `json:"created_project,omitempty"`
 	Labels         []board.AttachedLabel `json:"labels,omitempty"`
 	Assignees      *assigneeChange       `json:"assignees,omitempty"`
-	Lane           string                `json:"lane,omitempty"`
+	Lane           *stated               `json:"lane,omitzero"`
 	Relations      []relation            `json:"relations,omitempty"`
 	Task           task                  `json:"task"`
 }
@@ -81,11 +82,11 @@ func relate(ctx context.Context, s *board.Session, link relation) error {
 
 var createTask = tool[createTaskArgs, createTaskResult]{
 	name: "vikunja_create_task",
-	description: `Create a task, with its dates, people, labels, lane and relations in one call.
+	description: `Create a task, with its dates, people, labels, lane and relations in one call. The description is Markdown.
 
 Without project, the task goes to the pinned project or to the Inbox of the person. due_date takes a date, today, tomorrow or +3d; "none" means no date. remind_before_due and repeat_every take a duration such as 30m or 1d. priority is 0 to 5, a name such as high, or a severity such as P1. Several labels or assignees go in an array, or in one text with commas. checklist adds open items. parent makes it a subtask. create_project_if_missing needs the full name of the project, and makes it when there is none.
 
-An error with task_id means that the task exists: repair the step in failed_step, and do not create it again.`,
+An error with task_id means that the task exists: do not create it again, but read the task and do only what is missing.`,
 	run: runCreateTask,
 }
 
@@ -95,11 +96,11 @@ func runCreateTask(ctx context.Context, s *board.Session, in createTaskArgs) (cr
 		return result, errNoTitle
 	}
 	in.Lane, in.Project, in.Parent = given(in.Lane), given(in.Project), given(in.Parent)
-	stated, err := in.changes(clockOf(s), s.Policy.Priorities())
+	asked, err := in.changes(clockOf(s), s.Policy.Priorities())
 	if err != nil {
 		return result, err
 	}
-	body := newTask{changes: stated}
+	body := newTask{changes: asked}
 	body.Title = &in.Title
 	if description := richtext.ToHTML(text(in.Description)); description != "" || in.Checklist != nil {
 		if in.Checklist != nil && len(*in.Checklist) > 0 {
@@ -148,7 +149,7 @@ func runCreateTask(ctx context.Context, s *board.Session, in createTaskArgs) (cr
 	}
 
 	if lane != nil {
-		body.BucketID, result.Lane = &lane.ID, lane.Title
+		body.BucketID = &lane.ID
 		if priority := s.LanePriority(*lane); priority != 0 {
 			body.Priority = &priority
 		}
@@ -163,10 +164,14 @@ func runCreateTask(ctx context.Context, s *board.Session, in createTaskArgs) (cr
 		}
 		return result, err
 	}
-	if result.Labels, made, err = finishTask(ctx, s, made, labels, nil, wanted); err != nil {
+	finished, err := finishTask(ctx, s, made, labels, nil, wanted)
+	if err != nil {
 		return result, err
 	}
-	result.Relations, result.Task = wanted, showTask(s, made)
+	result.Labels, result.Relations, result.Task = finished.labels, wanted, showTask(s, finished.task)
+	if lane != nil {
+		result.Lane = cmp.Or(result.Task.Lane, new(stated)) // A task that repeats does not stay in the lane that closes it.
+	}
 	return result, nil
 }
 
@@ -195,41 +200,77 @@ func relationsTo(ctx context.Context, s *board.Session, wanted ...others) ([]rel
 	return found, nil
 }
 
-// finishTask gives a new task its labels and relations, and reads it. An error names the task and what
-// it surely has, because the task is there now. The call of place comes when the task has its labels.
-func finishTask(ctx context.Context, s *board.Session, made vikunja.Task, labels []vikunja.Label, place func(taskID int64), wanted []relation,
-) (attached []board.AttachedLabel, finished vikunja.Task, err error) {
-	step, has := "labels", []string{}
+// finishedTask is a new task with everything that belongs to it.
+type finishedTask struct {
+	labels []board.AttachedLabel
+	// noLane says why the task is not in its lane. That alone is no failure.
+	noLane error
+	task   vikunja.Task
+}
+
+// finishTask gives a new task its labels, its lane if it still needs one, and its relations, and reads
+// it. The task is there now, so an error names it, what it surely has and what is still to do.
+func finishTask(ctx context.Context, s *board.Session, made vikunja.Task, labels []vikunja.Label, lane *board.Lane, wanted []relation,
+) (done finishedTask, err error) {
+	step, has, missing := "labels", []string{}, []string{}
+	for _, one := range labels {
+		missing = append(missing, "the label "+one.Title)
+	}
+	if lane != nil {
+		missing = append(missing, "the lane "+lane.Title)
+	}
+	for _, one := range wanted {
+		missing = append(missing, fmt.Sprintf("%s %d", one.Kind, one.OtherTaskID))
+	}
+	finish := func(name string) {
+		has = append(has, name)
+		missing = slices.DeleteFunc(missing, func(one string) bool { return one == name })
+	}
 	defer func() {
 		if err != nil {
 			exists := fmt.Sprintf("the task %s (id %d) exists", made.Identifier, made.ID)
 			if len(has) > 0 {
 				exists += " and has " + strings.Join(has, ", ")
 			}
-			err = partial(made, step, fmt.Errorf("%s, but the step %q failed: %w. Do not create it again", exists, step, err))
+			advice := "Do not create it again"
+			if len(missing) > 0 {
+				advice += ": read the task, and then do only what is missing of " + strings.Join(missing, ", ")
+			}
+			if done.noLane != nil {
+				advice += fmt.Sprintf(". The lane was refused: %v", done.noLane)
+			}
+			err = partial(made, step, fmt.Errorf("%s, but the step %q failed: %w. %s", exists, step, err, advice))
 		}
 	}()
-	attached, err = s.Attach(ctx, made.ID, labels)
-	for _, one := range attached {
-		has = append(has, "the label "+one.Title)
+	// Others see the task already, and what they change after this call must stay.
+	leave, err := s.Turn(ctx, made.ID)
+	if err != nil {
+		return done, err
+	}
+	defer leave()
+	done.labels, err = s.Attach(ctx, made.ID, labels)
+	for _, one := range done.labels {
+		finish("the label " + one.Title)
 	}
 	if err != nil {
-		return attached, made, err
+		return done, err
 	}
-	if place != nil {
-		place(made.ID)
+	if lane != nil { // The lane can be for bugs only, so the labels come first.
+		if done.noLane = s.Move(ctx, made.ID, *lane); done.noLane == nil {
+			finish("the lane " + lane.Title)
+		}
 	}
 	step = "relations"
 	for i := range wanted {
 		wanted[i].TaskID = made.ID
 		if err := relate(ctx, s, wanted[i]); err != nil {
-			return attached, made, err
+			return done, err
 		}
-		has = append(has, fmt.Sprintf("%s %d", wanted[i].Kind, wanted[i].OtherTaskID))
+		finish(fmt.Sprintf("%s %d", wanted[i].Kind, wanted[i].OtherTaskID))
 	}
 	step = "read"
-	finished, err = s.TaskByID(ctx, made.ID)
-	return attached, finished, err
+	done.task, err = s.TaskByID(ctx, made.ID)
+	return done, err
 }
 
 // inNewProject says that the call made a project before it failed.
@@ -286,15 +327,15 @@ type updateTaskResult struct {
 	Assignees *assigneeChange       `json:"assignees,omitempty"`
 	Detached  *[]string             `json:"detached,omitzero"`
 	Labels    []board.AttachedLabel `json:"labels,omitzero"`
-	Lane      string                `json:"lane,omitempty"`
+	Lane      *stated               `json:"lane,omitzero"`
 	Task      task                  `json:"task"`
 }
 
 var updateTask = tool[updateTaskArgs, updateTaskResult]{
 	name: "vikunja_update_task",
-	description: `Change fields, people, labels and lane of a task in one call. What you do not pass stays as it is.
+	description: `Change fields, people, labels and lane of a task in one call. What you do not pass stays as it is. The description is Markdown.
 
-"none" clears due_date, start_date or repeat_every. project moves the task and keeps its id, comments and relations. assignees replaces the people, and an empty list changes nobody: vikunja_assign with mode set and an empty list removes all. labels adds and remove_labels removes; several names go in an array, or in one text with commas. priority is 0 to 5, a name such as high, or a severity such as P1. A new description for a task with a checklist is refused unless replace_checklist is true. To finish a task, use vikunja_complete_task.`,
+"none" clears due_date, start_date or repeat_every. project moves the task and keeps its id, comments and relations. assignees replaces the people, and an empty list changes nobody: vikunja_assign with mode set and an empty list removes all. reminders and remind_before_due together replace all reminders. labels adds and remove_labels removes; several names go in an array, or in one text with commas. priority is 0 to 5, a name such as high, or a severity such as P1. A new description for a task with a checklist is refused unless replace_checklist is true. To finish a task, use vikunja_complete_task.`,
 	run: runUpdateTask,
 }
 
@@ -355,6 +396,9 @@ func runUpdateTask(ctx context.Context, s *board.Session, in updateTaskArgs) (re
 	}
 
 	if lane != nil {
+		if err := checkClosing(ctx, s, current, *lane); err != nil {
+			return result, err
+		}
 		if priority := s.LanePriority(*lane); priority != 0 {
 			body.Priority = &priority
 		}
@@ -381,7 +425,6 @@ func runUpdateTask(ctx context.Context, s *board.Session, in updateTaskArgs) (re
 		if err := s.Move(ctx, current.ID, *lane); err != nil {
 			return result, err
 		}
-		result.Lane = lane.Title
 		made = append(made, step)
 	}
 	step = "labels"
@@ -410,6 +453,9 @@ func runUpdateTask(ctx context.Context, s *board.Session, in updateTaskArgs) (re
 	step = "read"
 	changed, err := s.TaskByID(ctx, current.ID)
 	result.Task = showTask(s, changed)
+	if lane != nil {
+		result.Lane = cmp.Or(result.Task.Lane, new(stated))
+	}
 	return result, err
 }
 
@@ -432,7 +478,7 @@ func (in updateTaskArgs) body(c clock, severities map[string]int) (changes, erro
 		share := float64(*in.PercentDone) / 100
 		out.PercentDone = &share
 	}
-	if in.ClearReminders {
+	if in.ClearReminders && out.Reminders == nil {
 		out.Reminders = &[]reminder{}
 	}
 	return out, nil

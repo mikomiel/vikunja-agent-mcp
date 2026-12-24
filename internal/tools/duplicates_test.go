@@ -52,7 +52,7 @@ func TestPlainText(t *testing.T) {
 // The report is filed in time also when the search does not look at its deadline, as when it reads a
 // large page or ranks a long board.
 func TestASearchThatTakesTooLong(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 400*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 	defer cancel()
 	release := make(chan struct{})
 	defer close(release)

@@ -47,7 +47,7 @@
       "steps": [
         {"tool": "vikunja_manage_team", "args": {"action": "create", "team": "Crew"}, "expect": {"created": {"name": "Crew"}}},
         {"tool": "vikunja_manage_team", "args": {"action": "add_member", "team": "Crew", "username": "${other}"}, "expect": {"team": "Crew", "added": "${other}"}},
-        {"tool": "vikunja_manage_team", "expect": {"teams": [{"name": "Crew", "members": ["${account}", "${other}"]}]}},
+        {"tool": "vikunja_manage_team", "expect": {"teams": [{"name": "Crew", "members": ["${account}", "${other}"]}, {"name": "Crew", "members": {"$length": 2}}]}},
         {"tool": "vikunja_create_project", "args": {"title": "Garden", "share_with_team": "Crew"}, "expect": {"project": {"title": "Garden"}, "shared": {"team": "Crew", "right": "admin"}}},
         {"tool": "vikunja_share_project", "args": {"project": "Garden", "username": "${other}", "right": "write"}, "expect": {"project_id": {"$any": true}, "shared": {"username": "${other}", "right": "write"}}},
         {"tool": "vikunja_manage_team", "args": {"action": "remove_member", "team": "Crew", "username": "${other}"}, "expect": {"removed": "${other}"}}
@@ -62,7 +62,7 @@
       "steps": [
         {"tool": "vikunja_manage_team", "args": {"action": "create", "team": "Crew"}, "expect": {"created": {"name": "Crew"}}},
         {"tool": "vikunja_manage_team", "args": {"action": "add_member", "team": "Crew", "username": "${other}"}, "expect": {"team": "Crew", "added": "${other}"}},
-        {"tool": "vikunja_manage_team", "expect": {"teams": [{"name": "Crew", "members": ["${account}", "${other}"]}]}},
+        {"tool": "vikunja_manage_team", "expect": {"teams": [{"name": "Crew", "members": ["${account}", "${other}"]}, {"name": "Crew", "members": {"$length": 2}}]}},
         {"tool": "vikunja_create_project", "args": {"title": "Garden", "share_with_team": "Crew"}, "expect": {"project": {"title": "Garden"}, "shared": {"team": "Crew", "right": "admin"}}},
         {"tool": "vikunja_share_project", "args": {"project": "Garden", "username": "${other}", "right": "write"}, "expect": {"project_id": {"$any": true}, "shared": {"username": "${other}", "right": "write"}}},
         {"tool": "vikunja_manage_team", "args": {"action": "remove_member", "team": "Crew", "username": "${other}"}, "expect": {"removed": "${other}"}}
