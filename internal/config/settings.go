@@ -29,10 +29,19 @@ type Settings struct {
 	AuthToken string
 }
 
-// Load reads the settings. getenv is os.Getenv, or a map in a test.
-func Load(getenv func(string) string) (Settings, error) {
+// Environment is os.LookupEnv, or a map in a test.
+type Environment func(name string) (value string, set bool)
+
+// Get returns the value of a variable, and "" for one that is not set.
+func (e Environment) Get(name string) string {
+	value, _ := e(name)
+	return value
+}
+
+// Load reads the settings.
+func Load(environment Environment) (Settings, error) {
 	text := func(name, fallback string) string {
-		if value := strings.TrimSpace(getenv(name)); value != "" {
+		if value := strings.TrimSpace(environment.Get(name)); value != "" {
 			return value
 		}
 		return fallback
@@ -69,8 +78,30 @@ func Load(getenv func(string) string) (Settings, error) {
 	if _, err := strconv.ParseUint(port, 10, 16); err != nil {
 		return Settings{}, fmt.Errorf("VIKUNJA_MCP_PORT must be a port number, not %q", port)
 	}
+	// A token file that gives no token stops the start, so the server never runs without the token
+	// that somebody configured.
+	path, err := tokenFile(environment.Get, "VIKUNJA_MCP_AUTH_TOKEN", "VIKUNJA_MCP_AUTH_TOKEN_FILE")
+	if err != nil {
+		return Settings{}, err
+	}
+	if path != "" {
+		if settings.AuthToken, err = readToken(path); err != nil {
+			return Settings{}, fmt.Errorf("VIKUNJA_MCP_AUTH_TOKEN_FILE: %w", err)
+		}
+	}
+	// A blank value is a mistake of whoever set it, and must not switch a limit off without a word.
+	for name, value := range map[string]string{
+		"VIKUNJA_MCP_PINNED_PROJECT": settings.PinnedProject, "VIKUNJA_MCP_PINNED_ACTOR": settings.PinnedActor,
+		"VIKUNJA_MCP_AUTH_TOKEN": settings.AuthToken, "VIKUNJA_MCP_AUTH_TOKEN_FILE": settings.AuthToken,
+		"VIKUNJA_MCP_CONFIG": text("VIKUNJA_MCP_CONFIG", ""),
+	} {
+		if _, set := environment(name); set && value == "" {
+			return Settings{}, fmt.Errorf("%s is set but blank: give it a value or remove it", name)
+		}
+	}
 	if settings.HTTP && !isLoopback(host) && settings.AuthToken == "" {
-		return Settings{}, fmt.Errorf("VIKUNJA_MCP_HOST is %s, which others can reach: set VIKUNJA_MCP_AUTH_TOKEN", host)
+		return Settings{}, fmt.Errorf("VIKUNJA_MCP_HOST is %s, which others can reach: "+
+			"set VIKUNJA_MCP_AUTH_TOKEN or VIKUNJA_MCP_AUTH_TOKEN_FILE", host)
 	}
 	settings.Address = net.JoinHostPort(host, port)
 	return settings, nil

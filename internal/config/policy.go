@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -120,6 +121,9 @@ func (p *Policy) finish() error {
 	named, taken := map[string]Severity{}, map[int]string{}
 	for _, name := range slices.Sorted(maps.Keys(p.Severities)) {
 		severity := p.Severities[name]
+		if _, err := strconv.Atoi(strings.TrimSpace(name)); err == nil {
+			return fmt.Errorf("the severity %s must not be a number: a number is a priority of Vikunja", name)
+		}
 		if severity.Priority < 1 || severity.Priority > 5 {
 			return fmt.Errorf("severities.%s.priority must be a number from 1 to 5", name)
 		}

@@ -1,0 +1,172 @@
+# Configuration
+
+The server needs Vikunja 2.7.1 or later and is tested with 2.9.1. It reads environment variables. An optional TOML file holds board rules and the list of people the server can act as.
+
+## Environment variables
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `VIKUNJA_URL` | `http://localhost:3456` | Address of Vikunja |
+| `VIKUNJA_TOKEN` | none | API token, when the server acts as one person |
+| `VIKUNJA_TOKEN_FILE` | none | [File with that token](#tokens-from-files), instead of `VIKUNJA_TOKEN` |
+| `VIKUNJA_USERNAME` | none | Vikunja username of that person |
+| `VIKUNJA_TZ` | `UTC` | Time zone for dates without one, such as `Europe/Berlin` |
+| `VIKUNJA_TIMEOUT` | `30` | Seconds without an answer from Vikunja before one request fails |
+| `VIKUNJA_DEADLINE` | `60` | Seconds for one tool call, over all of its requests |
+| `VIKUNJA_MCP_PINNED_PROJECT` | none | Limit the tools to the tasks of this project (id, identifier or title). Labels belong to the account and not to a project, so `vikunja_manage_labels` [lists all titles](../README.md#security) |
+| `VIKUNJA_MCP_PINNED_ACTOR` | none | Act as this actor in every call |
+| `VIKUNJA_MCP_ADMIN_TOOLS` | `false` | Offer the tools that create and share projects and manage teams. `create_project_if_missing` of `vikunja_create_task` does not depend on it, but on the [token](#token-permissions) |
+| `VIKUNJA_MCP_CONFIG` | none | Path to the config file |
+| `VIKUNJA_MCP_TRANSPORT` | `stdio` | `stdio` or [`http`](../README.md#http) |
+| `VIKUNJA_MCP_HOST` | `127.0.0.1` | Address that the HTTP server listens on |
+| `VIKUNJA_MCP_PORT` | `8000` | Port that the HTTP server listens on |
+| `VIKUNJA_MCP_AUTH_TOKEN` | none | Token that every HTTP request must send; [required outside loopback](../README.md#http) |
+| `VIKUNJA_MCP_AUTH_TOKEN_FILE` | none | [File with that token](#tokens-from-files), instead of `VIKUNJA_MCP_AUTH_TOKEN` |
+
+A variable that is set but blank counts as not set. The server does not start with a blank `VIKUNJA_MCP_PINNED_PROJECT`, `VIKUNJA_MCP_PINNED_ACTOR`, `VIKUNJA_MCP_AUTH_TOKEN` or `VIKUNJA_MCP_CONFIG`, so that a template without its value cannot switch off a limit or the rules of the board. The auth token may be blank next to `VIKUNJA_MCP_AUTH_TOKEN_FILE`, and the other way round.
+
+The server reads its settings, the config file and every token once, at the start. After a change, such as a new API token, restart it.
+
+A write that was already sent waits for its answer also after a cancel or after the deadline of the call, for up to `VIKUNJA_TIMEOUT` more; after a 401 the server makes one more request, to [test the token](#token-permissions), with its own `VIKUNJA_TIMEOUT`. If that time runs out too, the change can still land later and overwrite a newer one, so read the task before you try again.
+
+Vikunja keeps the `updated` time of a task to the second, so `if_unchanged_since` does not see a change made within the same second.
+
+A task that repeats stays open after `vikunja_complete_task` and gets its next dates, so do not repeat a call that succeeded.
+
+The server connects to `VIKUNJA_URL` directly: it ignores proxy variables and does not follow redirects. If Vikunja answers only through a redirect, set the final address.
+
+## Tokens from files
+
+Each token can also come from a file, such as a Docker or Kubernetes secret or a systemd credential. On a host that you share with other people or services, use a file: a process with enough rights can read the environment of another process.
+
+| Token | Environment variable | File |
+|---|---|---|
+| Vikunja, one person | `VIKUNJA_TOKEN` | `VIKUNJA_TOKEN_FILE` |
+| Vikunja, an actor of the config file | `token_env` | `token_file` |
+| HTTP clients | `VIKUNJA_MCP_AUTH_TOKEN` | `VIKUNJA_MCP_AUTH_TOKEN_FILE` |
+
+The file holds only the token, at most 4 KiB; white space around it is ignored. A relative path starts at the working directory of the server, as for `VIKUNJA_MCP_CONFIG`. A named pipe without a writer holds the start until somebody writes to it. Give one source for each token: with a variable and a file, or with `token_env` and `token_file` in one actor, the server does not start.
+
+When a file cannot be read, is empty or is too large:
+
+- For `VIKUNJA_MCP_AUTH_TOKEN_FILE`, the server does not start, so it never runs without the token that you configured.
+- For a Vikunja token, the server starts, logs an error that names the setting and the reason, and every call for that actor fails until you repair the file and restart the server. The other actors work.
+
+A server with `VIKUNJA_MCP_PINNED_ACTOR` reads only the file of that actor. With an `[actors]` table, `VIKUNJA_TOKEN_FILE` is not read: use `token_file`.
+
+## Config file
+
+Every table and key is optional. An unknown key or an empty text stops the server, so neither can switch a rule off without a word.
+
+A typing mistake in the value of `project` does not stop the server. The value matches the id, the full title or the identifier of a project. When it matches no project that the account can see, `labels.allowed` and `lanes.severity_needs_bug` apply to no write. The other rules do not depend on `project`: `labels.immutable`, the priority that the lane of a severity gives, and what `ready_only` leaves out are the same in every project. After a change of the name, call `vikunja_whoami`, which writes nothing: `board.visible` is `false` when the name matches no project, and `board.problem` says what is wrong, also when several projects have the name.
+
+```toml
+project = "Demo"  # the board for the bug and lane tools when a call names no project
+instructions = "File a bug for a defect you find and do not fix now."
+
+[labels]
+bug = "bug"
+epic = "epic"
+deferred = "backlog"
+allowed = ["bug", "epic", "backlog", "docs"]  # empty allows any label
+immutable = []
+
+[lanes]
+in_progress = "Doing"
+blocking = ["On hold"]
+severity_needs_bug = false
+
+[pull_requests]
+repositories = ["example/demo"]  # empty allows any repository
+
+[severities.P0]
+priority = 4
+lane = "Urgent"
+
+[severities.P1]
+priority = 3
+
+[severities.P2]
+priority = 2
+
+[severities.P3]
+priority = 1
+
+[actors.alex]
+username = "alex"
+token_env = "VIKUNJA_TOKEN_ALEX"
+
+[actors.sam]
+username = "sam"
+token_file = "/run/secrets/vikunja_sam"
+```
+
+In `[severities.<name>]`, `priority` is required and `lane` is optional. Without a `[severities]` table the severities are `P0` to `P3` with priorities 4 to 1. A table of your own replaces all of them, and each severity needs its own priority from 1 to 5. The name of a severity cannot be a number. In `priority`, a severity named `high` wins over the `high` of Vikunja.
+
+A lane whose title is the name of a severity, or its `lane`, is the lane of that severity, and a task that a call puts there gets its priority. With `lanes.severity_needs_bug`, a call cannot put a task without the bug label into such a lane of the board. Vikunja puts each new task into the default lane of its board, so this rule cannot protect a severity that has the default lane.
+
+`ready_only` leaves out a task that an open task blocks and a task in `lanes.in_progress` or in one of `lanes.blocking`. `vikunja_list_tasks` also leaves out a task with the label `labels.epic`, unless `label` asks for it, and it looks at lanes only with a project, a pinned project or a parent. These rules are the same in every project.
+
+### More than one person
+
+With an `[actors]` table, each entry names that person's token: in `token_env` the name of the environment variable that holds it, or in `token_file` the [file](#tokens-from-files) that holds it. `username` and `display_name` are optional. The config file holds no token. Two entries may name the same variable or file, for example when one bot serves several people. A call names the person in `actor`; with one entry, `actor` can be left out.
+
+## Accounts
+
+The token decides which account writes. The server works the same with a bot account and with your own.
+
+### A bot account (preferred)
+
+With a [bot](https://vikunja.io/docs/bot-users), agent work shows under its own name, and the agent reaches only the projects you share with it.
+
+1. In Vikunja, open Settings, Bots, and create a bot, for example `bot-example`.
+2. Share with it, with write permission, only the projects the agent needs.
+3. On the same page, create an API token for the bot with the [permissions below](#token-permissions) and an expiry date.
+4. Set `VIKUNJA_TOKEN` to that token, and `VIKUNJA_USERNAME` to your own username, not the bot's. It names the person the agent works for.
+
+A bot differs from your account:
+
+- It gets no notifications and no reminders. To hear about a task, assign it to yourself.
+- It has no Inbox. Name a project when you create a task, or set `VIKUNJA_MCP_PINNED_PROJECT`.
+- A project that a bot creates belongs to you, its owner.
+- A team that a bot creates does not include you. To see it among your teams, add yourself with `vikunja_manage_team`.
+- The token stops working when it expires, and the bot is not warned. It also stops when the owner is disabled.
+- A bot can edit or delete only the labels that it created itself.
+
+### Your own account
+
+Create a token under Settings, API Tokens, with the same permissions. Everything the agent writes appears under your name.
+
+## Token permissions
+
+Tick only these. The names are those of `GET /api/v1/routes`. Against Vikunja 2.9.1, each one was needed and together they were enough.
+
+| Group | Permissions |
+|---|---|
+| `labels` | `create`, `delete`, `read_all` |
+| `other` | `user` |
+| `projects` | `read_all`, `read_one`, `tasks_by_index`, `users_search`, `views_buckets_tasks`, `views_buckets_tasks_update` |
+| `projects_views` | `read_all` |
+| `tasks` | `create`, `delete`, `read_all`, `read_one`, `update` |
+| `tasks_assignees` | `create`, `delete`, `update_bulk` |
+| `tasks_comments` | `create`, `read_all` |
+| `tasks_labels` | `create`, `delete` |
+| `tasks_relations` | `create`, `delete` |
+
+With `VIKUNJA_MCP_ADMIN_TOOLS` turned on, add:
+
+| Group | Permissions |
+|---|---|
+| `projects` | `create` |
+| `projects_teams` | `create` |
+| `projects_users` | `create` |
+| `teams` | `create`, `read_all` |
+| `teams_members` | `create`, `delete` |
+
+`create_project_if_missing` of `vikunja_create_task` needs `projects`, `create` as well, with or without the admin tools. Without that permission no call can make a project.
+
+`other`, `user` lets the server read the account the token belongs to. Do not tick the rest of `other`.
+
+The server reads a task reference such as `DEMO-12` with `projects`, `tasks_by_index`. The permissions of a token are fixed when it is created: to add one, make a new token.
+
+Vikunja answers 401 for a missing permission as well as for a bad token. The server then checks the token and says which of the two it is, and names the missing permission. When that check fails too, it names both reasons. It does not send the refused request again: replace the token, then restart the server.

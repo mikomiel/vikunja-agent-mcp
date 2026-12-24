@@ -27,12 +27,23 @@ func connected(t *testing.T, table map[string]config.Actor, handler http.Handler
 	return logged(t, table, slog.DiscardHandler, handler)
 }
 
+// requests counts what the tests sent to Vikunja, so that a test can tell when a call is under way.
+var requests atomic.Int64
+
 func logged(t *testing.T, table map[string]config.Actor, log slog.Handler, handler http.HandlerFunc,
 	change ...func(*config.Settings)) *mcp.ClientSession {
 	t.Helper()
-	upstream := httptest.NewServer(handler)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		handler(w, r)
+	}))
 	t.Cleanup(upstream.Close)
-	actors, err := config.NewActors(table, "", func(string) string { return "token" })
+	actors, err := config.NewActors(table, "", func(name string) string {
+		if strings.HasSuffix(name, "_FILE") {
+			return "" // Every variable of a token holds one, and no token comes from a file.
+		}
+		return "token"
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +51,7 @@ func logged(t *testing.T, table map[string]config.Actor, log slog.Handler, handl
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings := config.Settings{URL: upstream.URL, Timezone: time.UTC, Timeout: time.Second, Deadline: time.Second}
+	settings := config.Settings{URL: upstream.URL, Timezone: time.UTC, Timeout: 20 * time.Second, Deadline: 20 * time.Second}
 	for _, one := range change {
 		one(&settings)
 	}
@@ -48,7 +59,7 @@ func logged(t *testing.T, table map[string]config.Actor, log slog.Handler, handl
 		Settings: settings,
 		Policy:   policy,
 		Actors:   actors,
-		Client:   vikunja.NewClient(upstream.URL, time.Second),
+		Client:   vikunja.NewClient(upstream.URL, settings.Timeout),
 		Log:      slog.New(log),
 	})
 	if err != nil {
@@ -151,6 +162,7 @@ func TestCallsThatAreRefused(t *testing.T) {
 		{"an unknown argument", "vikunja_create_task", nil, map[string]any{"title": "x", "lable": "bug"}, `vikunja_create_task: unknown argument \"lable\"`},
 		{"no actor", "vikunja_whoami", two, nil, "actor is required"},
 		{"page zero", "vikunja_list_tasks", nil, map[string]any{"page": 0}, "above zero"},
+		{"page zero of the bugs", "vikunja_list_bugs", nil, map[string]any{"page": 0}, "above zero"},
 		{"a blank title", "vikunja_create_task", nil, map[string]any{"title": " "}, "title is required"},
 		{"an unreadable date", "vikunja_create_task", nil, map[string]any{"title": "x", "due_date": "someday"}, "due_date"},
 		{"no reminder in a new task", "vikunja_create_task", nil, map[string]any{"title": "x", "reminders": "none"}, "clear_reminders"},

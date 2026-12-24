@@ -147,11 +147,15 @@ func call[A, R any](ctx context.Context, backend Backend, tool tool[A, R], raw [
 	if err != nil {
 		return result, err
 	}
+	token, err := backend.Actors.Token(actor)
+	if err != nil {
+		return result, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, backend.Settings.Deadline)
 	defer cancel()
 	result.Actor = actor.Name
 	result.Own, err = tool.run(ctx, &board.Session{
-		Call:     backend.Client.Call(func() (vikunja.Token, error) { return backend.Actors.Token(actor) }),
+		Call:     backend.Client.Call(token),
 		Settings: backend.Settings,
 		Policy:   backend.Policy,
 		Actors:   backend.Actors,

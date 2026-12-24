@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -40,7 +41,7 @@ type fileBugResult struct {
 	Severity string                `json:"severity"`
 	Priority int                   `json:"priority"`
 	Labels   []board.AttachedLabel `json:"labels_attached"`
-	// LaneMove is null when the severity has no lane.
+	// LaneMove is null when the config file names no lane for the severity and no lane has its name.
 	LaneMove           *laneMove  `json:"lane_move"`
 	Relations          []relation `json:"relations"`
 	PossibleDuplicates duplicates `json:"possible_duplicates"`
@@ -58,9 +59,9 @@ var fileBug = tool[fileBugArgs, fileBugResult]{
 	name: "vikunja_file_bug",
 	description: `File a defect that you found and do not fix now. One defect per call.
 
-The title becomes "component: summary", with at most 120 characters. component is the thing that is broken, as a short lowercase name. evidence is what you saw and where. impact is what breaks. fix is what you would do. found_while is what you were doing. done_when adds 2 to 12 steps to tick off. The severity sets the priority and the lane. Several labels go in an array, or in one text with commas. possible_duplicates names up to 3 open bugs that share words with this one: leads to check, no verdict.
+The title becomes "component: summary", with at most 120 characters. component is the thing that is broken, as a short lowercase name. In Markdown, evidence is what you saw and where, impact is what breaks, fix is what you would do, and found_while is what you were doing. done_when adds 2 to 12 steps to tick off. The severity sets the priority and the lane. Several labels go in an array, or in one text with commas. possible_duplicates names up to 3 open bugs that share words with this one: leads to check, no verdict.
 
-An error with task_id means that the bug is filed: repair the step in failed_step, and do not file it again.`,
+An error with task_id means that the bug is filed: do not file it again, but read the task and do only what is missing.`,
 	run: runFileBug,
 }
 
@@ -79,7 +80,12 @@ func runFileBug(ctx context.Context, s *board.Session, in fileBugArgs) (fileBugR
 	if err != nil {
 		return none, err
 	}
-	project, err := s.ProjectOrBoard(ctx, in.Project)
+	var project vikunja.Project
+	if in.Project == nil {
+		project, err = s.Board(ctx)
+	} else {
+		project, err = s.OpenProject(ctx, *in.Project)
+	}
 	if err != nil {
 		return none, err
 	}
@@ -94,33 +100,34 @@ func runFileBug(ctx context.Context, s *board.Session, in fileBugArgs) (fileBugR
 	}
 	body := newTask{Title: &title, Description: &description, Priority: &severity.Priority}
 	result := fileBugResult{Severity: name, Priority: severity.Priority, Relations: wanted}
-	var place func(taskID int64)
-	if severity.Lane != "" {
-		lane, err := s.PolicyLane(ctx, project.ID, severity.Lane)
+	var place *board.Lane
+	brief, cancel := aQuarter(ctx)
+	defer cancel()
+	wantedLane := cmp.Or(severity.Lane, name)
+	lane, err := s.PolicyLane(brief, project.ID, wantedLane)
+	switch {
+	case err == nil:
+		place, result.LaneMove = &lane, &laneMove{Title: lane.Title, BucketID: lane.ID}
+	case severity.Lane != "" || codeOf(err) != board.NotFound:
 		// The bug counts more than its lane, so a board without this lane still gets it.
-		if refusal, ok := errors.AsType[*board.Error](err); ok {
-			result.LaneMove = &laneMove{Error: refusal.Error()}
-		} else if err != nil {
-			return none, err
-		} else {
-			// Only a bug may be in such a lane, so the bug gets its label first.
-			place = func(taskID int64) {
-				result.LaneMove = &laneMove{Title: lane.Title, BucketID: lane.ID}
-				if err := s.Move(ctx, taskID, lane); err != nil {
-					result.LaneMove = &laneMove{Error: err.Error()}
-				}
-			}
-		}
+		result.LaneMove = &laneMove{Error: err.Error()}
 	}
 	result.PossibleDuplicates = possibleDuplicates(ctx, s, project.ID, title)
 	var made vikunja.Task
 	if err := s.Write(ctx, vikunja.CreateTask.With(project.ID), body, &made); err != nil {
 		return none, err
 	}
-	if result.Labels, made, err = finishTask(ctx, s, made, labels, place, wanted); err != nil {
+	finished, err := finishTask(ctx, s, made, labels, place, wanted)
+	if err != nil {
+		if result.LaneMove != nil && result.LaneMove.Error != "" {
+			err = fmt.Errorf("%w. Check whether it is in the lane %s: %s", err, wantedLane, result.LaneMove.Error)
+		}
 		return none, err
 	}
-	result.Task = showTask(s, made)
+	if finished.noLane != nil {
+		result.LaneMove = &laneMove{Error: finished.noLane.Error()}
+	}
+	result.Labels, result.Task = finished.labels, showTask(s, finished.task)
 	return result, nil
 }
 
@@ -239,10 +246,14 @@ func runResolveBug(ctx context.Context, s *board.Session, in resolveBugArgs) (re
 	case kind == "duplicate" && in.DuplicateOf == nil:
 		return none, errors.New("resolution_kind=duplicate needs duplicate_of, the bug that stays")
 	}
-	comment := fmt.Sprintf("Resolved (%s): %s", kind, reason)
+	comment, space, line := fmt.Sprintf("Resolved (%s):", kind), " ", "\n"
 	if in.Reopen {
-		comment = "Reopened: " + reason
+		comment = "Reopened:"
 	}
+	if strings.Contains(reason, "\n") { // A list or a code block needs its own lines.
+		space, line = "\n\n", "\n\n"
+	}
+	comment += space + reason
 	result := resolveBugResult{ResolutionKind: kind}
 	if in.Reopen {
 		result.ResolutionKind = ""
@@ -253,7 +264,7 @@ func runResolveBug(ctx context.Context, s *board.Session, in resolveBugArgs) (re
 			return none, err
 		}
 		result.PR = stated(pr)
-		comment += "\nPR: " + pr
+		comment += line + "PR: " + pr
 	}
 	current, leave, err := s.TaskInTurn(ctx, in.TaskID)
 	if err != nil {

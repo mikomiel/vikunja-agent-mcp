@@ -10,8 +10,11 @@ import (
 	"github.com/mikomiel/vikunja-agent-mcp/internal/config"
 )
 
-func from(environment map[string]string) func(string) string {
-	return func(name string) string { return environment[name] }
+func from(environment map[string]string) config.Environment {
+	return func(name string) (string, bool) {
+		value, set := environment[name]
+		return value, set
+	}
 }
 
 func TestDefaults(t *testing.T) {
@@ -43,6 +46,11 @@ func TestSettingsThatAreRefused(t *testing.T) {
 		{map[string]string{"VIKUNJA_MCP_TRANSPORT": "http", "VIKUNJA_MCP_HOST": "0.0.0.0"}, "VIKUNJA_MCP_AUTH_TOKEN"},
 		{map[string]string{"VIKUNJA_MCP_TRANSPORT": "http", "VIKUNJA_MCP_HOST": "0.0.0.0", "VIKUNJA_MCP_AUTH_TOKEN": " \t "},
 			"VIKUNJA_MCP_AUTH_TOKEN"},
+		{map[string]string{"VIKUNJA_MCP_PINNED_PROJECT": ""}, "VIKUNJA_MCP_PINNED_PROJECT is set but blank"},
+		{map[string]string{"VIKUNJA_MCP_PINNED_ACTOR": " "}, "VIKUNJA_MCP_PINNED_ACTOR is set but blank"},
+		{map[string]string{"VIKUNJA_MCP_CONFIG": " "}, "VIKUNJA_MCP_CONFIG is set but blank"},
+		{map[string]string{"VIKUNJA_MCP_AUTH_TOKEN": ""}, "VIKUNJA_MCP_AUTH_TOKEN is set but blank"},
+		{map[string]string{"VIKUNJA_MCP_AUTH_TOKEN_FILE": " "}, "VIKUNJA_MCP_AUTH_TOKEN_FILE is set but blank"},
 	} {
 		_, err := config.Load(from(one.environment))
 		if err == nil || !strings.Contains(err.Error(), one.contains) || strings.Contains(err.Error(), "hidden") {
@@ -66,6 +74,7 @@ func TestPolicy(t *testing.T) {
 		{"one severity in two spellings", "[severities.p1]\npriority = 1\n[severities.P1]\npriority = 2", "the severity P1 is there twice"},
 		{"a priority out of range", "[severities.P1]\npriority = 6", "severities.P1.priority"},
 		{"two severities with one priority", "[severities.A]\npriority = 2\n[severities.B]\npriority = 2", "A and B have the same priority"},
+		{"a severity named by a number", "[severities.1]\npriority = 4", "the severity 1 must not be a number"},
 	} {
 		t.Run(one.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.toml")
@@ -111,7 +120,7 @@ func TestActors(t *testing.T) {
 		{"another than the pinned one", two, "first", "second", "", "pinned"},
 	} {
 		t.Run(one.name, func(t *testing.T) {
-			actors, err := config.NewActors(one.table, one.pinned, from(nil))
+			actors, err := config.NewActors(one.table, one.pinned, from(nil).Get)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -127,7 +136,7 @@ func TestActors(t *testing.T) {
 			}
 		})
 	}
-	actors, err := config.NewActors(two, "", from(map[string]string{"FIRST": "one"}))
+	actors, err := config.NewActors(two, "", from(map[string]string{"FIRST": "one"}).Get)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,10 +150,15 @@ func TestActors(t *testing.T) {
 	if second.Username != "second" || second.DisplayName != "second" {
 		t.Errorf("an actor with a token only: got %+v", second)
 	}
-	if _, err := actors.Token(second); err == nil || !strings.Contains(err.Error(), "SECOND") {
+	if _, err := actors.Token(second); err == nil || !strings.Contains(err.Error(), "set SECOND and restart the server") {
 		t.Errorf("an actor without a token: got %v", err)
 	}
-	if _, err := config.NewActors(nil, "nobody", from(nil)); err == nil {
+	pasted := map[string]config.Actor{"alex": {TokenEnv: " tk_synthetic"}}
+	if _, err := config.NewActors(pasted, "", from(nil).Get); err == nil ||
+		!strings.Contains(err.Error(), "actors.alex.token_env must be the name of a variable") || strings.Contains(err.Error(), "synthetic") {
+		t.Errorf("a token in the place of its variable: got %v", err)
+	}
+	if _, err := config.NewActors(nil, "nobody", from(nil).Get); err == nil {
 		t.Error("a pin to nobody was accepted")
 	}
 }

@@ -138,6 +138,23 @@ func TestWhatIsANumber(t *testing.T) {
 	}
 }
 
+func TestBool(t *testing.T) {
+	for in, want := range map[string]bool{
+		"1": true, `"1"`: true, `"yes"`: true, `"On"`: true, "0": false, `"0"`: false, `"no"`: false, `"OFF"`: false,
+	} {
+		got := args.Bool(!want)
+		if err := json.Unmarshal([]byte(in), &got); err != nil || bool(got) != want {
+			t.Errorf("%s: got %v and %v", in, got, err)
+		}
+	}
+	for _, in := range []string{"2", "-1", `"maybe"`, `""`, "[]"} {
+		var got args.Bool
+		if err := json.Unmarshal([]byte(in), &got); err == nil {
+			t.Errorf("%s was accepted as %v", in, got)
+		}
+	}
+}
+
 func TestRequiredArguments(t *testing.T) {
 	for _, in := range []string{"", "null", "{}", `{"mode": "set"}`, `{"names": null}`} {
 		var out struct {

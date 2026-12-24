@@ -42,10 +42,9 @@ func listen(ctx context.Context, address string) (net.Listener, error) {
 }
 
 // longestCall is the most time that a tool call takes. A write that is sent just before the deadline
-// is waited for. After a 401 it is sent once more, and after a second 401 the token is tested, each
-// with the time limit of one request.
+// is waited for, and after a 401 the token is tested, each with the time limit of one request.
 func longestCall(settings config.Settings) time.Duration {
-	return settings.Deadline + 3*settings.Timeout + writeMargin
+	return settings.Deadline + 2*settings.Timeout + writeMargin
 }
 
 func newHTTPServer(server *mcp.Server, settings config.Settings, log *slog.Logger) *http.Server {
@@ -66,7 +65,8 @@ func serveHTTP(ctx context.Context, listener net.Listener, server *mcp.Server, s
 	address, ok := listener.Addr().(*net.TCPAddr)
 	exposed := !ok || !address.IP.IsLoopback()
 	if exposed && settings.AuthToken == "" {
-		return errors.Join(fmt.Errorf("the server would listen on %s, which others can reach: set VIKUNJA_MCP_AUTH_TOKEN",
+		return errors.Join(fmt.Errorf("the server would listen on %s, which others can reach: "+
+			"set VIKUNJA_MCP_AUTH_TOKEN or VIKUNJA_MCP_AUTH_TOKEN_FILE",
 			listener.Addr()), listener.Close())
 	}
 	serving := newHTTPServer(server, settings, log)

@@ -3,6 +3,7 @@ package tools_test
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -102,4 +103,39 @@ func TestMoveReadsTheTaskInItsTurn(t *testing.T) {
 	if movedIn.Load() != "3" {
 		t.Errorf("the task is in project 3, and it was moved in project %v", movedIn.Load())
 	}
+}
+
+// A caller who takes the texts for plain ones loses what looks like markup.
+func TestTheToolsThatTakeMarkdownSaySo(t *testing.T) {
+	list, err := connected(t, nil, http.NotFound).ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	takes := []string{"vikunja_create_task", "vikunja_update_task", "vikunja_file_bug", "vikunja_comment"}
+	for _, tool := range list.Tools {
+		if slices.Contains(takes, tool.Name) && !strings.Contains(tool.Description, "Markdown") {
+			t.Errorf("%s does not speak of Markdown", tool.Name)
+		}
+	}
+}
+
+// Read like the others, subtask and parenttask would turn the hierarchy round.
+func TestRelateSaysWhichTaskIsTheSubtask(t *testing.T) {
+	session := connected(t, nil, func(http.ResponseWriter, *http.Request) {})
+	list, err := session.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range list.Tools {
+		if tool.Name != "vikunja_relate_tasks" {
+			continue
+		}
+		for _, part := range []string{"subtask makes other_task_id a subtask of task_id", "parenttask makes other_task_id the parent of task_id"} {
+			if !strings.Contains(tool.Description, part) {
+				t.Errorf("%q is missing in %s", part, tool.Description)
+			}
+		}
+		return
+	}
+	t.Error("the tool is missing")
 }

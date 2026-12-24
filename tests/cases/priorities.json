@@ -3,7 +3,7 @@
   "groups": [
     {
       "op": "priority",
-      "about": "A name, a number from 0 to 5, or a severity of the board. Any case.",
+      "about": "A severity of the board, a name, or a number from 0 to 5. Any case. A severity wins over a name.",
       "cases": [
         {"name": "unset", "in": {"value": "unset", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": 0},
         {"name": "low", "in": {"value": "low", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": 1},
@@ -17,6 +17,8 @@
         {"name": "severity", "in": {"value": "P0", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": 4},
         {"name": "severity in lower case", "in": {"value": "p3", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "out": 1},
         {"name": "severity of another board", "in": {"value": "s1", "severities": {"S1": 5, "S2": 2}}, "out": 5},
+        {"name": "severity with a priority name", "difference": 22, "in": {"value": "high", "severities": {"CRITICAL": 5, "HIGH": 4}}, "out": 4},
+        {"name": "priority name that is no severity of the board", "in": {"value": "medium", "severities": {"CRITICAL": 5, "HIGH": 4}}, "out": 2},
         {"name": "six", "in": {"value": 6, "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "error": true},
         {"name": "negative", "in": {"value": -1, "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "error": true},
         {"name": "unknown severity", "in": {"value": "p4", "severities": {"P0": 4, "P1": 3, "P2": 2, "P3": 1}}, "error": true},
@@ -40,12 +42,30 @@
     },
     {
       "op": "label_key",
-      "about": "Two titles with one key are one label: compatibility decomposition, no combining marks, case folded, trimmed.",
+      "about": "Two titles with one key are one label: compatibility forms and case make no difference, nor do variation selectors, accents on Latin and Greek letters, and marks that are optional in their script: Arabic vowel signs, Hebrew points, the diaeresis on Cyrillic е. Any other mark makes another letter and stays. Trimmed, in the composed form.",
       "cases": [
         {"name": "case and spaces", "in": {"title": "  Bug "}, "out": "bug"},
         {"name": "accent", "in": {"title": "Café"}, "out": "cafe"},
         {"name": "case folding", "in": {"title": "Straße"}, "out": "strasse"},
-        {"name": "compatibility form", "in": {"title": "ｂｕｇ"}, "out": "bug"}
+        {"name": "compatibility form", "in": {"title": "ｂｕｇ"}, "out": "bug"},
+        {"name": "two accents on one letter", "in": {"title": "Tiếng Việt"}, "out": "tieng viet"},
+        {"name": "Greek accent", "in": {"title": "Άλφα"}, "out": "αλφα"},
+        {"name": "emoji with and without its variation selector", "in": {"title": "\u26a0\ufe0f Bug"}, "out": "\u26a0 bug"},
+        {"name": "emoji that stands for a kanji, with a variation selector", "in": {"title": "\u3299\ufe0f Internal"}, "out": "秘 internal"},
+        {"name": "kana without a voicing mark", "in": {"title": "ホスト"}, "out": "ホスト"},
+        {"name": "kana with a voicing mark", "difference": 21, "in": {"title": "ポスト"}, "out": "ポスト"},
+        {"name": "kana with the mark as its own character", "difference": 21, "in": {"title": "ホ\u309aスト"}, "out": "ポスト"},
+        {"name": "Thai vowel", "in": {"title": "กิ"}, "out": "กิ"},
+        {"name": "another Thai vowel", "in": {"title": "กี"}, "out": "กี"},
+        {"name": "Cyrillic letter with a breve", "difference": 21, "in": {"title": "Май"}, "out": "май"},
+        {"name": "Cyrillic letter without the breve", "in": {"title": "Маи"}, "out": "маи"},
+        {"name": "Cyrillic io as ie", "in": {"title": "Отчёт Ёж"}, "out": "отчет еж"},
+        {"name": "diaeresis that makes another Cyrillic letter", "difference": 21, "in": {"title": "Київ"}, "out": "київ"},
+        {"name": "Arabic vowel signs", "in": {"title": "\u0645\u064f\u0647\u0650\u0645\u0651"}, "out": "\u0645\u0647\u0645"},
+        {"name": "Arabic superscript alef", "in": {"title": "\u0647\u0670\u0630\u0627"}, "out": "\u0647\u0630\u0627"},
+        {"name": "Arabic hamza that makes another letter", "difference": 21, "in": {"title": "\u0633\u0624\u0627\u0644"}, "out": "\u0633\u0624\u0627\u0644"},
+        {"name": "Arabic hamza on alef is often left out", "in": {"title": "\u0623\u062d\u0645\u062f"}, "out": "\u0627\u062d\u0645\u062f"},
+        {"name": "Hebrew points", "in": {"title": "\u05e1\u05b5\u05e4\u05b6\u05e8 \u05e9\u05c1\u05dc\u05d5\u05b9\u05dd"}, "out": "\u05e1\u05e4\u05e8 \u05e9\u05dc\u05d5\u05dd"}
       ]
     }
   ]

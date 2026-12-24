@@ -8,6 +8,11 @@
       "steps": [{"tool": "vikunja_whoami", "expect": {"actor": {"$any": true}, "vikunja_username": "${me}", "display_name": {"$any": true}, "secret_key": "VIKUNJA_TOKEN", "token_source": "environment", "token_length": {"$any": true}, "projects_visible": {"$any": true}, "vikunja_url": "${vikunja}"}}]
     },
     {
+      "name": "whoami names the setting of a token that came from a file",
+      "token_file": true,
+      "steps": [{"tool": "vikunja_whoami", "expect": {"secret_key": "VIKUNJA_TOKEN_FILE", "token_source": "file", "projects_visible": {"$any": true}}}]
+    },
+    {
       "name": "list projects without the pseudo projects",
       "account": "user",
       "board": {"projects": [{"title": "Old", "is_archived": true, "shared": false}]},
@@ -31,7 +36,7 @@
         {"tool": "vikunja_manage_team", "args": {"action": "create", "team": "Rowers"}, "expect": {"created": {"name": "Rowers"}}},
         {"tool": "vikunja_manage_team", "args": {"action": "add_member", "team": "Rowers", "username": "Nobody Here"}, "error": ["is the Vikunja username"]},
         {"tool": "vikunja_manage_team", "args": {"action": "remove_member", "team": "Rowers", "username": "Nobody Here"}, "error": ["is the Vikunja username"]},
-        {"tool": "vikunja_manage_team", "expect": {"teams": [{"name": "Rowers", "members": ["${account}"]}]}}
+        {"tool": "vikunja_manage_team", "expect": {"teams": [{"name": "Rowers", "members": {"$exact": ["${account}"]}}]}}
       ]
     },
     {
@@ -42,7 +47,7 @@
       "steps": [
         {"tool": "vikunja_manage_team", "args": {"action": "create", "team": "Crew"}, "expect": {"created": {"name": "Crew"}}},
         {"tool": "vikunja_manage_team", "args": {"action": "add_member", "team": "Crew", "username": "${other}"}, "expect": {"team": "Crew", "added": "${other}"}},
-        {"tool": "vikunja_manage_team", "expect": {"teams": [{"name": "Crew", "members": ["${account}", "${other}"]}]}},
+        {"tool": "vikunja_manage_team", "expect": {"teams": [{"name": "Crew", "members": ["${account}", "${other}"]}, {"name": "Crew", "members": {"$length": 2}}]}},
         {"tool": "vikunja_create_project", "args": {"title": "Garden", "share_with_team": "Crew"}, "expect": {"project": {"title": "Garden"}, "shared": {"team": "Crew", "right": "admin"}}},
         {"tool": "vikunja_share_project", "args": {"project": "Garden", "username": "${other}", "right": "write"}, "expect": {"project_id": {"$any": true}, "shared": {"username": "${other}", "right": "write"}}},
         {"tool": "vikunja_manage_team", "args": {"action": "remove_member", "team": "Crew", "username": "${other}"}, "expect": {"removed": "${other}"}}
@@ -57,7 +62,7 @@
       "steps": [
         {"tool": "vikunja_manage_team", "args": {"action": "create", "team": "Crew"}, "expect": {"created": {"name": "Crew"}}},
         {"tool": "vikunja_manage_team", "args": {"action": "add_member", "team": "Crew", "username": "${other}"}, "expect": {"team": "Crew", "added": "${other}"}},
-        {"tool": "vikunja_manage_team", "expect": {"teams": [{"name": "Crew", "members": ["${account}", "${other}"]}]}},
+        {"tool": "vikunja_manage_team", "expect": {"teams": [{"name": "Crew", "members": ["${account}", "${other}"]}, {"name": "Crew", "members": {"$length": 2}}]}},
         {"tool": "vikunja_create_project", "args": {"title": "Garden", "share_with_team": "Crew"}, "expect": {"project": {"title": "Garden"}, "shared": {"team": "Crew", "right": "admin"}}},
         {"tool": "vikunja_share_project", "args": {"project": "Garden", "username": "${other}", "right": "write"}, "expect": {"project_id": {"$any": true}, "shared": {"username": "${other}", "right": "write"}}},
         {"tool": "vikunja_manage_team", "args": {"action": "remove_member", "team": "Crew", "username": "${other}"}, "expect": {"removed": "${other}"}}
@@ -171,10 +176,11 @@
       "steps": [{"tool": "vikunja_list_projects", "error": [""], "within": 3}]
     },
     {
-      "name": "one refused token is read again",
+      "name": "nothing is sent again after a refused token",
       "difference": 7,
       "faults": [{"method": "GET", "path": "/projects", "status": 401, "body": {"detail": "expired token"}}],
-      "steps": [{"tool": "vikunja_list_projects", "expect": {"projects": [{"title": "Demo"}]}}]
+      "steps": [{"tool": "vikunja_list_projects", "error": ["restart"], "expect": {"code": "http_401"}}],
+      "max_requests": 2
     },
     {
       "name": "a list without its total is an error",
@@ -248,7 +254,7 @@
         {"tool": "vikunja_share_project", "args": {"project": "Demo", "team": "Twins"}, "error": ["Twins"], "expect": {"code": "ambiguous"}},
         {"tool": "vikunja_manage_team", "args": {"action": "add_member", "team": "Twins", "username": "${other}"},
          "error": ["Twins"], "expect": {"code": "ambiguous"}},
-        {"tool": "vikunja_manage_team", "expect": {"teams": [{"name": "Twins", "members": ["${account}"]}, {"name": "twins", "members": ["${account}"]}]}}
+        {"tool": "vikunja_manage_team", "expect": {"teams": [{"name": "Twins", "members": {"$exact": ["${account}"]}}, {"name": "twins", "members": {"$exact": ["${account}"]}}]}}
       ],
       "after": "unchanged"
     },
@@ -316,6 +322,64 @@
       "transport": "http",
       "env": {"VIKUNJA_MCP_HOST": "0.0.0.0", "VIKUNJA_MCP_AUTH_TOKEN": "   "},
       "start": "refused"
+    },
+    {
+      "name": "a blank project pin stops the start",
+      "difference": 50,
+      "account": "user",
+      "transport": "http",
+      "env": {"VIKUNJA_MCP_PINNED_PROJECT": ""},
+      "start": "refused"
+    },
+    {
+      "name": "a blank actor pin stops the start",
+      "difference": 50,
+      "account": "user",
+      "transport": "http",
+      "env": {"VIKUNJA_MCP_PINNED_ACTOR": " "},
+      "start": "refused"
+    },
+    {
+      "name": "a blank token for HTTP on loopback stops the start",
+      "difference": 50,
+      "account": "user",
+      "transport": "http",
+      "env": {"VIKUNJA_MCP_AUTH_TOKEN": ""},
+      "start": "refused"
+    },
+    {
+      "name": "a blank config path stops the start",
+      "difference": 50,
+      "account": "user",
+      "transport": "http",
+      "env": {"VIKUNJA_MCP_CONFIG": " "},
+      "start": "refused"
+    },
+    {
+      "name": "a token in the place of the variable that holds it stops the start",
+      "account": "user",
+      "transport": "http",
+      "config": ["[actors.first]", "token_env = 'tk_synthetic'"],
+      "start": "refused"
+    },
+    {
+      "name": "a severity named by a number stops the start",
+      "difference": 22,
+      "account": "user",
+      "transport": "http",
+      "config": ["[severities.1]", "priority = 4"],
+      "start": "refused"
+    },
+    {
+      "name": "a severity of the config file wins over a priority of that name",
+      "difference": 22,
+      "config": ["[severities.critical]", "priority = 5", "[severities.high]", "priority = 4", "[severities.medium]", "priority = 3"],
+      "board": {"tasks": [{"title": "Broken", "labels": ["bug"]}]},
+      "steps": [
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "priority": "high"}, "expect": {"task": {"priority": 4}}},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo"}, "expect": {"bugs": [{"identifier": "DEMO-1", "severity": "HIGH"}]}},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "priority": "low"}, "expect": {"task": {"priority": 1}}}
+      ]
     }
   ]
 }
