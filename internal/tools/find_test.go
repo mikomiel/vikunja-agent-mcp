@@ -238,7 +238,7 @@ func TestALabelOfALongList(t *testing.T) {
 		case path == "/labels" && r.URL.Query().Get("q") == "":
 			longLabels(w, r)
 		case path == "/labels": // Also labels that only contain the text.
-			rows := `{"id":5000,"title":"docs old"},{"id":5002,"title":"Cafe"}`
+			rows := `{"id":5000,"title":"docs old"},{"id":5002,"title":"Cafe"},{"id":5003,"title":"docs "}`
 			if r.URL.Query().Get("q") == "docs" {
 				rows += `,{"id":5001,"title":"docs"}`
 			}
@@ -258,6 +258,11 @@ func TestALabelOfALongList(t *testing.T) {
 	if text, failed := call("docs"); failed {
 		t.Errorf("got %s", text)
 	}
+	// A delete takes the title as it is given, so this is the other label.
+	if _, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_manage_labels",
+		Arguments: map[string]any{"action": "delete", "labels": []string{"docs "}, "confirm": true}}); err != nil {
+		t.Fatal(err)
+	}
 	// The search for "CAFE" does not say whether there is also a "Café".
 	for _, title := range []string{"doc", "CAFE"} {
 		if text, failed := call(title); !failed || !strings.Contains(text, `"code":"incomplete"`) ||
@@ -272,7 +277,7 @@ func TestALabelOfALongList(t *testing.T) {
 	}
 	lock.Lock()
 	defer lock.Unlock()
-	if !slices.Equal(writes, []string{"/tasks/7/labels 5001"}) {
+	if !slices.Equal(writes, []string{"/tasks/7/labels 5001", "/labels/5003 <nil>"}) {
 		t.Errorf("writes %q", writes)
 	}
 }

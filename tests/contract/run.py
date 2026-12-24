@@ -648,10 +648,11 @@ class Runner:
             raise Failure('"start": "refused" needs "transport": "http" in the case')
         self.vikunja.clear()
         names = self.vikunja.seed(case.get("board", {}))
-        before = self.vikunja.state() if case.get("after") == "unchanged" else None
         if self.vikunja.fake:
             self.vikunja.control("POST", "projects", {"count": case.get("more_projects", 0)})
             self.vikunja.control("POST", "labels", {"count": case.get("more_labels", 0)})
+        before = self.vikunja.state() if case.get("after") == "unchanged" else None
+        if self.vikunja.fake:
             self.vikunja.control("POST", "faults", fill(case.get("faults", []), names))
         with self.server(case, names) as server:
             if refused:

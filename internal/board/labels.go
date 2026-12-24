@@ -32,12 +32,11 @@ func (s *Session) KnownLabels(ctx context.Context, titles ...string) ([]vikunja.
 				"with the label %q, which only the search of Vikunja could find. That search takes a number, also one between "+
 				"commas, for a label id, so it cannot find this title", title)
 		}
-		exact := strings.TrimSpace(title)
-		found, err := vikunja.ReadAll[vikunja.Label](ctx, s.Call, vikunja.ListLabels, url.Values{"q": {exact}})
+		found, err := vikunja.ReadAll[vikunja.Label](ctx, s.Call, vikunja.ListLabels, url.Values{"q": {strings.TrimSpace(title)}})
 		if err != nil {
 			return nil, err
 		}
-		found = slices.DeleteFunc(found, func(one vikunja.Label) bool { return one.Title != exact })
+		found = slices.DeleteFunc(found, func(one vikunja.Label) bool { return one.Title != title })
 		if len(found) == 0 {
 			return nil, Fail(string(vikunja.Incomplete), "this account has too many labels to read them all, and the search of "+
 				"Vikunja finds no label with exactly the title %q, so nothing was done with it. Give the title as it is stored, or make the label in Vikunja", title)
