@@ -272,6 +272,7 @@ func TestOnlyABoxInTextGetsTheRepair(t *testing.T) {
 		"<p>a<br>* [x] step</p>":                  true,
 		"- [ ] step":                              true,
 		"<p>write - [ ] step</p>":                 false,
+		"<p>write <code>- [ ] step</code></p>":    false,
 		"<pre><code>a\n- [ ] step\n</code></pre>": false,
 	} {
 		_, _, err := richtext.SetChecklistItem(document, "step", true)

@@ -33,7 +33,7 @@ var (
 	digits    = regexp.MustCompile(`^[0-9]+$`)
 	// A box that is only text, as a program leaves it that stores Markdown without rendering it.
 	typedBox = regexp.MustCompile(`(?:^|[\n>])[ \t]*[-*+] \[[ xX]\] `)
-	codeTags = regexp.MustCompile(`(?is)<pre\b.*?</pre>`)
+	codeTags = regexp.MustCompile(`(?is)<(?:pre|code)\b.*?</(?:pre|code)>`)
 )
 
 // scan collects the task items in document order. A tokenizer and not a tree,

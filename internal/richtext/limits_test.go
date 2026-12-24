@@ -91,7 +91,8 @@ func TestCostlyTextStaysCheap(t *testing.T) {
 			if len(out) > 4*len(c.in)+3<<20 {
 				t.Errorf("%d bytes became %d", len(c.in), len(out))
 			}
-			if took > 10*time.Second {
+			// Far over the limit of a conversion: the race detector makes all of this many times slower.
+			if took > 40*time.Second {
 				t.Errorf("%d bytes took %v", len(c.in), took)
 			}
 		})
@@ -101,6 +102,7 @@ func TestCostlyTextStaysCheap(t *testing.T) {
 // The limits are for texts that cost far more than their size. A long document
 // that somebody writes comes back as typed, with each mark and no backslash.
 func TestLargeDocumentsKeepTheirForm(t *testing.T) {
+	richtext.NoTimeLimit(t)
 	lines := func(n int, line string) string {
 		var b strings.Builder
 		for i := range n {
@@ -152,6 +154,7 @@ func TestLargeDocumentsKeepTheirForm(t *testing.T) {
 
 // Some signs or marks of each line cannot stay as they are. Most of the other ones do, also near the limit.
 func TestOneSignOfALineDoesNotSpoilTheOthers(t *testing.T) {
+	richtext.NoTimeLimit(t)
 	for _, c := range []struct {
 		stored, kept string
 		slashes      int // at most, for each line

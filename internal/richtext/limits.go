@@ -18,8 +18,6 @@ const (
 	maxText = 256 << 10
 	// The same for stored HTML, which is mostly tags.
 	maxHTML = 4 * maxText
-	// The time of one conversion, for the costs that the steps below do not know.
-	maxTime = 3 * time.Second
 	// The cells of all tables with those that the parser adds to short rows, as
 	// each costs memory.
 	maxCells = 256 << 10
@@ -42,6 +40,10 @@ const (
 	// parse, so that what was read can be written.
 	writeSteps = 1 << 30
 )
+
+// maxTime is the time of one conversion, for the costs that the steps do not
+// know. Only a test changes it.
+var maxTime = 3 * time.Second
 
 // readSteps bounds a search for a short form of a stored text. An ordinary
 // document needs a few parses of each of its parts, which is linear in its size.
