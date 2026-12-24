@@ -141,6 +141,22 @@ func (a *Actors) Choose(requested string) (Actor, error) {
 	return Actor{}, fmt.Errorf("unknown actor %q (known actors: %s)", requested, a.names())
 }
 
+// Tokens returns the tokens of the actors that this server can act as, each one once. One without
+// a value is a token that a call would miss.
+func (a *Actors) Tokens() []vikunja.Token {
+	var tokens []vikunja.Token
+	for _, name := range slices.Sorted(maps.Keys(a.byName)) {
+		token := a.tokens[name]
+		same := func(one vikunja.Token) bool {
+			return one.Value == token.Value && (token.Value != "" || one.Name == token.Name)
+		}
+		if (a.pinned == "" || a.pinned == name) && !slices.ContainsFunc(tokens, same) {
+			tokens = append(tokens, token)
+		}
+	}
+	return tokens
+}
+
 // Token returns the token that the file or the variable of an actor held at the start.
 func (a *Actors) Token(actor Actor) (vikunja.Token, error) {
 	token := a.tokens[actor.Name]

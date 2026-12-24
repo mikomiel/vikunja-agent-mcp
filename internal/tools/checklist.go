@@ -38,6 +38,22 @@ item is the index that vikunja_get_task shows, or the text of the item or a part
 	run:      runCheckItem,
 }
 
+// unchangedSince refuses a write to a task that is not at the version that the caller has read.
+func unchangedSince(task vikunja.Task, since *string) error {
+	if since == nil {
+		return nil
+	}
+	switch read := strings.TrimSpace(*since); read {
+	case "":
+		return errVersion
+	case task.Updated:
+		return nil
+	default:
+		return board.Fail(board.Conflict, "%s changed since %s: it was updated at %s. Nothing was written: read it again",
+			task.Identifier, read, task.Updated)
+	}
+}
+
 // maxTicks is how often one call writes an item that somebody else opens again.
 const maxTicks = 3
 
@@ -50,9 +66,8 @@ func runCheckItem(ctx context.Context, s *board.Session, in checkItemArgs) (chec
 		return none, err
 	}
 	defer done()
-	if in.Since != nil && strings.TrimSpace(*in.Since) != task.Updated {
-		return none, board.Fail(board.Conflict, "%s changed since %s: it was updated at %s. Nothing was written: "+
-			"read its checklist again", task.Identifier, strings.TrimSpace(*in.Since), task.Updated)
+	if err := unchangedSince(task, in.Since); err != nil {
+		return none, err
 	}
 	if err := s.CheckDescription(task); err != nil {
 		return none, err

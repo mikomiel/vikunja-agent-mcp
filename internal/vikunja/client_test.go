@@ -186,6 +186,10 @@ func TestRefusedToken(t *testing.T) {
 		{"a token without the permission", `{"permissions":{"tasks":["read_one"]}}`, "is valid but lacks the permission tasks_comments.read_all"},
 		{"an unknown token", "", "is not valid: it is wrong, expired or disabled"},
 		{"a token that cannot be tested", "<html>", "is not valid or lacks the permission tasks.read_one and tasks_comments.read_all"},
+		{"an answer of another service", `{"status":"ok"}`, "is not valid or lacks the permission tasks.read_one and tasks_comments.read_all"},
+		{"a null answer", "null", "is not valid or lacks the permission tasks.read_one and tasks_comments.read_all"},
+		{"an empty permission map", `{"permissions":{}}`, "is valid but lacks the permission tasks.read_one and tasks_comments.read_all"},
+		{"a null permission map", `{"permissions":null}`, "is valid but lacks the permission tasks.read_one and tasks_comments.read_all"},
 	} {
 		t.Run(one.name, func(t *testing.T) {
 			var requests atomic.Int32

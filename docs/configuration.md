@@ -29,7 +29,12 @@ The server reads its settings, the config file and every token once, at the star
 
 A write that was already sent waits for its answer also after a cancel or after the deadline of the call, for up to `VIKUNJA_TIMEOUT` more; after a 401 the server makes one more request, to [test the token](#token-permissions), with its own `VIKUNJA_TIMEOUT`. If that time runs out too, the change can still land later and overwrite a newer one, so read the task before you try again.
 
-Vikunja keeps the `updated` time of a task to the second, so `if_unchanged_since` does not see a change made within the same second.
+`vikunja_get_task` returns the `updated` time of a task. `vikunja_update_task` and `vikunja_check_item` take it as `if_unchanged_since` and refuse with `conflict` when `updated` has moved since then. Without it, a new description replaces what somebody else wrote after your read. With it, a lost update is unlikely, but not ruled out, because Vikunja has no write that fails when the task changed:
+
+- A change between the check and the write is not seen.
+- A change that does not move `updated` is not seen. In Vikunja 2.9.1, a move between lanes that does not change `done` is such a change, and so is a new list of assignees that only takes people away. A call with `lane` or `assignees` can then undo it.
+- Vikunja keeps `updated` to the second, so a change in the same second as the version that you read is not seen.
+- Calls that write one description wait for each other inside one server process, not between several processes on one board. With stdio, each client starts its own process. For several agents, run one shared [HTTP server](../README.md#http).
 
 A task that repeats stays open after `vikunja_complete_task` and gets its next dates, so do not repeat a call that succeeded.
 
@@ -146,6 +151,48 @@ A bot differs from your account:
 ### Your own account
 
 Create a token under Settings, API Tokens, with the same permissions. Everything the agent writes appears under your name.
+
+## Log
+
+The server writes its log to standard error, one line of `key=value` fields for each event. It writes one line with `msg=call` for each tool call that reaches it:
+
+```text
+time=2026-01-02T03:04:05.000Z level=ERROR msg=call tool=vikunja_list_tasks actor=alex code=http_401 ms=12 reason=token_invalid
+```
+
+| Field | Meaning |
+|---|---|
+| `tool` | The tool that was called |
+| `actor` | The person that the call serves. It is empty when the call failed before the server had its token |
+| `code` | `ok`, or what failed |
+| `ms` | How long the call took |
+| `reason` | Only with `http_401`: `token_invalid` (the token is wrong, expired or disabled), `permission_missing` (the token is valid but lacks a permission) or `unknown` (the test of the token failed too) |
+
+The line holds no title, description, comment, token or error text of Vikunja.
+
+The level says who has to act:
+
+| Level | Meaning | Codes |
+|---|---|---|
+| `INFO` | No failure, or one that the caller can often correct | `ok`, `invalid_argument`, `not_found`, `ambiguous`, `refused` (against a rule of the board or of Vikunja), `conflict` (somebody else changed it first), `out_of_scope` (outside the pinned project), and other `http_4xx` |
+| `WARN` | Vikunja did not answer in a usable way | `network` and `timeout` (both also when the client cancelled the call; `timeout` also after a wait for another call on the same task), `http_429`, `http_5xx`, `redirect`, `decode` (not a reply of the API), `incomplete` (a list that could not be read whole), `too_large` |
+| `ERROR` | Whoever runs the server has to act | `token` (no API token), `configuration`, `http_401`, `internal` |
+
+A code that is not in this table is logged as `ERROR`.
+
+A failed check of [`/readyz`](../README.md#health-and-readiness) writes a line with `msg="not ready"`, the `code`, the `setting` of the token and, for a 401, the `reason`. Its level is that of the code in the table, but at least `WARN`. Other lines with `level=ERROR` report a token file that gave no token at the start, a tool that crashed, or an error of the HTTP server.
+
+A sample alert, as a rule of the Loki ruler. Replace the label selector with the one of your logs:
+
+```yaml
+groups:
+  - name: vikunja-agent-mcp
+    rules:
+      - alert: VikunjaAgentMCPNeedsAction
+        expr: sum(count_over_time({service_name="vikunja-agent-mcp"} |= "level=ERROR" [10m])) > 0
+        annotations:
+          summary: vikunja-agent-mcp logged an error that needs action
+```
 
 ## Token permissions
 

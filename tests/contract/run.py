@@ -750,6 +750,9 @@ def real() -> tuple[Vikunja, list[Account]]:
     )
     try:
         found = vikunja.in_use()
+        # Only this key tells the server that a reply about its token comes from Vikunja.
+        if "permissions" not in vikunja.api("GET", "/token/test"):
+            raise SystemExit("Vikunja answers /token/test without the permissions of the token")
     except Failure as failure:
         raise SystemExit(f"Refused: cannot tell whether the account is empty: {failure}") from None
     if found:

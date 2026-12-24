@@ -118,7 +118,12 @@ func add[A, R any](server *mcp.Server, backend Backend, tool tool[A, R]) error {
 		started := time.Now()
 		result, err := call(ctx, backend, tool, request.Params.Arguments)
 		// Names and numbers only: what a task says stays out of the log.
-		backend.Log.Info("call", "tool", tool.name, "actor", result.Actor, "code", codeOf(err), "ms", time.Since(started).Milliseconds())
+		code := codeOf(err)
+		fields := []any{"tool", tool.name, "actor", result.Actor, "code", code, "ms", time.Since(started).Milliseconds()}
+		if refused, ok := errors.AsType[*vikunja.Error](err); ok && refused.Reason != "" {
+			fields = append(fields, "reason", refused.Reason)
+		}
+		backend.Log.Log(ctx, Level(code), "call", fields...)
 		if err != nil {
 			return failure(err)
 		}

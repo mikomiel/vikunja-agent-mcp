@@ -10,8 +10,9 @@ language passes when `run.py` passes.
 | `permissions.json` | The permissions that the API token of the server needs, and those of the admin tools |
 | `fake_vikunja.py` | A small Vikunja over HTTP, in its own process |
 | `run.py` | The driver: seeds the board, starts the server, calls the tools, compares |
+| `measure.py` | What a tool call costs on a large board; no case and no check |
 
-Both programs need Python 3.12 or later and nothing else.
+The programs need Python 3.12 or later and nothing else; `measure.py` also needs Linux.
 
 ```bash
 python3 tests/contract/run.py -- vikunja-agent-mcp                    # stdio, on the fake
@@ -33,6 +34,23 @@ one of Vikunja's background writes can fail with `database is locked`.
 It leaves out the cases that need the fake to misbehave; a run that leaves out every case fails.
 The docstring of `run.py` lists the variables that it reads. The driver removes the tokens that it
 knows from the server log and from the reasons it prints.
+
+## Cost of a call
+
+`measure.py` prints, for the most used tools, the requests to Vikunja, the time, the CPU time and
+the peak memory of the server process, for one call and for 12 at the same time, on a synthetic
+board with 50 and with 500 open bugs. It runs on Linux, on the fake, and takes under a minute.
+
+```bash
+go build -o vikunja-agent-mcp ./cmd/vikunja-agent-mcp
+python3 tests/contract/measure.py -- ./vikunja-agent-mcp                  # 20 ms per request
+python3 tests/contract/measure.py --delay 0.2 --only file_bug -- ./vikunja-agent-mcp
+```
+
+Each request waits `--delay` seconds. Every column is the median of `--runs` runs; for the requests
+and the hints, an even number of runs gives the lower of the two middle values. The routes below
+the table are those of one call in a run with the median number of requests. The times compare runs
+on one machine only.
 
 ## Person and account
 
