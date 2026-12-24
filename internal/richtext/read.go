@@ -1,6 +1,7 @@
 package richtext
 
 import (
+	"cmp"
 	"iter"
 	"regexp"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"strings"
 
 	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 )
 
 // piece is a part of the Markdown of one block: syntax that the reader wrote,
@@ -442,11 +444,11 @@ func languageOf(n *html.Node) string {
 
 func code(n *html.Node) block {
 	language := languageOf(n)
-	// A mark around the block stands between the pre and its code, and a part
-	// of the code can have a language of its own.
+	// A mark around the block stands between the pre and its code. A part of
+	// the code can have a language of its own, which is not the one of the block.
 	for c := n.FirstChild; c != nil; c = c.FirstChild {
-		if name := languageOf(c); name != "" {
-			language = name
+		if tag(c) == "code" || c.DataAtom == atom.Code {
+			language = cmp.Or(languageOf(c), language)
 			break
 		}
 	}

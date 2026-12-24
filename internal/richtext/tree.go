@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 )
 
 // tree builds the nodes of a stored description. It takes the few rules of HTML
@@ -199,7 +200,8 @@ func (t *tree) end(name string) {
 }
 
 // holdsBlock reports a block inside n. An inline element that holds one is
-// renamed to a block, so that nobody has to look below a node again.
+// renamed to a block, so that nobody has to look below a node again. DataAtom
+// keeps its name.
 func holdsBlock(n *html.Node) bool {
 	holds := false
 	for c := range n.ChildNodes() {
@@ -207,7 +209,7 @@ func holdsBlock(n *html.Node) bool {
 			continue
 		}
 		if holdsBlock(c) && !blockTags[c.Data] {
-			c.Data = "div"
+			c.DataAtom, c.Data = atom.Lookup([]byte(c.Data)), "div"
 		}
 		holds = holds || blockTags[c.Data]
 	}
