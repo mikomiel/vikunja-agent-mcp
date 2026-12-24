@@ -112,7 +112,7 @@ func runListTasks(ctx context.Context, s *board.Session, in listTasksArgs) (list
 	}
 	found, err := vikunja.ReadPage[vikunja.Task](ctx, s.Call, route, query, page, limit)
 	if err != nil {
-		return none, err
+		return none, orFewer(err, limit)
 	}
 	result := listTasksResult{Meta: found.Meta, Filter: query.Get("filter"), Tasks: []taskRow{}}
 	left := []skipped{}
@@ -204,7 +204,11 @@ func laneOf(task vikunja.Task, kanban int64) string {
 // notReady says why nobody can take a task now, or returns nil.
 func notReady(s *board.Session, task vikunja.Task, lane, asked string, pinned *vikunja.Project) *skipped {
 	blockers, _ := openTasks(task, "blocked", pinned)
-	why := skipped{Identifier: task.Identifier, Lane: lane, BlockedBy: append([]string{}, blockers...)}
+	name := task.Identifier
+	if strings.HasPrefix(name, "#") { // Of a project without an identifier: another one has the same, and no tool takes it.
+		name = fmt.Sprint(task.ID)
+	}
+	why := skipped{Identifier: name, Lane: lane, BlockedBy: append([]string{}, blockers...)}
 	epic := s.Policy.Labels.Epic
 	switch {
 	case len(why.BlockedBy) > 0 || s.NotReady(lane):
@@ -304,7 +308,7 @@ var listComments = tool[listCommentsArgs, listCommentsResult]{
 		}
 		found, err := vikunja.ReadPage[vikunja.Comment](ctx, s.Call, vikunja.ListComments.With(task.ID), nil, page, limit)
 		if err != nil {
-			return none, err
+			return none, orFewer(err, limit)
 		}
 		// Vikunja sorts by the time in seconds, so comments of one second come in any order.
 		slices.SortFunc(found.Rows, func(a, b vikunja.Comment) int { return cmp.Compare(a.ID, b.ID) })
@@ -333,6 +337,14 @@ func limits(page, limit args.Int) (int, int, error) {
 		return 0, 0, errors.New("page and limit must be above zero")
 	}
 	return int(page), min(int(limit), vikunja.PerPage), nil
+}
+
+// orFewer says what helps when a page of this many rows is too large.
+func orFewer(err error, limit int) error {
+	if failed, ok := errors.AsType[*vikunja.Error](err); ok && failed.Kind == vikunja.TooLarge && limit > 1 {
+		return fmt.Errorf("%w. Try again with a smaller limit than %d", err, limit)
+	}
+	return err
 }
 
 func text(value *string) string { return *cmp.Or(value, new(string)) }

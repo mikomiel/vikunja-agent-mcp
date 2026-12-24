@@ -23,6 +23,22 @@
       "after": {"tasks": {"DEMO-1": {"done": true, "lane": "Done", "comments": {"$exact": ["<p>Started</p>"]}}}}
     },
     {
+      "name": "a lane that closes the task waits for its open subtasks",
+      "difference": 44,
+      "board": {"tasks": [{"title": "Epic", "lane": "Doing", "relations": {"subtask": ["Part"]}}, {"title": "Part"}], "lanes": ["Doing"]},
+      "steps": [
+        {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "Done", "project": "Demo"}, "error": ["EPIC_OPEN_SUBTASKS", "DEMO-2"], "expect": {"code": "refused"}},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "title": "Closed", "lane": "Done"}, "error": ["EPIC_OPEN_SUBTASKS", "DEMO-2"], "expect": {"code": "refused"}}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "a closed task can go to the lane for closed tasks again",
+      "board": {"tasks": [{"title": "Epic", "done": true, "relations": {"subtask": ["Part"]}}, {"title": "Part"}]},
+      "steps": [{"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "Done", "project": "Demo"}, "expect": {"lane": "Done"}}],
+      "after": "unchanged"
+    },
+    {
       "name": "an empty reference of a lane or a label call is the same as none",
       "difference": 35,
       "config": ["project = 'Demo'"],
@@ -152,6 +168,22 @@
         {"tool": "vikunja_manage_labels", "args": {"action": "detach", "task_id": "DEMO-1", "labels": ["backend"]}, "expect": {"detached": {"$exact": ["Backend"]}}}
       ],
       "after": {"tasks": {"DEMO-1": {"labels": {"$exact": []}}}}
+    },
+    {
+      "name": "detach leaves out a label that is not on the task",
+      "board": {"tasks": [{"title": "Work", "labels": ["b"]}, {"title": "Other", "labels": ["a"]}]},
+      "steps": [
+        {"tool": "vikunja_manage_labels", "args": {"action": "detach", "task_id": "DEMO-1", "labels": ["a", "b"]}, "expect": {"detached": {"$exact": ["b"]}}},
+        {"tool": "vikunja_manage_labels", "args": {"action": "detach", "task_id": "DEMO-1", "labels": ["b"]}, "expect": {"detached": {"$exact": []}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"labels": {"$length": 0}}, "DEMO-2": {"labels": ["a"]}}}
+    },
+    {
+      "name": "the pin does not hide the labels of other projects",
+      "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
+      "board": {"projects": [{"title": "Garden", "tasks": [{"title": "Water", "labels": ["plants"]}]}]},
+      "steps": [{"tool": "vikunja_manage_labels", "expect": {"labels": {"$exact": [{"title": "plants"}]}}}],
+      "after": "unchanged"
     },
     {
       "name": "a bot cannot delete a label that its owner made",

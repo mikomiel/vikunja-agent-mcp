@@ -3,9 +3,7 @@ package tools
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -49,21 +47,15 @@ func runListLanes(ctx context.Context, s *board.Session, in listLanesArgs) (list
 	if err != nil {
 		return none, err
 	}
-	view, err := s.Kanban(ctx, project.ID)
+	view, lanes, err := s.Lanes(ctx, project.ID)
 	if err != nil {
 		return none, err
 	}
-	// This list has no pages. It counts the tasks of each lane only when it also sends one of them.
-	var reply struct {
-		Items *[]laneRow `json:"items"`
+	result := listLanesResult{ProjectID: project.ID, View: viewRef{view.ID, view.Title}, Lanes: []laneRow{}}
+	for _, one := range lanes {
+		result.Lanes = append(result.Lanes, laneRow{one.ID, one.Title, one.Count, one.Position})
 	}
-	if err := s.Get(ctx, vikunja.ListBuckets.With(project.ID, view.ID), url.Values{"per_page": {"1"}}, &reply); err != nil {
-		return none, err
-	}
-	if reply.Items == nil {
-		return none, errors.New("cannot read the lanes: the reply of Vikunja holds no list")
-	}
-	return listLanesResult{ProjectID: project.ID, View: viewRef{view.ID, view.Title}, Lanes: *reply.Items}, nil
+	return result, nil
 }
 
 type moveTaskArgs struct {
@@ -106,6 +98,9 @@ func runMoveTask(ctx context.Context, s *board.Session, in moveTaskArgs) (moveTa
 		return none, err
 	}
 	if err := s.CheckLane(ctx, lane, board.HasLabel(board.Titles(current.Labels), s.Policy.Labels.Bug)); err != nil {
+		return none, err
+	}
+	if err := checkClosing(ctx, s, current, lane); err != nil {
 		return none, err
 	}
 	priority := s.LanePriority(lane)
