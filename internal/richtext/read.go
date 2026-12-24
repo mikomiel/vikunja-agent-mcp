@@ -430,16 +430,24 @@ func longestRun(s string, c rune) int {
 	return longest
 }
 
-func code(n *html.Node) block {
-	class := attr(n, "class")
-	// A mark around the block stands between the pre and its code.
-	for c := n.FirstChild; c != nil; c = c.FirstChild {
-		class += " " + attr(c, "class")
-	}
-	language := ""
-	for word := range strings.FieldsSeq(class) {
+// languageOf returns the language that the class of an element names.
+func languageOf(n *html.Node) string {
+	for word := range strings.FieldsSeq(attr(n, "class")) {
 		if name, ok := strings.CutPrefix(word, "language-"); ok {
+			return name
+		}
+	}
+	return ""
+}
+
+func code(n *html.Node) block {
+	language := languageOf(n)
+	// A mark around the block stands between the pre and its code, and a part
+	// of the code can have a language of its own.
+	for c := n.FirstChild; c != nil; c = c.FirstChild {
+		if name := languageOf(c); name != "" {
 			language = name
+			break
 		}
 	}
 	content := strings.TrimSuffix(textContent(n), "\n")

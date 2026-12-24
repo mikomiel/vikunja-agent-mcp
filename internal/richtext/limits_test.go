@@ -203,6 +203,7 @@ func TestWordsInUnusualPlacesStay(t *testing.T) {
 		{`<b><a href="https://example.com">Read <strong>this</strong> first</a></b>`, "**[Read this first](https://example.com)**"},
 		{`<pre><code class="language-go"><div>a</div><div>b</div></code></pre>`, "```go\na\nb\n```"},
 		{`<em><pre><code class="language-go">a</code></pre></em>`, "```go\na\n```"},
+		{`<pre class="language-x"><code class="language-html"><span class="language-js">a</span></code></pre>`, "```html\na\n```"},
 		{"<strong><code>a <b>b</b> c</code></strong> d", "**`a b c`** d"},
 		{"<ul><li>a<blockquote>b<li>c</li></blockquote></li></ul>", "- a\n  > b\n  > - c"},
 		{"<ol><li><ul></ul><p>a</p></li><li>b</li></ol>", "1. a\n2. b"},
