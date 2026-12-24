@@ -70,7 +70,21 @@
         {"name": "quote in a code language stays inside class", "in": {"markdown": "```a\"onx=\"1\ncode\n```"}, "out": {"html": "<pre><code class=\"language-a&quot;onx=&quot;1\">code\n</code></pre>"}},
         {"name": "raw image tag with a handler", "in": {"markdown": "<img src=x onerror=alert(1)>"}, "out": {"html": "<p>&lt;img src=x onerror=alert(1)&gt;</p>"}},
         {"name": "raw link with a script", "in": {"markdown": "<a href=\"javascript:alert(1)\">x</a>"}, "out": {"html": "<p>&lt;a href=\"javascript:alert(1)\"&gt;x&lt;/a&gt;</p>"}},
-        {"name": "attribute block after a link is text", "in": {"markdown": "[x](https://example.com){onclick=alert(1)}"}, "out": {"html": "<p><a href=\"https://example.com\">x</a>{onclick=alert(1)}</p>"}}
+        {"name": "attribute block after a link is text", "in": {"markdown": "[x](https://example.com){onclick=alert(1)}"}, "out": {"html": "<p><a href=\"https://example.com\">x</a>{onclick=alert(1)}</p>"}},
+        {"name": "one tilde is text", "in": {"markdown": "git diff HEAD~2..HEAD~1, 2~3 GB or 4~5 GB, ~/a~"}, "out": {"html": "<p>git diff HEAD~2..HEAD~1, 2~3 GB or 4~5 GB, ~/a~</p>"}},
+        {"name": "two tildes next to one", "in": {"markdown": "~a ~~b~~ c~"}, "out": {"html": "<p>~a <s>b</s> c~</p>"}},
+        {"name": "a link named x at the start of a list item", "in": {"markdown": "- [x](https://example.com/y) axis\n- [ ](https://example.com/z)"}, "out": {"html": "<ul><li><a href=\"https://example.com/y\">x</a> axis</li><li><a href=\"https://example.com/z\"> </a></li></ul>"}},
+        {"name": "a box without a space after it is text", "in": {"markdown": "- [x]y"}, "out": {"html": "<ul><li>[x]y</li></ul>"}},
+        {"name": "a definition that no link uses is text", "in": {"markdown": "[error]: https://example.com/run/1\nretry"}, "out": {"html": "<p>[error]: https://example.com/run/1<br>retry</p>"}},
+        {"name": "the second definition of a label is text", "in": {"markdown": "[a]\n\n[a]: https://example.com/1\n\n[a]: https://example.com/2"}, "out": {"html": "<p><a href=\"https://example.com/1\">a</a></p><p>[a]: https://example.com/2</p>"}},
+        {"name": "a definition that no link uses above one that a link uses", "in": {"markdown": "See [docs].\n\n[old]: https://example.com/old\n[docs]: https://example.com/docs"}, "out": {"html": "<p>See <a href=\"https://example.com/docs\">docs</a>.</p><p>[old]: https://example.com/old</p>"}},
+        {"name": "a definition that no link uses between two that links use", "in": {"markdown": "[a] [c]\n\n[a]: https://example.com/a\n[b]: https://example.com/b\n[c]: https://example.com/c"}, "out": {"html": "<p><a href=\"https://example.com/a\">a</a> <a href=\"https://example.com/c\">c</a></p><p>[b]: https://example.com/b</p>"}},
+        {"name": "a definition that no link uses below one that a link uses", "in": {"markdown": "[a]\n\n[a]: https://example.com/a\n[b]: https://example.com/b\nend"}, "out": {"html": "<p><a href=\"https://example.com/a\">a</a></p><p>[b]: https://example.com/b<br>end</p>"}},
+        {"name": "definitions that no link uses keep their lines", "in": {"markdown": "[a]: https://example.com/a\n[b]: https://example.com/b \"two\nlines\"\n**end**"}, "out": {"html": "<p>[a]: https://example.com/a<br>[b]: https://example.com/b \"two<br>lines\"<br><strong>end</strong></p>"}},
+        {"name": "a definition that no link uses in a list and a quote", "in": {"markdown": "- [a]: https://example.com/a\n\n> [b]: https://example.com/b\n> [c]:\n>   https://example.com/c"}, "out": {"html": "<ul><li>[a]: https://example.com/a</li></ul><blockquote><p>[b]: https://example.com/b<br>[c]:<br>https://example.com/c</p></blockquote>"}},
+        {"name": "a definition that no link uses above a heading and a table", "in": {"markdown": "[a]: https://example.com/a\nTitle\n===\n\n[b]: https://example.com/b\n| c |\n| - |"}, "out": {"html": "<p>[a]: https://example.com/a</p><h1>Title</h1><p>[b]: https://example.com/b</p><table><thead><tr><th>c</th></tr></thead></table>"}},
+        {"name": "a definition whose address is not allowed above one that a link uses", "in": {"markdown": "[x] and [docs]\n\n[x]: javascript:alert(1)\n[docs]: https://example.com/docs"}, "out": {"html": "<p>[x] and <a href=\"https://example.com/docs\">docs</a></p><p>[x]: javascript:alert(1)</p>"}},
+        {"name": "a definition that a link uses", "in": {"markdown": "[x][R]\n\n[r]: https://example.com"}, "out": {"html": "<p><a href=\"https://example.com\">x</a></p>"}}
       ]
     },
     {
@@ -108,7 +122,38 @@
         {"name": "handler on a block", "in": {"html": "<p onmouseover=\"alert(1)\">a</p>"}, "out": "a"},
         {"name": "script and style are not text", "in": {"html": "<p>a</p><script>alert(1)</script><style>p{}</style>"}, "out": "a"},
         {"name": "a table caption is a paragraph before the table", "in": {"html": "<table><caption>Budget</caption><tr><td>x</td></tr></table>"}, "out": "Budget\n\n| x |\n| --- |"},
-        {"name": "a caption that reads like a row tag adds no row", "in": {"html": "<table><caption>tr</caption><tr><td>x</td></tr></table>"}, "out": "tr\n\n| x |\n| --- |"}
+        {"name": "a caption that reads like a row tag adds no row", "in": {"html": "<table><caption>tr</caption><tr><td>x</td></tr></table>"}, "out": "tr\n\n| x |\n| --- |"},
+        {"name": "a short row is not filled", "in": {"html": "<table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table>"}, "out": "| a | b |\n| --- | --- |\n| c |"},
+        {"name": "a short first row is filled, as the header sets the width", "in": {"html": "<table><tr><td>a</td></tr><tr><td>b</td><td>c</td></tr></table>"}, "out": "| a |  |\n| --- | --- |\n| b | c |"},
+        {"name": "one sign", "in": {"html": "<p>[</p>"}, "out": "["},
+        {"name": "a line break in a code span is a space", "in": {"html": "<p>Run <code>build<br>make test</code></p>"}, "out": "Run `build make test`"},
+        {"name": "a line break in a code block", "in": {"html": "<pre>a<br/>b</pre>"}, "out": "```\na\nb\n```"},
+        {"name": "the lines of a code block are blocks", "in": {"html": "<pre><code><div>a</div><div>b</div>c</code></pre>"}, "out": "```\na\nb\nc\n```"},
+        {"name": "a line break in code in a table cell", "in": {"html": "<table><tr><td><code>a<br>b</code></td></tr></table>"}, "out": "| `a b` |\n| --- |"},
+        {"name": "a bold word that Markdown cannot say leaves the other items alone", "in": {"html": "<ul><li><p><strong>Status:</strong>open</p></li><li><p><s>Delete the old bucket</s></p></li><li><p>Rotate <strong>the</strong> key</p></li></ul>"}, "out": "- Status:open\n- ~~Delete the old bucket~~\n- Rotate **the** key"},
+        {"name": "a bold word that Markdown cannot say leaves the rest of its line alone", "in": {"html": "<p><strong>Status：</strong>open and <s>gone</s></p>"}, "out": "Status：open and ~~gone~~"},
+        {"name": "a bold word that Markdown cannot say leaves the other cells alone", "in": {"html": "<table><tr><td><b>a:</b>b</td><td><s>gone</s></td></tr></table>"}, "out": "| a:b | ~~gone~~ |\n| --- | --- |"},
+        {"name": "text between two struck words is not struck", "in": {"html": "<p>Limit <s>(10 GB)</s>20 GB<s>30 GB</s></p>"}, "out": "Limit (10 GB)20 GB~~30 GB~~"},
+        {"name": "bold and italic together", "in": {"html": "<p><strong><em>a</em></strong> <em>b <strong>c</strong></em></p>"}, "out": "***a*** *b **c***"},
+        {"name": "bold in bold", "in": {"html": "<p><b>a <strong>b</strong> c</b></p>"}, "out": "**a b c**"},
+        {"name": "items without a list", "in": {"html": "<li>a</li><li>b</li><p>c</p>"}, "out": "- a\n\n* b\n\nc"},
+        {"name": "text and a paragraph right in a list", "in": {"html": "<ul>a<p>b</p><li>c</li></ul>"}, "out": "- a\n- b\n- c"},
+        {"name": "an end tag of a line break breaks the line", "in": {"html": "<p>make build</br>make test</p>"}, "out": "make build\nmake test"},
+        {"name": "text after a list in a paragraph does not join the next text", "in": {"html": "<p>Steps<ul><li>drain</li></ul>Then restart</p>Do not delete the volume"}, "out": "Steps\n\n- drain\n\nThen restart\n\nDo not delete the volume"},
+        {"name": "an end tag of a paragraph without a start parts the text", "in": {"html": "one</p>two</p>three"}, "out": "one\n\ntwo\n\nthree"},
+        {"name": "end tags of other blocks without a start are ignored", "in": {"html": "</div>one</li></b>two<p>three</p>"}, "out": "onetwo\n\nthree"},
+        {"name": "an ignored end tag does not part an item", "in": {"html": "<ul>one</b>two</ul>"}, "out": "- onetwo"},
+        {"name": "a heading ends an open heading", "in": {"html": "<h2>one<h3>two</h3>three"}, "out": "## one\n\n### two\n\nthree"},
+        {"name": "the end tag of another heading ends a heading", "in": {"html": "<h2>one</h3>two"}, "out": "## one\n\ntwo"},
+        {"name": "a heading and text in an item", "in": {"html": "<ul><li><h3>one</h3>two</li><li>three</li></ul>"}, "out": "- ### one\n\n  two\n- three"},
+        {"name": "a block ends a paragraph", "in": {"html": "<p>one<div>two</div>three<h2>four</h2>five"}, "out": "one\n\ntwo\n\nthree\n\n## four\n\nfive"},
+        {"name": "an item ends a paragraph", "in": {"html": "<ul><p>one<li>two</ul>three"}, "out": "- one\n- two\n\nthree"},
+        {"name": "cells and rows without end tags", "in": {"html": "<table><tr><td>one<td>two<tr><td>three</table>four"}, "out": "| one | two |\n| --- | --- |\n| three |\n\nfour"},
+        {"name": "cells without a table are blocks", "in": {"html": "<tr><td>one</td><td>two</td></tr><p>three</p>"}, "out": "one\n\ntwo\n\nthree"},
+        {"name": "a mark that goes on in the next paragraph", "in": {"html": "<p><s>one</p><p>two</s> three</p>"}, "out": "~~one~~\n\n~~two~~ three"},
+        {"name": "a mark around paragraphs", "in": {"html": "<s><p>one</p><p>two</p></s><p>three</p>"}, "out": "~~one~~\n\n~~two~~\n\nthree"},
+        {"name": "a mark around a list", "in": {"html": "<del><ul><li>one</li><li>two</li></ul></del>"}, "out": "- ~~one~~\n- ~~two~~"},
+        {"name": "a mark ends with its cell", "in": {"html": "<table><tr><td><s>one</td><td>two</td></tr></table><p>three</p>"}, "out": "| ~~one~~ | two |\n| --- | --- |\n\nthree"}
       ]
     },
     {
@@ -162,7 +207,10 @@
         {"name": "literal signs in a task item", "in": {"html": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"true\"><p>2 * 3 &lt; 7 [x] &lt;sample&gt;</p></li></ul>"}, "out": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"true\"><p>2 * 3 &lt; 7 [x] &lt;sample&gt;</p></li></ul>"},
         {"name": "numbered list that starts later", "in": {"html": "<ol start=\"3\"><li>c</li><li>d</li></ol>"}, "out": "<ol start=\"3\"><li>c</li><li>d</li></ol>"},
         {"name": "list in a quote", "in": {"html": "<blockquote><ul><li>a</li><li>b</li></ul></blockquote>"}, "out": "<blockquote><ul><li>a</li><li>b</li></ul></blockquote>"},
-        {"name": "code block in a list item", "in": {"html": "<ul><li>run<pre><code>make\n</code></pre></li></ul>"}, "out": "<ul><li>run<pre><code>make\n</code></pre></li></ul>"}
+        {"name": "code block in a list item", "in": {"html": "<ul><li>run<pre><code>make\n</code></pre></li></ul>"}, "out": "<ul><li>run<pre><code>make\n</code></pre></li></ul>"},
+        {"name": "empty last item of a nested list", "in": {"html": "<ol><li>a<ul><li>b</li><li></li></ul>after</li><li>c</li></ol>"}, "out": "<ol><li>a<ul><li>b</li><li></li></ul>after</li><li>c</li></ol>"},
+        {"name": "empty last item before a table", "in": {"html": "<ul><li>a<ul><li></li></ul><table><thead><tr><th>b</th></tr></thead></table></li><li>c</li></ul>"}, "out": "<ul><li><p>a</p><ul><li></li></ul><table><thead><tr><th>b</th></tr></thead></table></li><li><p>c</p></li></ul>"},
+        {"name": "a text like a link definition in another paragraph makes no link", "in": {"html": "<p>see [a] now</p><p>[a]: https://example.com</p>"}, "out": "<p>see [a] now</p><p>[a]: https://example.com</p>"}
       ]
     },
     {

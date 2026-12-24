@@ -1,6 +1,9 @@
 package richtext
 
 import (
+	"cmp"
+	"iter"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,7 +13,8 @@ import (
 )
 
 // piece is a part of the Markdown of one block: syntax that the reader wrote,
-// or text of the document, which must stay text.
+// or text of the document, which must stay text. In the pieces of a block a
+// line break is the first byte of its piece.
 type piece struct {
 	s       string
 	literal bool
@@ -24,6 +28,8 @@ type block struct {
 	pieces []piece
 	// interrupts says that the block may follow a paragraph line directly.
 	interrupts bool
+	// open says that the block ends in a list item without content.
+	open bool
 	// Two neighbours of one kind need a blank line between them, and two lists
 	// also two different markers, or they read as one.
 	kind   string
@@ -41,43 +47,47 @@ func joined(pieces []piece) string {
 	return b.String()
 }
 
+// reader turns the tree of a stored description into Markdown.
+type reader struct {
+	// stored has the attachment images of the description: the Markdown is
+	// judged as WriteOver will read it.
+	stored map[string]string
+	// Formatting and backslashes have a limit each: losing a mark is worse
+	// than one backslash too many.
+	marks, slashes work
+	// lead is the marker in front of the next paragraph, which decides what its
+	// first signs mean: "[x] a" in an item is a task box, and "1. a" after a box is text.
+	lead string
+}
+
 // ToMarkdown reads stored HTML, from the web editor too. Formatting that
-// Markdown cannot say is lost and the text is not.
+// Markdown cannot say is lost and the text is not. Of a document beyond the limits
+// only the words and lines are read.
 func ToMarkdown(document string) string {
-	// The Markdown is judged as WriteOver will read it.
-	stored := storedImages(document)
-	check := func(m string) string { return render(m, writer{stored: stored}) }
-	var out []string
-	for _, b := range blocks(parse(document)) {
-		out = append(out, escape(b.pieces, check))
+	if len(document) > maxText {
+		if text := plain(document); len(text) > maxText || len(document) > maxHTML {
+			return text
+		}
 	}
-	return strings.Join(out, "\n\n")
+	steps := newWork(readSteps(document))
+	r := &reader{stored: storedImages(document), marks: steps, slashes: steps}
+	var whole []piece
+	for i, b := range r.blocks(nil, parse(document).ChildNodes()) {
+		if i > 0 {
+			whole = append(whole, syntax("\n"), syntax("\n"))
+		}
+		whole = append(whole, b.pieces...)
+	}
+	// A definition in one block makes a link of a text in another one.
+	// Without steps of its own this look would put back every backslash.
+	r.slashes = steps
+	return joined(r.escape("", whole, ""))
 }
 
-func parse(document string) *html.Node {
-	body := &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body}
-	nodes, err := fragment(document)
-	if err != nil {
-		// The parser refuses very deep nesting. The text must not get lost, or
-		// a caller would write an empty description back.
-		nodes = paragraphs(document)
-	}
-	for _, n := range nodes {
-		body.AppendChild(n)
-	}
-	mergeMarks(body)
-	return body
-}
-
-// fragment parses a description as the content of a body.
-func fragment(document string) ([]*html.Node, error) {
-	body := &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body}
-	return html.ParseFragment(strings.NewReader(document), body)
-}
-
-// paragraphs reads the text of a document without its structure.
-func paragraphs(document string) []*html.Node {
-	var text strings.Builder
+// plain returns the text of a document, with a line break at the edge of each
+// block. Mentions and the names of images are text too.
+func plain(document string) string {
+	var b strings.Builder
 	z := html.NewTokenizer(strings.NewReader(document))
 	var hidden hiding
 	for kind := z.Next(); kind != html.ErrorToken; kind = z.Next() {
@@ -85,44 +95,25 @@ func paragraphs(document string) []*html.Node {
 		switch {
 		case hidden.hides(z, kind, token):
 		case kind == html.TextToken:
-			text.WriteString(token.Data)
-		case blockTags[token.Data] || token.Data == "br":
-			text.WriteByte('\n')
+			b.WriteString(token.Data)
+		case blockTags[token.Data], token.Data == "br":
+			b.WriteByte('\n')
+		case token.Data == "mention-user" && kind != html.EndTagToken:
+			b.WriteString("@" + attr(&html.Node{Attr: token.Attr}, "data-id"))
+		case token.Data == "img":
+			b.WriteString(attr(&html.Node{Attr: token.Attr}, "alt"))
 		}
 	}
-	var out []*html.Node
-	for line := range strings.SplitSeq(text.String(), "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		p := &html.Node{Type: html.ElementNode, Data: "p", DataAtom: atom.P}
-		p.AppendChild(&html.Node{Type: html.TextNode, Data: line})
-		out = append(out, p)
-	}
-	return out
+	return strings.TrimLeft(strings.TrimSpace("x" + emptyLines.ReplaceAllString(b.String(), "\n\n"))[1:], "\n")
 }
 
-var marks = map[string]string{
-	"strong": "**", "b": "**", "em": "*", "i": "*", "s": "~~", "del": "~~", "strike": "~~",
-}
+var emptyLines = regexp.MustCompile(`[^\S\n]*\n(?:[^\S\n]*\n)+`)
 
-// mergeMarks joins neighbours of one mark: "**a****b**" means something else.
-func mergeMarks(n *html.Node) {
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		mark := ""
-		if c.Type == html.ElementNode {
-			mark = marks[c.Data]
-		}
-		for next := c.NextSibling; mark != "" && next != nil &&
-			next.Type == html.ElementNode && marks[next.Data] == mark; next = c.NextSibling {
-			for child := next.FirstChild; child != nil; child = next.FirstChild {
-				next.RemoveChild(child)
-				c.AppendChild(child)
-			}
-			n.RemoveChild(next)
-		}
-		mergeMarks(c)
-	}
+// same reports that two texts give the same HTML, and false when no work is left to prove it.
+func (r *reader) same(a, b string) bool {
+	one, ok := render(a, writer{}, &r.marks)
+	other, also := render(b, writer{}, &r.marks)
+	return ok && also && one == other
 }
 
 func attr(n *html.Node, name string) string {
@@ -132,6 +123,14 @@ func attr(n *html.Node, name string) string {
 		}
 	}
 	return ""
+}
+
+// tag is the name of an element, and empty for a text that is the same word.
+func tag(n *html.Node) string {
+	if n.Type != html.ElementNode {
+		return ""
+	}
+	return n.Data
 }
 
 var blockTags = map[string]bool{
@@ -192,66 +191,65 @@ func (h *hiding) hides(z *html.Tokenizer, kind html.TokenType, token html.Token)
 	return false
 }
 
-// holdsBlock reports a block inside n. What a dropped element holds is no part
-// of the document.
-func holdsBlock(n *html.Node) bool {
-	if dropped[n.Data] {
-		return false
-	}
-	for c := range n.ChildNodes() {
-		if c.Type == html.ElementNode && (blockTags[c.Data] || holdsBlock(c)) {
-			return true
-		}
-	}
-	return false
-}
+func only(n *html.Node) iter.Seq[*html.Node] { return slices.Values([]*html.Node{n}) }
 
-// blocks reads the children of n. Inline neighbours make one paragraph.
-func blocks(n *html.Node) []block {
-	var out []block
+func isBlock(n *html.Node) bool { return n.Type == html.ElementNode && blockTags[n.Data] }
+
+// blocks reads nodes and adds them to out. Inline neighbours make one paragraph.
+func (r *reader) blocks(out []block, nodes iter.Seq[*html.Node]) []block {
 	var run []piece
 	flush := func() {
-		if p := trimmed(run); len(p) > 0 {
-			out = append(out, block{pieces: p, kind: "p"})
-		}
+		text := trimmed(run)
 		run = nil
+		if len(text) == 0 {
+			return
+		}
+		lead := r.lead
+		r.lead = ""
+		if p := r.run(lead, text, ""); len(p) > 0 {
+			out = append(out, block{pieces: lines(p), kind: "p"})
+		}
 	}
-	for c := range n.ChildNodes() {
-		if c.Type != html.ElementNode || !(blockTags[c.Data] || holdsBlock(c)) {
-			run = append(run, inline(c)...)
+	for c := range nodes {
+		if !isBlock(c) {
+			run = r.inline(run, c)
 			continue
 		}
 		flush()
 		switch c.Data {
 		case "h1", "h2", "h3", "h4", "h5", "h6":
-			title := oneLine(flat(c))
+			title := oneLine(r.flat(nil, c))
 			if len(title) == 0 {
 				continue
 			}
-			level := int(c.Data[1] - '0')
-			title = append([]piece{syntax(strings.Repeat("#", level) + " ")}, title...)
+			level := strings.Repeat("#", int(c.Data[1]-'0')) + " "
+			title = append([]piece{syntax(level)}, r.run(level, title, "")...)
 			out = append(out, block{pieces: title, interrupts: true})
 		case "ul", "ol", "li":
 			avoid := byte(0)
 			if len(out) > 0 {
 				avoid = out[len(out)-1].marker
 			}
+			items := c.ChildNodes()
 			if c.Data == "li" {
-				out = append(out, list(&html.Node{Data: "ul", FirstChild: c, LastChild: c}, avoid))
-			} else {
-				out = append(out, list(c, avoid))
+				items = only(c)
+			}
+			if list := r.list(c, items, avoid); len(list.pieces) > 0 {
+				out = append(out, list)
 			}
 		case "blockquote":
-			quoted := prefixed(join(blocks(c)), "> ", "> ")
+			// The line break that indented needs before the first line is cut again.
+			quoted := indented(slices.Insert(join(r.blocks(nil, c.ChildNodes())), 0, syntax("\n")), "> ")
+			quoted[0].s = quoted[0].s[1:]
 			out = append(out, block{pieces: quoted, interrupts: true, kind: "quote"})
 		case "pre":
 			out = append(out, code(c))
 		case "hr":
 			out = append(out, block{pieces: []piece{syntax("---")}})
 		case "table":
-			out = append(out, table(c)...)
+			out = r.table(out, c)
 		default:
-			out = append(out, blocks(c)...)
+			out = r.blocks(out, c.ChildNodes())
 		}
 	}
 	flush()
@@ -261,6 +259,9 @@ func blocks(n *html.Node) []block {
 // join puts a blank line between blocks, or only a line break before a block
 // that may interrupt a paragraph, which keeps a list item tight.
 func join(bs []block) []piece {
+	if len(bs) == 1 {
+		return bs[0].pieces
+	}
 	var out []piece
 	for i, b := range bs {
 		if i > 0 {
@@ -268,49 +269,77 @@ func join(bs []block) []piece {
 			if b.interrupts && (b.kind == "" || b.kind != bs[i-1].kind) {
 				sep = "\n"
 			}
-			// An empty first item would read as the underline of a heading.
-			first, _, _ := strings.Cut(joined(b.pieces), "\n")
-			if b.kind == "list" && len(strings.Fields(first)) == 1 {
+			switch {
+			case b.kind == "list" && len(strings.Fields(firstLine(b.pieces))) == 1:
+				// An empty first item would read as the underline of a heading.
 				sep = "\n\n"
+			case bs[i-1].open:
+				// Goldmark ends the list around an empty item at a blank line.
+				sep = "\n"
 			}
-			out = append(out, syntax(sep))
+			for range sep {
+				out = append(out, syntax("\n"))
+			}
 		}
 		out = append(out, b.pieces...)
 	}
 	return out
 }
 
-// prefixed puts first before the first line and rest before every other one.
-func prefixed(pieces []piece, first, rest string) []piece {
-	out := []piece{syntax(first)}
-	for _, p := range pieces {
-		for i, line := range strings.Split(p.s, "\n") {
-			if i > 0 {
-				out = append(out, syntax("\n"), syntax(rest))
-			}
-			if line != "" {
-				q := p
-				q.s = line
-				out = append(out, q)
-			}
-		}
+func firstLine(pieces []piece) string {
+	end := slices.IndexFunc(pieces, func(p piece) bool { return strings.HasPrefix(p.s, "\n") })
+	if end < 0 {
+		end = len(pieces)
 	}
-	// An empty line keeps no trailing space.
-	for i := range out {
-		if !out[i].literal && out[i].s == rest && (i+1 == len(out) || out[i+1].s == "\n") {
-			out[i].s = strings.TrimRight(rest, " ")
+	return joined(pieces[:end])
+}
+
+// lines cuts pieces so that each line break starts one.
+func lines(pieces []piece) []piece {
+	var out []piece
+	for _, p := range pieces {
+		for p.s != "" {
+			end := strings.IndexByte(p.s[1:], '\n') + 1
+			if end == 0 {
+				break
+			}
+			out = append(out, piece{s: p.s[:end], literal: p.literal})
+			p.s = p.s[end:]
 		}
+		out = append(out, p)
 	}
 	return out
 }
 
-// list writes a list with another marker than avoid, the one just used.
-func list(n *html.Node, avoid byte) block {
-	var out []piece
-	number := 1
-	if start, err := strconv.Atoi(attr(n, "start")); err == nil && start >= 0 {
-		number = start
+// indented puts prefix before every line but the first, in place: a copy for
+// each level of a list would cost too much. An empty line gets no space at its end.
+func indented(pieces []piece, prefix string) []piece {
+	for i, p := range pieces {
+		switch {
+		case p.literal || !strings.HasPrefix(p.s, "\n"):
+		case p.s == "\n" && (i+1 == len(pieces) || strings.HasPrefix(pieces[i+1].s, "\n")):
+			pieces[i].s += strings.TrimRight(prefix, " ")
+		default:
+			pieces[i].s = "\n" + prefix + p.s[1:]
+		}
 	}
+	return pieces
+}
+
+// maxNumber is the last number that starts a list item in CommonMark.
+const maxNumber = 999999999
+
+func startOf(n *html.Node) int {
+	if start, err := strconv.Atoi(attr(n, "start")); err == nil && start >= 0 && start <= maxNumber {
+		return start
+	}
+	return 1
+}
+
+// list writes a list with another marker than avoid, the one just used.
+func (r *reader) list(n *html.Node, items iter.Seq[*html.Node], avoid byte) block {
+	var out []piece
+	number := startOf(n)
 	interrupts := n.Data != "ol" || number == 1
 	mark, other := byte('-'), byte('*')
 	if n.Data == "ol" {
@@ -319,53 +348,71 @@ func list(n *html.Node, avoid byte) block {
 	if mark == avoid {
 		mark = other
 	}
-	for c := range n.ChildNodes() {
-		if c.Type != html.ElementNode {
+	open := false
+	for c := range items {
+		if c.Type != html.ElementNode && strings.TrimSpace(c.Data) == "" {
 			continue
 		}
 		marker := string(mark) + " "
 		if n.Data == "ol" {
 			marker = strconv.Itoa(number) + marker
-			number++
+			number = min(number+1, maxNumber)
 		}
-		var parts []block
-		if c.Data == "li" {
-			parts = blocks(c)
-		} else {
-			parts = blocks(&html.Node{FirstChild: c, LastChild: c})
+		content := only(c)
+		if tag(c) == "li" {
+			content = c.ChildNodes()
 		}
-		content := join(parts)
-		lead := marker
-		if strings.EqualFold(attr(c, "data-type"), "taskItem") {
-			box := "[ ] "
+		task := strings.EqualFold(attr(c, "data-type"), "taskItem")
+		r.lead = marker
+		if task {
+			r.lead += "[ ] "
+		}
+		parts := r.blocks(nil, content)
+		r.lead = ""
+		pieces := join(parts)
+		if task {
+			box := []piece{syntax("[ ]"), syntax(" ")}
 			if strings.EqualFold(attr(c, "data-checked"), "true") {
-				box = "[x] "
+				box[0].s = "[x]"
 			}
 			// Only a paragraph may stand on the line of the box.
 			if len(parts) > 0 && parts[0].kind != "p" {
-				box = strings.TrimRight(box, " ") + "\n"
+				box[1].s = "\n"
 			}
-			content = append([]piece{syntax(box)}, content...)
+			pieces = append(box, pieces...)
 		}
-		if out != nil {
-			out = append(out, syntax("\n"))
+		open = len(pieces) == 0 || len(parts) > 0 && parts[len(parts)-1].open
+		pieces = slices.Insert(indented(pieces, strings.Repeat(" ", len(marker))), 0, syntax(marker))
+		if out == nil {
+			out = pieces // most of the text of a deep list, which is not copied again
+		} else {
+			out = append(append(out, syntax("\n")), pieces...)
 		}
-		out = append(out, prefixed(content, lead, strings.Repeat(" ", len(marker)))...)
 	}
-	return block{pieces: out, interrupts: interrupts, kind: "list", marker: mark}
+	return block{pieces: out, interrupts: interrupts, open: open, kind: "list", marker: mark}
 }
 
+// textContent is the text of code, where a break and the edges of a block are line breaks.
 func textContent(n *html.Node) string {
 	var b strings.Builder
+	edge := false
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
 		switch {
-		case n.Type == html.TextNode:
+		case n.Type == html.TextNode && n.Data != "":
+			if edge && b.Len() > 0 && !strings.HasSuffix(b.String(), "\n") && n.Data[0] != '\n' {
+				b.WriteByte('\n')
+			}
+			edge = false
 			b.WriteString(n.Data)
-		case !dropped[n.Data]:
+		case n.Data == "br":
+			b.WriteByte('\n')
+		default:
+			edge = edge || isBlock(n)
 			for c := range n.ChildNodes() {
 				walk(c)
 			}
+			edge = edge || isBlock(n)
 		}
 	}
 	walk(n)
@@ -385,15 +432,24 @@ func longestRun(s string, c rune) int {
 	return longest
 }
 
-func code(n *html.Node) block {
-	class := attr(n, "class")
-	if c := n.FirstChild; c != nil && c.Data == "code" {
-		class += " " + attr(c, "class")
-	}
-	language := ""
-	for word := range strings.FieldsSeq(class) {
+// languageOf returns the language that the class of an element names.
+func languageOf(n *html.Node) string {
+	for word := range strings.FieldsSeq(attr(n, "class")) {
 		if name, ok := strings.CutPrefix(word, "language-"); ok {
-			language = name
+			return name
+		}
+	}
+	return ""
+}
+
+func code(n *html.Node) block {
+	language := languageOf(n)
+	// A mark around the block stands between the pre and its code. A part of
+	// the code can have a language of its own, which is not the one of the block.
+	for c := n.FirstChild; c != nil; c = c.FirstChild {
+		if tag(c) == "code" || c.DataAtom == atom.Code {
+			language = cmp.Or(languageOf(c), language)
+			break
 		}
 	}
 	content := strings.TrimSuffix(textContent(n), "\n")
@@ -405,19 +461,18 @@ func code(n *html.Node) block {
 	if content != "" {
 		content += "\n"
 	}
-	return block{pieces: []piece{syntax(fence + language + "\n" + content + fence)}, interrupts: true}
+	return block{pieces: lines([]piece{syntax(fence + language + "\n" + content + fence)}), interrupts: true}
 }
 
-// flat is the content of n on one run of inline pieces, blocks inside it
+// flat adds the content of n to one run of inline pieces, blocks inside it
 // parted by a space.
-func flat(n *html.Node) []piece {
-	var out []piece
+func (r *reader) flat(out []piece, n *html.Node) []piece {
 	for c := range n.ChildNodes() {
-		if c.Type == html.ElementNode && (blockTags[c.Data] || holdsBlock(c)) {
-			out = append(append(append(out, syntax(" ")), flat(c)...), syntax(" "))
-			continue
+		if isBlock(c) {
+			out = append(r.flat(append(out, syntax(" ")), c), syntax(" "))
+		} else {
+			out = r.inline(out, c)
 		}
-		out = append(out, inline(c)...)
 	}
 	return out
 }
@@ -430,69 +485,74 @@ func oneLine(pieces []piece) []piece {
 	return trimmed(pieces)
 }
 
-// table returns the captions of a table as paragraphs, then the table. The
-// first row is the header: Markdown has no table without one.
-func table(n *html.Node) []block {
-	var captions []block
+var rowGroups = map[string]bool{"thead": true, "tbody": true, "tfoot": true}
+
+// table adds a table to out, and before it as paragraphs its captions and what
+// stands between the cells. The first row is the header: Markdown has no table
+// without one. A short row stays short, as filling it could cost more memory
+// than there is.
+func (r *reader) table(out []block, n *html.Node) []block {
 	var rows [][][]piece
 	width := 0
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
+		var cells [][]piece
 		for c := range n.ChildNodes() {
-			switch {
-			case c.Type != html.ElementNode || dropped[c.Data]:
-			case c.Data == "caption":
-				captions = append(captions, blocks(c)...)
-			case c.Data == "tr":
-				var cells [][]piece
-				for cell := range c.ChildNodes() {
-					if cell.Data != "td" && cell.Data != "th" {
-						continue
-					}
-					content := oneLine(flat(cell))
-					for i := range content {
-						// A pipe in syntax, a code span, would end the cell.
-						if !content[i].literal {
-							content[i].s = strings.ReplaceAll(content[i].s, "|", `\|`)
-							content[i].code = strings.ReplaceAll(content[i].code, "|", `\|`)
-						}
-					}
-					cells = append(cells, content)
-				}
-				width = max(width, len(cells))
-				rows = append(rows, cells)
-			default:
+			switch name := tag(c); {
+			case rowGroups[name], name == "colgroup", name == "tr":
 				walk(c)
+			case n.Data == "tr" && (name == "td" || name == "th"):
+				cells = append(cells, r.cell(c))
+			case name == "caption":
+				out = r.blocks(out, c.ChildNodes())
+			default:
+				out = r.blocks(out, only(c))
 			}
+		}
+		if n.Data == "tr" {
+			width = max(width, len(cells))
+			rows = append(rows, cells)
 		}
 	}
 	walk(n)
 	if width == 0 {
-		return blocks(n)
+		return out
 	}
-	var out []piece
+	var pieces []piece
 	for i, cells := range rows {
-		if i > 0 {
-			out = append(out, syntax("\n"))
-		}
-		out = append(out, syntax("|"))
-		for j := range width {
-			out = append(out, syntax(" "))
-			if j < len(cells) {
-				out = append(out, cells[j]...)
-			}
-			out = append(out, syntax(" |"))
+		pieces = append(pieces, syntax("|"))
+		for _, cell := range cells {
+			pieces = append(append(append(pieces, syntax(" ")), cell...), syntax(" |"))
 		}
 		if i == 0 {
-			out = append(out, syntax("\n|"+strings.Repeat(" --- |", width)))
+			pieces = append(pieces, syntax(strings.Repeat("  |", width-len(cells))), syntax("\n|"+strings.Repeat(" --- |", width)))
+		}
+		if i < len(rows)-1 {
+			pieces = append(pieces, syntax("\n"))
 		}
 	}
-	return append(captions, block{pieces: out})
+	return append(out, block{pieces: pieces})
 }
 
-// trimmed drops the white space around the pieces and around line breaks.
+func (r *reader) cell(n *html.Node) []piece {
+	content := oneLine(r.flat(nil, n))
+	for i := range content {
+		// A pipe in syntax, a code span, would end the cell.
+		if !content[i].literal {
+			content[i].s = strings.ReplaceAll(content[i].s, "|", `\|`)
+			content[i].code = strings.ReplaceAll(content[i].code, "|", `\|`)
+		}
+	}
+	after := " |"
+	if strings.Contains(joined(content), "|") {
+		after += "\n| --- |" // only a table reads it in another way than a paragraph
+	}
+	return r.run("| ", content, after)
+}
+
+// trimmed drops the white space around the pieces and around line breaks, in place.
 func trimmed(pieces []piece) []piece {
-	var out []piece
+	out := pieces[:0]
 	atStart := true
 	for _, p := range pieces {
 		if atStart {
@@ -521,60 +581,37 @@ func trimRight(pieces []piece, cut string) []piece {
 	return pieces
 }
 
+// breaks is white space with a line break in it.
+var breaks = regexp.MustCompile(` *[\n\r\t\f][ \n\r\t\f]*`)
+
 // collapse turns white space with a line break in it into one space.
-func collapse(s string) string {
-	if !strings.ContainsAny(s, "\n\r\t\f") {
-		return s
-	}
-	var b strings.Builder
-	space := ""
-	for _, r := range s {
-		if strings.ContainsRune(" \n\r\t\f", r) {
-			space += string(r)
-			continue
-		}
-		flushSpace(&b, space)
-		space = ""
-		b.WriteRune(r)
-	}
-	flushSpace(&b, space)
-	return b.String()
-}
+func collapse(s string) string { return breaks.ReplaceAllString(s, " ") }
 
-func flushSpace(b *strings.Builder, space string) {
-	if strings.ContainsAny(space, "\n\r\t\f") {
-		space = " "
-	}
-	b.WriteString(space)
-}
-
-func inline(n *html.Node) []piece {
+// inline adds an inline node to out.
+func (r *reader) inline(out []piece, n *html.Node) []piece {
 	switch {
 	case n.Type == html.TextNode:
-		return []piece{literal(collapse(n.Data))}
-	case n.Type != html.ElementNode || dropped[n.Data]:
-		return nil
+		return append(out, literal(collapse(n.Data)))
+	case n.Data == "br":
+		return append(out, syntax("\n"))
+	case n.Data == "code":
+		return append(out, codeSpan(textContent(n))...)
+	case n.Data == "img":
+		return append(out, image(n)...)
+	case n.Data == "mention-user":
+		return append(out, literal("@"+attr(n, "data-id")))
 	}
-	switch n.Data {
-	case "br":
-		return []piece{syntax("\n")}
-	case "code":
-		return codeSpan(textContent(n))
-	case "a":
-		return link(n)
-	case "img":
-		return image(n)
-	case "mention-user":
-		return []piece{literal("@" + attr(n, "data-id"))}
-	}
-	var inner []piece
+	start := len(out)
 	for c := range n.ChildNodes() {
-		inner = append(inner, inline(c)...)
+		out = r.inline(out, c)
 	}
-	if mark := marks[n.Data]; mark != "" {
-		return marked(n, mark, inner)
+	switch {
+	case n.Data == "a":
+		return append(out[:start], r.link(n, slices.Clone(out[start:]))...)
+	case marks[n.Data] != "":
+		return append(out[:start], marked(n, marks[n.Data], slices.Clone(out[start:]))...)
 	}
-	return inner
+	return out
 }
 
 // marked puts mark around inner, with the white space outside. Whether
@@ -587,9 +624,16 @@ func marked(n *html.Node, mark string, inner []piece) []piece {
 	}
 	lead := all[:strings.Index(all, body)]
 	tail := all[len(lead)+len(body):]
-	out := []piece{syntax(lead), {s: mark, mark: n}}
-	out = append(out, trimmed(slices.Clone(inner))...)
-	return append(out, piece{s: mark, mark: n}, syntax(tail))
+	out := make([]piece, 0, len(inner)+4)
+	if lead != "" {
+		out = append(out, syntax(lead))
+	}
+	out = append(out, piece{s: mark, mark: n})
+	out = append(append(out, trimmed(inner)...), piece{s: mark, mark: n})
+	if tail != "" {
+		out = append(out, syntax(tail))
+	}
+	return out
 }
 
 func codeSpan(content string) []piece {
@@ -624,18 +668,17 @@ func codePiece(content string) piece {
 // would read as the inside of a single span.
 func fuse(pieces []piece) []piece {
 	out := make([]piece, 0, len(pieces))
-	open := -1 // the code span that has only empty pieces after it
-	for _, p := range pieces {
-		switch {
-		case p.code != "" && open >= 0:
-			out[open] = codePiece(out[open].code + p.code)
+	for i := 0; i < len(pieces); i++ {
+		if pieces[i].code == "" {
+			out = append(out, pieces[i])
 			continue
-		case p.code != "":
-			open = len(out)
-		case p.s != "":
-			open = -1
 		}
-		out = append(out, p)
+		var code strings.Builder
+		for ; i < len(pieces) && (pieces[i].code != "" || pieces[i].s == ""); i++ {
+			code.WriteString(pieces[i].code)
+		}
+		i--
+		out = append(out, codePiece(code.String()))
 	}
 	return out
 }
@@ -688,11 +731,7 @@ func markdownURL(address string) string {
 	return "<" + strings.NewReplacer("<", `\<`, ">", `\>`).Replace(address) + ">"
 }
 
-func link(n *html.Node) []piece {
-	var inner []piece
-	for c := range n.ChildNodes() {
-		inner = append(inner, inline(c)...)
-	}
+func (r *reader) link(n *html.Node, inner []piece) []piece {
 	address, kind := kindOf(attr(n, "href"), linkAllowed)
 	switch kind {
 	case hidden:
@@ -705,7 +744,7 @@ func link(n *html.Node) []piece {
 	if label := joined(inner); title == "" {
 		auto := "<" + label + ">"
 		if (label == address || "mailto:"+label == address) &&
-			ToHTML(auto) == ToHTML("["+label+"]("+markdownURL(address)+")") {
+			r.same(auto, "["+label+"]("+markdownURL(address)+")") {
 			return []piece{syntax(auto)}
 		}
 	}

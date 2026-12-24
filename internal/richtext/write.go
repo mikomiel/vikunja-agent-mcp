@@ -29,29 +29,121 @@ var markdown = parser.New(
 	parser.WithBlockParsers(
 		util.Prioritized(parser.NewSetextHeadingParser(), 100),
 		util.Prioritized(parser.NewThematicBreakParser(), 200),
-		util.Prioritized(parser.NewListParser(), 300),
-		util.Prioritized(parser.NewListItemParser(), 400),
+		util.Prioritized[parser.BlockParser](container{parser.NewListParser()}, 300),
+		util.Prioritized[parser.BlockParser](container{parser.NewListItemParser()}, 400),
 		util.Prioritized(parser.NewCodeBlockParser(), 500),
 		util.Prioritized(parser.NewATXHeadingParser(), 600),
 		util.Prioritized(parser.NewFencedCodeBlockParser(), 700),
-		util.Prioritized(parser.NewBlockquoteParser(), 800),
+		util.Prioritized[parser.BlockParser](container{parser.NewBlockquoteParser()}, 800),
 		util.Prioritized(parser.NewParagraphParser(), 1000),
 	),
 	parser.WithInlineParsers(
-		util.Prioritized(parser.NewCodeSpanParser(), 100),
-		util.Prioritized(parser.NewLinkParser(), 200),
+		util.Prioritized[parser.InlineParser](notTask{span{parser.NewLinkParser()}}, -1), // before the parser of task boxes
+		util.Prioritized[parser.InlineParser](span{parser.NewCodeSpanParser()}, 100),
+		util.Prioritized[parser.InlineParser](span{parser.NewLinkParser()}, 200),
 		util.Prioritized(parser.NewAutoLinkParser(), 300),
-		util.Prioritized(parser.NewEmphasisParser(), 500),
+		util.Prioritized[parser.InlineParser](span{parser.NewEmphasisParser()}, 500),
+		util.Prioritized[parser.InlineParser](span{struck{}}, 500),
 	),
 	parser.WithParagraphTransformers(
-		util.Prioritized(parser.LinkReferenceParagraphTransformer, 100),
+		util.Prioritized[parser.ParagraphTransformer](paragraph{}, 0),
+		util.Prioritized[parser.ParagraphTransformer](definitions{parser.LinkReferenceParagraphTransformer}, 100),
 	),
 	parser.WithExtensions(
 		extension.NewTableParser(),
-		extension.NewStrikethroughParser(),
 		extension.NewTaskListItemParser(),
 	),
 )
+
+// struck parses "~~text~~". The parser of goldmark also takes one tilde, as in "HEAD~2..HEAD~1".
+type struck struct{}
+
+func (struck) Trigger() []byte         { return []byte{'~'} }
+func (struck) IsDelimiter(b byte) bool { return b == '~' }
+func (struck) OnMatch(int) ast.Node    { return exast.NewStrikethrough() }
+func (struck) CanOpenCloser(opener, closer *parser.Delimiter) bool {
+	return opener.Char == closer.Char
+}
+
+func (s struck) Parse(_ ast.Node, block text.Reader, pc parser.Context) ast.Node {
+	line, _ := block.PeekLine()
+	if block.PrecedingCharacter() == '~' || len(line)-len(bytes.TrimLeft(line, "~")) != 2 {
+		return nil
+	}
+	return parser.ParseDelimiter(block, 2, s, pc)
+}
+
+// notTask gives "[x](address)" and "[x]y" to the link parser. Goldmark takes them for a task box,
+// which needs white space after it.
+type notTask struct{ parser.InlineParser }
+
+func (notTask) Trigger() []byte { return []byte{'['} }
+
+func (l notTask) Parse(parent ast.Node, block text.Reader, pc parser.Context) ast.Node {
+	if line, _ := block.PeekLine(); len(line) > 3 && line[2] == ']' && !util.IsSpace(line[3]) {
+		return l.InlineParser.Parse(parent, block, pc)
+	}
+	return nil
+}
+
+// definition is a link definition that the parser took out of a paragraph.
+type definition struct {
+	node  *ast.LinkReferenceDefinition
+	lines []text.Segment
+	// from is the paragraph, which is out of the tree when nothing else was in it.
+	from *ast.Paragraph
+}
+
+// definitions keeps the lines of each link definition, as a definition that no
+// link uses, such as "[error]: https://example.com" in a log, is text.
+type definitions struct{ parser.ParagraphTransformer }
+
+func (d definitions) Transform(from *ast.Paragraph, reader text.Reader, pc parser.Context) {
+	w := workOf(pc)
+	parent, before := from.Parent(), from.PreviousSibling()
+	lines := slices.Clone(from.Source()) // the parser reuses the array
+	d.ParagraphTransformer.Transform(from, reader, pc)
+	next := parent.FirstChild()
+	if before != nil {
+		next = before.NextSibling()
+	}
+	found := len(w.definitions)
+	for _, line := range lines {
+		if from.Parent() != nil && line.Start == from.Source()[0].Start {
+			break
+		}
+		if node, ok := next.(*ast.LinkReferenceDefinition); ok && node.Pos() == line.Start {
+			w.definitions = append(w.definitions, definition{node: node, from: from})
+			next = node.NextSibling()
+		}
+		if len(w.definitions) > found {
+			last := &w.definitions[len(w.definitions)-1]
+			last.lines = append(last.lines, line)
+		}
+	}
+}
+
+// restore puts the definitions that no link uses back as text at the start of
+// their paragraph. used has the positions of the addresses that links use.
+func (w *work) restore(src []byte, used map[int]bool) {
+	for _, d := range slices.Backward(w.definitions) {
+		if used[d.node.Destination.Index().Start] {
+			continue
+		}
+		if d.from.Parent() == nil {
+			d.node.Parent().InsertAfter(d.node, d.from)
+		}
+		for _, line := range slices.Backward(d.lines) {
+			t := ast.NewText(text.NewSingleLineValueFromSegment(line.TrimRightSpace(src), text.IdentityDecoder))
+			if first := d.from.FirstChild(); first != nil {
+				t.SetSoftLineBreak(true)
+				d.from.InsertBefore(first, t)
+			} else {
+				d.from.AppendChild(t)
+			}
+		}
+	}
+}
 
 // punctuation is what a backslash can escape in CommonMark.
 const punctuation = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
@@ -67,36 +159,44 @@ func SectionHTML(markdownText string) string { return readable(markdownText, wri
 // lineEnds normalises the text of a caller before it is read.
 var lineEnds = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\x00", "\uFFFD")
 
-// readable is render for a description to be stored. The HTML parser refuses a
-// document nested too deeply, and what it refuses reads back as bare text, so
-// such Markdown is stored as the caller typed it.
+// readable renders the Markdown of a caller. What passes a limit is stored as the caller typed it.
 func readable(markdownText string, w writer) string {
-	out := render(markdownText, w)
-	if _, err := fragment(out); err == nil {
-		return out
+	if len(markdownText) <= maxText {
+		steps := newWork(writeSteps)
+		if out, ok := render(markdownText, w, &steps); ok {
+			return out
+		}
 	}
 	typed := html.EscapeString(lineEnds.Replace(markdownText))
 	return "<p>" + strings.ReplaceAll(typed, "\n", "<br>") + "</p>"
 }
 
-// render writes with the settings of w.
-func render(markdownText string, w writer) string {
+// render writes with the settings of w. It reports false for a text that passes
+// a limit, and for one that makes a parser panic: the words are worth more than
+// the call.
+func render(markdownText string, w writer, left *work) (out string, ok bool) {
+	defer func() {
+		if recover() != nil {
+			out, ok = "", false
+		}
+	}()
+	if left.done() {
+		return "", false
+	}
 	src := []byte(lineEnds.Replace(markdownText))
-	doc := markdown.Parse(src)
-	// A refused link stays the text the caller wrote: put a backslash before
-	// it and parse again. The writer never emits a refused address, so the
-	// bound only limits how far deeply nested input is kept literally.
-	for range 8 {
-		at := refused(doc, src, w.stored)
+	for {
+		doc := left.parse(src)
+		// What the writer refuses stays the text the caller wrote: put a
+		// backslash before it and parse again.
+		at, used := refused(doc, src, w.stored, left)
 		if len(at) == 0 {
-			break
+			left.restore(src, used)
+			w.src = src
+			w.children(doc)
+			return w.b.String(), true
 		}
 		src = escapeAt(src, at)
-		doc = markdown.Parse(src)
 	}
-	w.src = src
-	w.children(doc)
-	return w.b.String()
 }
 
 // escapeAt puts a backslash before each of the positions, which are in order.
@@ -110,10 +210,16 @@ func escapeAt(src []byte, at []int) []byte {
 	return append(out, src[done:]...)
 }
 
-// refused returns, in order, where to escape the links, images, autolinks and
-// reference definitions whose address is not allowed.
-func refused(doc ast.Node, src []byte, stored map[string]string) []int {
-	var at []int
+// refused returns, in order, where to escape the links, images and autolinks
+// whose address is not allowed, and where the addresses of all links and images
+// stand: in a definition when they have one.
+func refused(doc ast.Node, src []byte, stored map[string]string, left *work) (at []int, used map[int]bool) {
+	used = map[int]bool{}
+	use := func(address text.SingleLineValue, title text.MultiLineValue) {
+		used[address.Index().Start] = true
+		// Any number of links may repeat one long definition.
+		left.spend(repeatSteps * (len(address.Bytes(src)) + len(title.Bytes(src))))
+	}
 	// from marks the first c at or after start.
 	from := func(start int, c byte) {
 		if start < 0 || start >= len(src) {
@@ -129,16 +235,14 @@ func refused(doc ast.Node, src []byte, stored map[string]string) []int {
 		}
 		switch n := n.(type) {
 		case *ast.Link:
+			use(n.Destination, n.Title)
 			if !linkAllowed(destination(n.Destination, src)) {
 				from(n.Pos(), '[')
 			}
 		case *ast.Image:
+			use(n.Destination, n.Title)
 			address := destination(n.Destination, src)
 			if !imageAllowed(address) && stored[encodeURL(address)] == "" {
-				from(n.Pos(), '[')
-			}
-		case *ast.LinkReferenceDefinition:
-			if !linkAllowed(destination(n.Destination, src)) {
 				from(n.Pos(), '[')
 			}
 		case *ast.AutoLink:
@@ -149,7 +253,7 @@ func refused(doc ast.Node, src []byte, stored map[string]string) []int {
 		return ast.WalkContinue, nil
 	})
 	slices.Sort(at)
-	return slices.Compact(at)
+	return slices.Compact(at), used
 }
 
 // unescape removes the backslashes of CommonMark. It decodes no entity name.

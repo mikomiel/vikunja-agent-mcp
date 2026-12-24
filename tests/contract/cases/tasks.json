@@ -1230,6 +1230,17 @@
       "after": {"tasks": {"DEMO-1": {"description": {"$contains": "Intro"}}}}
     },
     {
+      "name": "check says why boxes that are only text cannot be ticked, and how to repair them",
+      "difference": 51,
+      "board": {"tasks": [{"title": "Steps", "description": "<p>## Open work</p><p>- [ ] Write tests<br>- [ ] Write docs</p>"}]},
+      "steps": [
+        {"tool": "vikunja_check_item", "args": {"task_id": "DEMO-1", "item": "docs"}, "error": ["stored as plain text", "vikunja_update_task"]},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "description": "## Open work\n\n- [ ] Write tests\n- [ ] Write docs"}},
+        {"tool": "vikunja_check_item", "args": {"task_id": "DEMO-1", "item": "docs"}, "expect": {"checklist_progress": "1/2"}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"description": {"$contains": ["<h2>Open work</h2>", "data-checked=\"true\"><p>Write docs</p>"]}}}}
+    },
+    {
       "name": "check writes an item again that somebody else opened at the same moment",
       "difference": 24,
       "board": {
