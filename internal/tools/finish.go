@@ -84,6 +84,15 @@ func setDone(ctx context.Context, s *board.Session, current vikunja.Task, done b
 	return commentID, showTask(s, changed), err
 }
 
+// checkClosing refuses a lane that would close a task before the tasks below it.
+func checkClosing(ctx context.Context, s *board.Session, current vikunja.Task, lane board.Lane) error {
+	if !lane.Closes || current.Done {
+		return nil
+	}
+	return checkSubtasks(ctx, s, current, fmt.Sprintf("The lane %s closes the task: finish or unlink them first, "+
+		"or use vikunja_complete_task with force=true", lane.Title))
+}
+
 // checkSubtasks refuses to close a task before the tasks below it. The refusal ends with advice.
 func checkSubtasks(ctx context.Context, s *board.Session, current vikunja.Task, advice string) error {
 	pinned, err := s.Pinned(ctx)
@@ -161,7 +170,7 @@ var assign = tool[assignArgs, assignResult]{
 	name: "vikunja_assign",
 	description: `Change the people of a task. mode is add, remove or set, and set replaces all of them.
 
-Several usernames go in an array, or in one text with commas. A person needs access to the project of the task first.`,
+Several usernames go in an array, or in one text with commas. A new person needs access to the project of the task first. remove leaves out who does not have the task.`,
 	defaults: assignArgs{Mode: "add"},
 	run:      runAssign,
 }
@@ -176,8 +185,14 @@ func runAssign(ctx context.Context, s *board.Session, in assignArgs) (result ass
 		return result, err
 	}
 	defer leave()
-	people, err := s.People(ctx, current.ProjectID, in.Usernames)
-	if err != nil {
+	var people []vikunja.User
+	if in.Mode == "remove" { // Somebody can have the task and not see its project any more.
+		for _, one := range current.Assignees {
+			if slices.ContainsFunc(in.Usernames, func(name string) bool { return strings.EqualFold(s.Actors.Username(name), one.Username) }) {
+				people = append(people, one)
+			}
+		}
+	} else if people, err = s.People(ctx, current.ProjectID, in.Usernames); err != nil {
 		return result, err
 	}
 	var made []string

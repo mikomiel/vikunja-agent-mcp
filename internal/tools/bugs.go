@@ -100,10 +100,6 @@ func runListBugs(ctx context.Context, s *board.Session, in listBugsArgs) (listBu
 		return none, err
 	}
 	query.Set("expand", "buckets")
-	rows, whole, err := vikunja.ReadMost[vikunja.Task](ctx, s.Call, vikunja.ListTasksIn.With(project.ID), query)
-	if err != nil {
-		return none, err
-	}
 	pinned, err := s.Pinned(ctx)
 	if err != nil {
 		return none, err
@@ -113,12 +109,13 @@ func runListBugs(ctx context.Context, s *board.Session, in listBugsArgs) (listBu
 		return none, err
 	}
 
-	result := listBugsResult{ProjectID: project.ID, BySeverity: map[string]int{untriaged: 0}, BySeverityPartial: !whole}
+	result := listBugsResult{ProjectID: project.ID, BySeverity: map[string]int{untriaged: 0}}
 	for name := range s.Policy.Severities {
 		result.BySeverity[name] = 0
 	}
-	now, found, left := time.Now(), []bug{}, []skipped{}
-	for _, one := range rows {
+	// The filters apply to the whole board and not to a page of it, so the page is cut here.
+	now, found, left, start := time.Now(), []bug{}, []skipped{}, (page-1)*limit
+	whole, err := vikunja.ReadEach(ctx, s.Call, vikunja.ListTasksIn.With(project.ID), query, func(one vikunja.Task) {
 		row := showBug(s, one, laneOf(one, kanban.ID), now)
 		result.BySeverity[cmp.Or(row.Severity, untriaged)]++
 		if !row.Done && s.InProgress(row.Lane) && row.LastActivityDays > staleDays {
@@ -126,29 +123,31 @@ func runListBugs(ctx context.Context, s *board.Session, in listBugsArgs) (listBu
 		}
 		if severity != "" && row.Severity != severity || component != "" && row.Component != component ||
 			!strings.Contains(strings.ToLower(row.Title), search) {
-			continue
+			return
 		}
 		if in.ReadyOnly {
 			// Only the lane and the blockers count here: a bug that is also an epic stays in the list.
 			if why := notReady(s, one, row.Lane, s.Policy.Labels.Epic, pinned); why != nil {
 				left = append(left, *why)
-				continue
+				return
 			}
 		}
-		if in.IncludeDescription {
+		if in.IncludeDescription && len(found) >= start && len(found) < start+limit { // No other one is shown.
 			row.Description = richtext.ToMarkdown(one.Description)
 		}
 		found = append(found, row)
+	})
+	if err != nil {
+		return none, err
 	}
+	result.BySeverityPartial = !whole
 	if in.ReadyOnly {
 		result.SkippedBlocked = &left
 	}
-	// The filters apply to the whole board and not to a page of it, so the page is cut here.
 	total := len(found)
 	pages := max(1, (total+limit-1)/limit)
 	result.Meta = vikunja.Meta{Page: page, PerPage: limit, Total: total, TotalPages: pages, Truncated: page < pages || !whole}
-	start := min((page-1)*limit, total)
-	result.Bugs = found[start:min(start+limit, total)]
+	result.Bugs = found[min(start, total):min(start+limit, total)]
 	result.Count = len(result.Bugs)
 	return result, nil
 }

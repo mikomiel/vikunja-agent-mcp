@@ -47,7 +47,7 @@ func TestEveryNamedLabelIsTaken(t *testing.T) {
 		"delete": {"/labels/1", "/labels/2"},
 	} {
 		t.Run(action, func(t *testing.T) {
-			session, deleted := labelled(t)
+			session, deleted := labelled(t, `{"id":1,"title":"Backend"}`, `{"id":2,"title":"backend"}`)
 			arguments := map[string]any{"action": action, "labels": []string{"Backend", "backend", "Backend"}}
 			if action == "detach" {
 				arguments["task_id"] = 7
@@ -72,7 +72,7 @@ func TestAnAmbiguousLabelChangesNothing(t *testing.T) {
 		"delete": {"confirm": true},
 	} {
 		t.Run(action, func(t *testing.T) {
-			session, deleted := labelled(t)
+			session, deleted := labelled(t, `{"id":1,"title":"Backend"}`, `{"id":3,"title":"ops"}`, `{"id":4,"title":"ops"}`)
 			arguments["action"], arguments["labels"] = action, []string{"Backend", "ops"}
 			text := refusal(t, session, "vikunja_manage_labels", arguments)
 			for _, part := range []string{`"code":"ambiguous"`, "id 3", "id 4"} {
@@ -110,6 +110,19 @@ func TestALabelOfTheTaskIsNoGuess(t *testing.T) {
 				t.Errorf("DELETE %q, want %q", got, one.deleted)
 			}
 		})
+	}
+}
+
+// Two labels have the title, but the task has neither, so there is nothing to choose between.
+func TestLabelsThatATaskDoesNotHaveAreNoGuess(t *testing.T) {
+	session, deleted := labelled(t, `{"id":1,"title":"Backend"}`)
+	reply, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_manage_labels",
+		Arguments: map[string]any{"action": "detach", "task_id": 7, "labels": []string{"Backend", "ops"}}})
+	if err != nil || reply.IsError {
+		t.Fatalf("the call failed: %v %v", err, reply)
+	}
+	if got, want := deleted(), []string{"/tasks/7/labels/1"}; !slices.Equal(got, want) {
+		t.Errorf("DELETE %q, want %q", got, want)
 	}
 }
 

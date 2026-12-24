@@ -75,7 +75,9 @@ func TestLabelsAreDecidedInTheTurn(t *testing.T) {
 	})
 	without := call{"vikunja_update_task", map[string]any{"task_id": 7, "remove_labels": []string{"docs"}}}
 	with := call{"vikunja_update_task", map[string]any{"task_id": 7, "labels": []string{"docs"}}}
-	together(t, session, without, without, with)
+	together(t, session, without, without)
+	held.Store(true)
+	together(t, session, without, with)
 	if !held.Load() {
 		t.Error("the last call added the label, and the task does not have it")
 	}
@@ -132,9 +134,11 @@ func TestAMissingProjectIsMadeOnce(t *testing.T) {
 // A name that became a part of another title during the call is no name for a new project.
 func TestAMissingProjectIsNoPartOfANewOne(t *testing.T) {
 	var made atomic.Int32
+	making := make(chan struct{}, 2)
 	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == "POST" && r.URL.Path == "/api/v2/projects":
+			making <- struct{}{}
 			time.Sleep(40 * time.Millisecond)
 			made.Add(1)
 			fmt.Fprint(w, `{"id":5,"title":"Garden north"}`)
@@ -157,7 +161,7 @@ func TestAMissingProjectIsNoPartOfANewOne(t *testing.T) {
 			t.Errorf("got %+v and %v", result, err)
 		}
 	})
-	time.Sleep(10 * time.Millisecond)
+	<-making
 	if result, err := water("Garden"); err != nil || !result.IsError {
 		t.Errorf("got %+v and %v, want a refusal", result, err)
 	}
@@ -224,18 +228,69 @@ type call struct {
 	arguments map[string]any
 }
 
-// together makes calls that overlap, in this order, and all have to succeed.
+// together makes calls that overlap, and all have to succeed. A call starts when the one before it has
+// sent something, and with the id of a task it has the turn of the task then.
 func together(t *testing.T, session *mcp.ClientSession, calls ...call) {
 	t.Helper()
 	var running sync.WaitGroup
-	for i, one := range calls {
+	for _, one := range calls {
+		before := requests.Load()
+		var ended atomic.Bool
 		running.Go(func() {
-			time.Sleep(time.Duration(i) * 5 * time.Millisecond)
+			defer ended.Store(true)
 			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: one.tool, Arguments: one.arguments})
 			if err != nil || result.IsError {
 				t.Errorf("got %+v and %v", result, err)
 			}
 		})
+		for requests.Load() == before && !ended.Load() {
+			time.Sleep(time.Millisecond)
+		}
 	}
 	running.Wait()
+}
+
+// Another caller can find a new bug before it is in its lane, and the lane that this caller wants counts.
+func TestAMoveWaitsForTheLaneOfANewBug(t *testing.T) {
+	var lock sync.Mutex
+	var lanes []string
+	filed := make(chan struct{})
+	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		const list = `{"items":[%s],"page":1,"per_page":50,"total":1,"total_pages":1}`
+		switch route := strings.TrimPrefix(r.URL.Path, "/api/v2"); {
+		case route == "/tasks/9/labels":
+			close(filed)
+			time.Sleep(50 * time.Millisecond)
+			fmt.Fprint(w, `{}`)
+		case r.Method == "PUT":
+			lock.Lock()
+			defer lock.Unlock()
+			lanes = append(lanes, path.Base(path.Dir(route)))
+			fmt.Fprint(w, `{}`)
+		case route == "/labels":
+			fmt.Fprintf(w, list, `{"id":5,"title":"bug"}`)
+		case route == "/projects":
+			fmt.Fprintf(w, list, `{"id":3,"title":"Demo","identifier":"DEMO"}`)
+		case route == "/projects/3/views":
+			fmt.Fprintf(w, list, `{"id":8,"view_kind":"kanban"}`)
+		case route == "/projects/3/views/8/buckets/tasks":
+			fmt.Fprint(w, `{"items":[{"id":1,"title":"P1"},{"id":2,"title":"Doing"}]}`)
+		case route == "/projects/3/tasks" && r.Method == "GET":
+			fmt.Fprint(w, `{"items":[],"page":1,"per_page":50,"total":0,"total_pages":0}`)
+		default:
+			fmt.Fprint(w, `{"id":9,"project_id":3,"identifier":"DEMO-9"}`)
+		}
+	})
+	var filing sync.WaitGroup
+	filing.Go(func() {
+		together(t, session, call{"vikunja_file_bug", map[string]any{
+			"project": 3, "component": "importer", "summary": "fails", "severity": "P1", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w",
+		}})
+	})
+	<-filed
+	together(t, session, call{"vikunja_move_task", map[string]any{"task_id": 9, "project": 3, "lane": "Doing"}})
+	filing.Wait()
+	if got := strings.Join(lanes, " "); got != "1 2" {
+		t.Errorf("the lanes of the task were %s", got)
+	}
 }

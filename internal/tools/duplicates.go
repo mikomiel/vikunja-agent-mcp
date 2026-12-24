@@ -215,11 +215,9 @@ func possibleDuplicates(ctx context.Context, s *board.Session, projectID int64, 
 // page or ranking. A search that is left behind ends with that step. It must change nothing that the
 // call still uses.
 func inTime(ctx context.Context, log *slog.Logger, find func(context.Context) duplicates) duplicates {
-	limit := checkTime
-	if deadline, has := ctx.Deadline(); has {
-		limit = min(limit, time.Until(deadline)/4)
-	}
-	ctx, cancel := context.WithTimeout(ctx, limit)
+	ctx, stop := aQuarter(ctx)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, checkTime)
 	defer cancel()
 	unavailable := duplicates{Status: "unavailable", Partial: true}
 	found := make(chan duplicates, 1)
@@ -297,3 +295,13 @@ func similarPairs(bugs []openBug) []pair {
 }
 
 func rounded(score float64) float64 { return math.Round(score*100) / 100 }
+
+// aQuarter gives a step that a report can do without a quarter of the time that is left, so that the
+// report itself is still written.
+func aQuarter(ctx context.Context) (context.Context, context.CancelFunc) {
+	deadline, has := ctx.Deadline()
+	if !has {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, time.Until(deadline)/4)
+}
