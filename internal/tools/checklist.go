@@ -33,7 +33,7 @@ var checkItem = tool[checkItemArgs, checkItemResult]{
 	name: "vikunja_check_item",
 	description: `Tick one item of the checklist of a task, or open it again with checked=false. The rest of the description stays as it is.
 
-item is the index that vikunja_get_task shows, or the text of the item or a part of it that only one item has. if_unchanged_since takes the updated of an earlier answer: a task that changed since then is refused.`,
+item is the index that vikunja_get_task shows, or the text of the item or a part of it that only one item has. if_unchanged_since takes the updated of an earlier answer: a task that changed since then is refused. updated counts whole seconds, so a change within the same second is not seen.`,
 	defaults: checkItemArgs{Checked: true},
 	run:      runCheckItem,
 }
