@@ -236,7 +236,26 @@ func (c *Call) CheckToken(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return decode(testToken, content, &struct{}{}) // A page of a proxy is no answer of Vikunja.
+	_, err = heldPermissions(content)
+	return err
+}
+
+// heldPermissions reads the reply about a valid token. Only the key "permissions" shows that
+// Vikunja wrote it: a page of a proxy or the answer of another service at a wrong address is no
+// proof. The map under it can be empty or null.
+func heldPermissions(content []byte) (map[string][]string, error) {
+	var reply struct {
+		Permissions jsontext.Value `json:"permissions"`
+	}
+	if err := decode(testToken, content, &reply); err != nil {
+		return nil, err
+	}
+	if reply.Permissions == nil {
+		return nil, &Error{Kind: Unreadable, Message: fmt.Sprintf("Vikunja answered %s without the permissions of the token", testToken)}
+	}
+	var held map[string][]string
+	err := decode(testToken, reply.Permissions, &held)
+	return held, err
 }
 
 // explain says why a token was refused. Vikunja answers 401 to a token that is not valid and to one
@@ -248,14 +267,15 @@ func (c *Call) explain(ctx context.Context, cause error, route Route, query url.
 	}
 	explained := *failed
 	content, err := c.send(ctx, testToken, nil, nil)
-	var held struct {
-		Permissions map[string][]string `json:"permissions"`
+	var held map[string][]string
+	if err == nil {
+		held, err = heldPermissions(content)
 	}
 	switch {
 	case isUnauthorized(err):
 		explained.Reason = TokenInvalid
 		explained.Message += fmt.Sprintf(". The API token %s is not valid: it is wrong, expired or disabled", c.token.Name)
-	case err != nil || json.Unmarshal(content, &held) != nil:
+	case err != nil:
 		explained.Reason = ReasonUnknown
 		explained.Message += fmt.Sprintf(". The API token %s is not valid or lacks the permission %s",
 			c.token.Name, strings.Join(route.permissions(query), " and "))
@@ -263,7 +283,7 @@ func (c *Call) explain(ctx context.Context, cause error, route Route, query url.
 		explained.Reason = PermissionMissing
 		missing := slices.DeleteFunc(route.permissions(query), func(one string) bool {
 			group, name, _ := strings.Cut(one, ".")
-			return slices.Contains(held.Permissions[group], name)
+			return slices.Contains(held[group], name)
 		})
 		if len(missing) == 0 {
 			missing = route.permissions(query)

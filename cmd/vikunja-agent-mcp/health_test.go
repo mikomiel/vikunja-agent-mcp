@@ -147,6 +147,10 @@ func TestReadinessNamesWhatIsWrong(t *testing.T) {
 			"level=ERROR msg=\"not ready\" setting=VIKUNJA_TOKEN code=http_401 reason=token_invalid"},
 		{"a wrong path", "synthetic-token", "", answers(404, ""), 503, "http_404", "level=WARN"},
 		{"a page of a proxy", "synthetic-token", "", answers(200, "<html>private words"), 503, "decode", "level=WARN"},
+		{"another service", "synthetic-token", "", answers(200, `{"status":"private words"}`), 503, "decode", "level=WARN"},
+		{"a null answer", "synthetic-token", "", answers(200, "null"), 503, "decode", "level=WARN"},
+		{"no permissions", "synthetic-token", "", answers(200, `{"permissions":{}}`), 200, "ok", ""},
+		{"null permissions", "synthetic-token", "", answers(200, `{"permissions":null}`), 200, "ok", ""},
 		{"no Vikunja", "synthetic-token", closed.URL, takes, 503, "network", "level=WARN"},
 	} {
 		t.Run(one.name, func(t *testing.T) {
