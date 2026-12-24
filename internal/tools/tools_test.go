@@ -42,7 +42,7 @@ func logged(t *testing.T, table map[string]config.Actor, log slog.Handler, handl
 		if strings.HasSuffix(name, "_FILE") {
 			return "" // Every variable of a token holds one, and no token comes from a file.
 		}
-		return "token"
+		return "synthetic-secret"
 	})
 	if err != nil {
 		t.Fatal(err)

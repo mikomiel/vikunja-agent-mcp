@@ -24,11 +24,19 @@ const (
 	Incomplete Kind = "incomplete"
 )
 
+// Why a token was refused: the Reason of a 401.
+const (
+	TokenInvalid      = "token_invalid"
+	PermissionMissing = "permission_missing"
+	ReasonUnknown     = "unknown"
+)
+
 // Error is one failed request. Decide on Kind, Status and Number, never on the message.
 type Error struct {
 	Kind   Kind
-	Status int // The HTTP status, for Refused and Redirect.
-	Number int // Vikunja's own number for the error, or 0.
+	Status int    // The HTTP status, for Refused and Redirect.
+	Number int    // Vikunja's own number for the error, or 0.
+	Reason string // For a 401: why the token was refused.
 	// Location is where a Redirect points to. No request follows it.
 	Location string
 	Message  string

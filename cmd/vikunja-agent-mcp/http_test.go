@@ -28,6 +28,8 @@ func TestOnlyTheTokenOpensTheServer(t *testing.T) {
 	}
 	serving := httptest.NewServer(httpHandler(server, "synthetic-token"))
 	t.Cleanup(serving.Close)
+	// A redirect of a request without the token must not pass for the 401 of its target.
+	serving.Client().CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	for _, one := range []struct {
 		authorization, path string
 		status              int
@@ -41,6 +43,9 @@ func TestOnlyTheTokenOpensTheServer(t *testing.T) {
 		{"Bearer synthetic", "/mcp", http.StatusUnauthorized},
 		{"Bearer ", "/mcp", http.StatusUnauthorized},
 		{"", "/other", http.StatusUnauthorized},
+		{"", "//mcp", http.StatusUnauthorized},
+		{"", "/x/../mcp", http.StatusUnauthorized},
+		{"", "/healthz", http.StatusUnauthorized}, // Only a GET is open.
 		{"Bearer synthetic-token", "/other", http.StatusNotFound},
 	} {
 		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, serving.URL+one.path, strings.NewReader(hello))
@@ -138,7 +143,7 @@ func TestOnlyASmallPostIsTaken(t *testing.T) {
 // The answer of a write that took as long as a call can still has to go out.
 func TestAnAnswerHasTheTimeOfTheLongestCall(t *testing.T) {
 	settings := config.Settings{Deadline: time.Minute, Timeout: 2 * time.Minute}
-	serving := newHTTPServer(nil, settings, slog.New(slog.DiscardHandler))
+	serving := newHTTPServer(&service{}, settings, slog.New(slog.DiscardHandler))
 	// After a write that gets a 401, the token is tested.
 	if longest := settings.Deadline + 2*settings.Timeout; serving.WriteTimeout <= longest {
 		t.Errorf("the server writes for %s, and a call takes up to %s", serving.WriteTimeout, longest)

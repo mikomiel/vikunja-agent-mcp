@@ -226,6 +226,19 @@ func (c *Call) unreachable(ctx context.Context, route Route, err error) *Error {
 	return failed
 }
 
+// CheckToken asks Vikunja, with one request, whether it takes the token, whatever the permissions
+// of the token are.
+func (c *Call) CheckToken(ctx context.Context) error {
+	content, err := c.send(ctx, testToken, nil, nil)
+	if failed, ok := errors.AsType[*Error](err); ok && failed.Status == http.StatusUnauthorized {
+		failed.Reason = TokenInvalid
+	}
+	if err != nil {
+		return err
+	}
+	return decode(testToken, content, &struct{}{}) // A page of a proxy is no answer of Vikunja.
+}
+
 // explain says why a token was refused. Vikunja answers 401 to a token that is not valid and to one
 // that lacks a permission, so the reason takes one more request.
 func (c *Call) explain(ctx context.Context, cause error, route Route, query url.Values) error {
@@ -240,11 +253,14 @@ func (c *Call) explain(ctx context.Context, cause error, route Route, query url.
 	}
 	switch {
 	case isUnauthorized(err):
+		explained.Reason = TokenInvalid
 		explained.Message += fmt.Sprintf(". The API token %s is not valid: it is wrong, expired or disabled", c.token.Name)
 	case err != nil || json.Unmarshal(content, &held) != nil:
+		explained.Reason = ReasonUnknown
 		explained.Message += fmt.Sprintf(". The API token %s is not valid or lacks the permission %s",
 			c.token.Name, strings.Join(route.permissions(query), " and "))
 	default:
+		explained.Reason = PermissionMissing
 		missing := slices.DeleteFunc(route.permissions(query), func(one string) bool {
 			group, name, _ := strings.Cut(one, ".")
 			return slices.Contains(held.Permissions[group], name)

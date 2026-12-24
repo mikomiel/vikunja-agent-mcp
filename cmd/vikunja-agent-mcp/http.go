@@ -47,7 +47,7 @@ func longestCall(settings config.Settings) time.Duration {
 	return settings.Deadline + 2*settings.Timeout + writeMargin
 }
 
-func newHTTPServer(server *mcp.Server, settings config.Settings, log *slog.Logger) *http.Server {
+func newHTTPServer(server *service, settings config.Settings, log *slog.Logger) *http.Server {
 	return &http.Server{
 		Handler:           httpHandler(server, settings.AuthToken),
 		ReadHeaderTimeout: readHeaderTimeout,
@@ -61,7 +61,7 @@ func newHTTPServer(server *mcp.Server, settings config.Settings, log *slog.Logge
 // serveHTTP serves MCP until ctx ends, and then lets the calls in flight finish. It does not serve
 // without a token on an address that others can reach: the settings see only the name of the host,
 // and a name such as localhost can resolve to such an address.
-func serveHTTP(ctx context.Context, listener net.Listener, server *mcp.Server, settings config.Settings, log *slog.Logger) error {
+func serveHTTP(ctx context.Context, listener net.Listener, server *service, settings config.Settings, log *slog.Logger) error {
 	address, ok := listener.Addr().(*net.TCPAddr)
 	exposed := !ok || !address.IP.IsLoopback()
 	if exposed && settings.AuthToken == "" {
@@ -94,16 +94,26 @@ func serveHTTP(ctx context.Context, listener net.Listener, server *mcp.Server, s
 
 // httpHandler puts the checks of a request in front of MCP. A request from a page of another origin
 // is refused here, and a foreign Host on a loopback address is refused by the SDK.
-func httpHandler(server *mcp.Server, token string) http.Handler {
+func httpHandler(server *service, token string) http.Handler {
 	routes := http.NewServeMux()
 	routes.Handle(mcpPath, mcp.NewStreamableHTTPHandler(
-		func(*http.Request) *mcp.Server { return server },
+		func(*http.Request) *mcp.Server { return server.Server },
 		&mcp.StreamableHTTPOptions{Stateless: true, MaxRequestBodyBytes: maxRequestBytes}))
+	routes.Handle("GET "+readyPath, onlyLocalHost(server.ready)) // Behind the token: it asks Vikunja.
 	var handler http.Handler = routes
 	if token != "" {
 		handler = withToken(token, handler)
 	}
-	return http.NewCrossOriginProtection().Handler(handler)
+	// Health is in front of the token, because it says only that the process serves. No ServeMux
+	// picks it out: one would redirect an unclean path before the token is checked.
+	alive := onlyLocalHost(http.HandlerFunc(healthy))
+	return http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == healthPath && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			alive.ServeHTTP(w, r)
+			return
+		}
+		handler.ServeHTTP(w, r)
+	}))
 }
 
 // withToken lets through only a request with the token. Both sides are hashed, so that the time of

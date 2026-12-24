@@ -156,6 +156,22 @@ func (a *Actors) Token(actor Actor) (vikunja.Token, error) {
 	return token, nil
 }
 
+// Tokens returns the tokens of the actors that this server can act as, each one once. One without
+// a value is a token that a call would miss.
+func (a *Actors) Tokens() []vikunja.Token {
+	var tokens []vikunja.Token
+	for _, name := range slices.Sorted(maps.Keys(a.byName)) {
+		token := a.tokens[name]
+		same := func(one vikunja.Token) bool {
+			return one.Value == token.Value && (token.Value != "" || one.Name == token.Name)
+		}
+		if (a.pinned == "" || a.pinned == name) && !slices.ContainsFunc(tokens, same) {
+			tokens = append(tokens, token)
+		}
+	}
+	return tokens
+}
+
 // Username returns the Vikunja username of a person that a caller names by actor, username or
 // display name. A name that no actor has is returned as it is.
 func (a *Actors) Username(person string) string {
