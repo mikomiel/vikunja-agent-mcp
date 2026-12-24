@@ -52,6 +52,13 @@ func TestFailures(t *testing.T) {
 		{"a refusal with escapes that cannot be decoded", false, func(w http.ResponseWriter, _ *http.Request) {
 			answer(w, 400, `{"detail":"\u0073ecret-value","detail":"twice"}`)
 		}, "http_400", `{"detail":"[token]","detail":"twice"}`, 1},
+		{"a refusal with escapes that is cut off", false, func(w http.ResponseWriter, _ *http.Request) {
+			answer(w, 400, `{"detail":"\u0073ecret-value","rest":"`+strings.Repeat("x", 70<<10)+`"}`)
+		}, "http_400", "no reason given", 1},
+		{"a refused token with a lost answer", false, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "100")
+			answer(w, 401, "token secret-val")
+		}, "http_401", "(HTTP 401): no reason given. The API token", 2}, // The read and the test of the token.
 		{"a read is tried twice", false, func(w http.ResponseWriter, _ *http.Request) {
 			answer(w, 503, "")
 		}, "http_503", "no reason given", 2},
@@ -105,7 +112,7 @@ func TestFailures(t *testing.T) {
 			if !one.write && strings.Contains(err.Error(), "may have been made") {
 				t.Errorf("a read changes nothing: %v", err)
 			}
-			if strings.Contains(err.Error(), "secret-value") {
+			if strings.Contains(err.Error(), "ecret-val") {
 				t.Error("the message shows the token")
 			}
 			if len(requests) != one.requests {

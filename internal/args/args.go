@@ -191,7 +191,7 @@ var (
 	itemTag = regexp.MustCompile(`(?s)<item>(.*?)</item>`)
 	// What can stand around the items of a list: white space, commas and the tags of a wrapper,
 	// which can have attributes.
-	aroundItems = regexp.MustCompile(`[\s,]+|</?\w[^<>]*>`)
+	aroundItems = regexp.MustCompile(`[\s\p{Z},、，]+|</?[\pL_][^<>]*>`)
 )
 
 // readList reads a list in any of the forms that clients send.

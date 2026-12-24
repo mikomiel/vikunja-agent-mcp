@@ -237,6 +237,15 @@ func TestATokenFileIsReadAtTheStartOnly(t *testing.T) {
 }
 
 // A pinned server serves one actor, so the files of the others are none of its business.
+func TestATokenVariableIsReadAtTheStartOnly(t *testing.T) {
+	environment := map[string]string{"VIKUNJA_TOKEN": "first-token"}
+	actors, err := config.NewActors(nil, "", from(environment).Get)
+	environment["VIKUNJA_TOKEN"] = "second-token"
+	if token, err := tokenOf(actors, err); err != nil || token != "first-token" {
+		t.Errorf("got %q and %v, want the token of the start", token, err)
+	}
+}
+
 func TestAPinnedServerReadsOnlyTheFileOfItsActor(t *testing.T) {
 	two := map[string]config.Actor{
 		"first":  {TokenFile: holding(t, "synthetic-token")},

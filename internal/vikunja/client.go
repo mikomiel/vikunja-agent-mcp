@@ -170,11 +170,15 @@ func (c *Call) send(ctx context.Context, route Route, query url.Values, payload 
 		limit = maxErrorBody
 	}
 	content, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
+	if refused { // Also when the rest of the answer got lost: the status says enough.
+		if err != nil {
+			content = nil // It can end inside of a repeated token.
+		}
+		return nil, refusal(route, response, without(c.token, content))
+	}
 	switch {
 	case err != nil:
 		return nil, c.unreachable(ctx, route, err)
-	case refused:
-		return nil, refusal(route, response, without(c.token, content))
 	case int64(len(content)) > limit:
 		return nil, &Error{Kind: TooLarge, Message: fmt.Sprintf("Vikunja answered %s with more than %d MiB", route, maxBody>>20)}
 	}
@@ -182,11 +186,14 @@ func (c *Call) send(ctx context.Context, route Route, query url.Values, payload 
 }
 
 // without takes the token out of a refusal: a proxy can repeat the request in its error page. JSON can
-// write any letter as an escape, so it is first written again without them.
+// write any letter as an escape, so it is first written again without them. Of a text with escapes
+// that is no JSON, or not all of it, nothing is left.
 func without(token Token, content []byte) []byte {
 	plain := jsontext.Value(bytes.Clone(content))
 	if plain.Format(jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true)) == nil {
 		content = plain
+	} else if bytes.ContainsRune(content, '\\') {
+		return nil
 	}
 	return bytes.ReplaceAll(content, []byte(token.Value), []byte("[token]"))
 }

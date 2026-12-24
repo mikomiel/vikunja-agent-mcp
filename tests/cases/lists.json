@@ -34,6 +34,8 @@
         {"name": "item tags in a wrapper with an attribute", "in": {"value": "<parameter name=\"labels\"><item>bug</item><item>docs</item></parameter>", "kind": "names"}, "out": ["bug", "docs"]},
         {"name": "item tags in a wrapper with a hyphen", "in": {"value": "<label-list>\n<item>bug</item>\n<item>docs</item>\n</label-list>", "kind": "names"}, "out": ["bug", "docs"]},
         {"name": "item tags in a wrapper with a namespace", "in": {"value": "<x:steps type=\"array\"><item>Run tests</item><item>Open PR</item></x:steps>", "kind": "sentences"}, "out": ["Run tests", "Open PR"]},
+        {"name": "item tags parted by a wide space", "in": {"value": "<item>確認</item>\u3000<item>送信</item>", "kind": "sentences"}, "out": ["確認", "送信"]},
+        {"name": "item tags in a wrapper that is not ASCII", "in": {"value": "<étapes><item>Run tests</item>\u00a0<item>Open PR</item></étapes>", "kind": "sentences"}, "out": ["Run tests", "Open PR"]},
         {"name": "a sentence that mentions an item tag", "difference": 49, "in": {"value": "Parse <item>title</item> in the feed\nAdd a test", "kind": "sentences"}, "out": ["Parse <item>title</item> in the feed", "Add a test"]},
         {"name": "a sentence that is another tag", "in": {"value": "<br>", "kind": "sentences"}, "out": ["<br>"]},
         {"name": "a name after an item tag is not lost", "difference": 49, "in": {"value": "<item>chore</item>, docs", "kind": "names"}, "out": ["<item>chore</item>", "docs"]},
