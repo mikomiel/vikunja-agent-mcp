@@ -250,13 +250,9 @@ func tidy(n *html.Node, indent int) {
 		case c.Data == "ol":
 			inside += len(strconv.Itoa(startOf(c)))
 			fallthrough
-		case c.Data == "ul", c.Data == "blockquote":
+		case c.Data == "ul", c.Data == "blockquote",
+			c.Data == "li" && n.Data != "ul" && n.Data != "ol": // it is read as a list of its own
 			inside += len("- ")
-			fallthrough
-		case c.Data == "li":
-			if n.Data != "ul" && n.Data != "ol" { // it is read as a list of its own
-				inside += len("- ")
-			}
 			if inside > maxIndent {
 				c.Data = "div"
 			}

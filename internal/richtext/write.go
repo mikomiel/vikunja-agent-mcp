@@ -42,8 +42,8 @@ var markdown = parser.New(
 		util.Prioritized[parser.InlineParser](span{parser.NewCodeSpanParser()}, 100),
 		util.Prioritized[parser.InlineParser](span{parser.NewLinkParser()}, 200),
 		util.Prioritized(parser.NewAutoLinkParser(), 300),
-		util.Prioritized(parser.NewEmphasisParser(), 500),
-		util.Prioritized[parser.InlineParser](struck{}, 500),
+		util.Prioritized[parser.InlineParser](span{parser.NewEmphasisParser()}, 500),
+		util.Prioritized[parser.InlineParser](span{struck{}}, 500),
 	),
 	parser.WithParagraphTransformers(
 		util.Prioritized[parser.ParagraphTransformer](paragraph{}, 0),
@@ -162,7 +162,8 @@ var lineEnds = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\x00", "\uFFFD")
 // readable renders the Markdown of a caller. What passes a limit is stored as the caller typed it.
 func readable(markdownText string, w writer) string {
 	if len(markdownText) <= maxText {
-		if out, ok := render(markdownText, w, &work{left: writeSteps}); ok {
+		steps := newWork(writeSteps)
+		if out, ok := render(markdownText, w, &steps); ok {
 			return out
 		}
 	}

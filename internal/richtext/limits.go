@@ -2,6 +2,7 @@ package richtext
 
 import (
 	"bytes"
+	"time"
 
 	"github.com/yuin/goldmark/v2/ast"
 	"github.com/yuin/goldmark/v2/parser"
@@ -13,9 +14,14 @@ import (
 // a limit the text loses formatting and never words.
 const (
 	// A longer text is not parsed at all: some costs of a parser grow with the
-	// square of a text, and nobody can count all of them.
+	// square of a text.
 	maxText = 256 << 10
-	// The cells of a table with those that the parser adds to short rows.
+	// The same for stored HTML, which is mostly tags.
+	maxHTML = 4 * maxText
+	// The time of one conversion, for the costs that the steps below do not know.
+	maxTime = 3 * time.Second
+	// The cells of all tables with those that the parser adds to short rows, as
+	// each costs memory.
 	maxCells = 256 << 10
 	// The tree of a text: Go cannot recover from a stack overflow.
 	maxDepth = 100
@@ -30,8 +36,6 @@ const (
 	parseSteps = 1000
 	byteSteps  = 4
 	signSteps  = 200
-	// A cell costs memory, also one that the parser adds to a short row.
-	cellSteps = 500
 	// A byte of an address that links repeat, as it costs memory in the output.
 	repeatSteps = 32
 	// All parses of a text that a caller writes: more than a read uses for one
@@ -45,26 +49,27 @@ func readSteps(document string) int {
 	return 800 * (len(document) + 4<<10)
 }
 
-// work counts the steps of one conversion.
+// work is what one conversion may still do.
 type work struct {
 	left int
-	// The block whose text is parsed, and the lines of its open brackets.
-	block    ast.Node
-	brackets []int
+	end  time.Time
 	// What the last parse found.
+	cells       int
 	definitions []definition
 }
+
+func newWork(steps int) work { return work{left: steps, end: time.Now().Add(maxTime)} }
 
 var workKey = parser.NewContextKey()
 
 func workOf(pc parser.Context) *work { return pc.Get(workKey).(*work) }
 
-func (w *work) done() bool { return w.left < 0 }
+func (w *work) done() bool { return w.left < 0 || time.Now().After(w.end) }
 
-// spend ends the conversion when no steps are left. A parser has no other way
-// to stop, and render recovers.
+// spend ends the conversion when no steps or no time is left. A parser has no
+// other way to stop, and render recovers.
 func (w *work) spend(steps int) {
-	if w.left -= steps; w.left < 0 {
+	if w.left -= steps; w.done() {
 		panic("too much work for one text")
 	}
 }
@@ -81,7 +86,7 @@ func (w *work) parse(src []byte) ast.Node {
 		}
 	}
 	w.spend(parseSteps + byteSteps*len(src) + signSteps*signs)
-	w.definitions = nil
+	w.cells, w.definitions = 0, nil
 	pc := parser.NewContext()
 	pc.Set(workKey, w)
 	doc := markdown.Parse(src, parser.WithContext(pc))
@@ -113,84 +118,49 @@ func deep(doc ast.Node) bool {
 	return false
 }
 
-// container stops at the level that would be refused, and counts the lines that
-// a list or quote reads again: each level looks at each line and its indent.
+// container stops at the level that would be refused, and looks at the time for
+// each line that a list or quote reads again.
 type container struct{ parser.BlockParser }
-
-func indent(reader text.Reader) int {
-	line, _ := reader.PeekLine()
-	return len(line) - len(bytes.TrimLeft(line, " \t"))
-}
 
 func (c container) Open(parent ast.Node, reader text.Reader, pc parser.Context) (ast.Node, parser.State) {
 	if len(pc.OpenedBlocks()) > maxDepth {
 		panic("too many levels")
 	}
-	workOf(pc).spend(300 + indent(reader))
+	workOf(pc).spend(0)
 	return c.BlockParser.Open(parent, reader, pc)
 }
 
 func (c container) Continue(node ast.Node, reader text.Reader, pc parser.Context) parser.State {
-	workOf(pc).spend(50 + indent(reader))
+	workOf(pc).spend(0)
 	return c.BlockParser.Continue(node, reader, pc)
 }
 
-// paragraph counts what the transformers of tables and definitions do: a table
-// has as many cells in each row as its delimiter row, and each definition moves
-// the lines after it. It must run before them.
+// paragraph counts the cells that the transformer of tables will make: each row
+// gets as many as the delimiter row has. It must run before it.
 type paragraph struct{}
 
 func (paragraph) Transform(node *ast.Paragraph, reader text.Reader, pc parser.Context) {
+	w := workOf(pc)
+	w.spend(0)
 	lines := node.Source()
-	columns, definitions := 0, 0
+	columns := 0
 	for _, line := range lines {
-		row := bytes.TrimSpace(line.Bytes(reader.Source()))
-		if bytes.Contains(row, []byte("]:")) { // the label can start in a line before
-			definitions++
-		}
-		if len(bytes.Trim(row, "|:- \t")) == 0 {
+		if row := bytes.TrimSpace(line.Bytes(reader.Source())); len(bytes.Trim(row, "|:- \t")) == 0 {
 			columns = max(columns, bytes.Count(row, []byte("|"))+1)
 		}
 	}
-	if len(lines)*columns > maxCells {
+	if w.cells += len(lines) * columns; columns > 1 && w.cells > maxCells {
 		panic("too many cells")
 	}
-	workOf(pc).spend(len(lines) * (columns*cellSteps + definitions/8))
 }
 
-// span counts the lines that the parsers of links and code spans read again. A
-// bracket looks for its label from the start of the block, a "]" reads back to
-// its "[", and a code span without an end reads the whole rest of the block.
+// span looks at the time for each sign: a link reads back to its "[", and a code
+// span without an end reads the whole rest of the block.
 type span struct{ parser.InlineParser }
 
 func (s span) Parse(parent ast.Node, block text.Reader, pc parser.Context) ast.Node {
-	w := workOf(pc)
-	if w.block != parent {
-		w.block, w.brackets = parent, nil
-	}
-	source := parent.(ast.BlockNode).Source()
-	lines := len(source)
-	current, at := block.Position()
-	line, _ := block.PeekLine()
-	node := s.InlineParser.Parse(parent, block, pc)
-	if line[0] == '`' {
-		if _, unread := node.(*ast.Text); unread {
-			w.spend(16*(lines-current) + (source[lines-1].Stop-at.Start)/4)
-		}
-		return node
-	}
-	open := len(w.brackets)
-	w.spend((open + current) / 4)
-	switch node.(type) {
-	case nil, *ast.Link, *ast.Image:
-	default: // an open bracket
-		w.brackets = append(w.brackets, current)
-	}
-	if line[0] == ']' && open > 0 {
-		w.spend(8 * (current - w.brackets[open-1]))
-		w.brackets = w.brackets[:open-1]
-	}
-	return node
+	workOf(pc).spend(0)
+	return s.InlineParser.Parse(parent, block, pc)
 }
 
 func (s span) CloseBlock(parent ast.Node, block text.Reader, pc parser.Context) {

@@ -53,16 +53,21 @@ type reader struct {
 	// Formatting and backslashes have a limit each: losing a mark is worse
 	// than one backslash too many.
 	marks, slashes work
+	// lead is the marker in front of the next paragraph, which decides what its
+	// first signs mean: "[x] a" in an item is a task box, and "1. a" after a box is text.
+	lead string
 }
 
 // ToMarkdown reads stored HTML, from the web editor too. Formatting that
-// Markdown cannot say is lost and the text is not. Of a document beyond maxText
+// Markdown cannot say is lost and the text is not. Of a document beyond the limits
 // only the words and lines are read.
 func ToMarkdown(document string) string {
 	if len(document) > maxText {
-		return plain(document)
+		if text := plain(document); len(text) > maxText || len(document) > maxHTML {
+			return text
+		}
 	}
-	steps := work{left: readSteps(document)}
+	steps := newWork(readSteps(document))
 	r := &reader{stored: storedImages(document), marks: steps, slashes: steps}
 	var whole []piece
 	for i, b := range r.blocks(nil, parse(document).ChildNodes()) {
@@ -92,10 +97,10 @@ func plain(document string) string {
 			b.WriteByte('\n')
 		}
 	}
-	return strings.TrimSpace(emptyLines.ReplaceAllString(b.String(), "\n\n"))
+	return strings.TrimLeft(strings.TrimSpace("x" + emptyLines.ReplaceAllString(b.String(), "\n\n"))[1:], "\n")
 }
 
-var emptyLines = regexp.MustCompile(`\s*\n\s*\n\s*`)
+var emptyLines = regexp.MustCompile(`[^\S\n]*\n(?:[^\S\n]*\n)+`)
 
 // same reports that two texts give the same HTML, and false when no work is left to prove it.
 func (r *reader) same(a, b string) bool {
@@ -179,7 +184,13 @@ func isBlock(n *html.Node) bool { return n.Type == html.ElementNode && blockTags
 func (r *reader) blocks(out []block, nodes iter.Seq[*html.Node]) []block {
 	var run []piece
 	flush := func() {
-		if p := r.run("", trimmed(run), ""); len(p) > 0 {
+		text := trimmed(run)
+		if len(text) == 0 {
+			return
+		}
+		lead := r.lead
+		r.lead = ""
+		if p := r.run(lead, text, ""); len(p) > 0 {
 			out = append(out, block{pieces: lines(p), kind: "p"})
 		}
 		run = nil
@@ -334,12 +345,13 @@ func (r *reader) list(n *html.Node, items iter.Seq[*html.Node], avoid byte) bloc
 		if c.Data == "li" {
 			content = c.ChildNodes()
 		}
-		parts := r.blocks(nil, content)
 		task := strings.EqualFold(attr(c, "data-type"), "taskItem")
-		if !task && len(parts) > 0 && parts[0].kind == "p" && strings.HasPrefix(parts[0].pieces[0].s, "[") {
-			// Here "[x] a" is a task box.
-			parts[0].pieces = r.escape(marker, parts[0].pieces, "")
+		r.lead = marker
+		if task {
+			r.lead += "[ ] "
 		}
+		parts := r.blocks(nil, content)
+		r.lead = ""
 		pieces := join(parts)
 		if task {
 			box := []piece{syntax("[ ]"), syntax(" ")}

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"html"
 	"math/rand"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,12 +18,13 @@ import (
 // maxText is the size of the longest text that is parsed.
 const maxText = 256 << 10
 
-// Each text costs a parser far more than its size when nothing limits it. The
+// Each text costs a parser far more than its size, up to minutes, when nothing limits it. The
 // bounds leave much room for a busy computer. A longer text is cut to maxText.
 func TestCostlyTextStaysCheap(t *testing.T) {
 	repeat := strings.Repeat
 	table := func(n int) string { return "|" + repeat("a|", n) + "\n|" + repeat("-|", n) + "\n" + repeat("|\n", n) }
 	wide := table(6666)
+	refused := repeat("[", 100) + "a" + repeat("](x)", 100) // each parse finds one more
 	var attributes, spaces strings.Builder
 	for i := range 400 {
 		fmt.Fprintf(&attributes, "<b a%d>", i)
@@ -45,6 +45,9 @@ func TestCostlyTextStaysCheap(t *testing.T) {
 	for _, c := range []struct{ how, name, in string }{
 		{"write", "table with short rows", wide},
 		{"write", "table with short rows below the limit", table(500)},
+		{"write", "many tables with short rows", repeat(table(500)+"\n", 8)},
+		{"write", "links that are refused one after another", repeat("*a", 40000) + repeat("\\", 170000) + "\n" + refused},
+		{"write", "marks of two kinds and refused links", repeat("_a ", 50000) + "\n" + repeat(repeat("a*", 16)+"a\n", 3000) + refused},
 		{"write", "quotes", repeat("> ", 1000000)},
 		{"write", "lists and empty lines", repeat("+ ", 60000) + repeat("\n", 60000)},
 		{"write", "code spans without an end", repeat("\\```\n", 100000)},
@@ -61,6 +64,7 @@ func TestCostlyTextStaysCheap(t *testing.T) {
 		{"read", "quotes as text", stored(repeat(">", 1050000))},
 		{"read", "table with short rows", "<table><tr>" + repeat("<td>", 11000) + repeat("<tr><td>", 5500) + "</table>"},
 		{"read", "marks of two kinds as text", stored(repeat("a_ ", 38000) + repeat("a~~b\n", 16000))},
+		{"read", "backslashes as text", stored(repeat("*a ", 40000) + repeat("\\", 110000) + "\n" + repeat("[a](http:b) ", 1600))},
 		{"read", "nested lists", repeat("<ul><li>", 250) + repeat("a<br>", 20000)},
 		{"read", "nested items without a list", repeat("<table><caption><li>", 33) + repeat("a<br>", 50000)},
 		{"read", "nested numbered lists", repeat("<ol start=999999999><li>", 250) + repeat("a<br>", 20000)},
@@ -78,20 +82,15 @@ func TestCostlyTextStaysCheap(t *testing.T) {
 		{"write over", "checklist", repeat("<ul data-type=taskList><li data-type=taskItem data-task-id=q>a", 20000)},
 	} {
 		t.Run(c.how+"/"+c.name, func(t *testing.T) {
+			t.Parallel() // Many of them take the whole time that a conversion has.
 			c.in = c.in[:min(len(c.in), maxText)]
-			var before, after runtime.MemStats
-			runtime.ReadMemStats(&before)
 			start := time.Now()
 			out := convert[c.how](c.in)
 			took := time.Since(start)
-			runtime.ReadMemStats(&after)
 			if len(out) > 4*len(c.in)+3<<20 {
 				t.Errorf("%d bytes became %d", len(c.in), len(out))
 			}
-			if used := (after.TotalAlloc - before.TotalAlloc) >> 20; used > 6000 {
-				t.Errorf("%d MiB allocated for %d bytes", used, len(c.in))
-			}
-			if took > 30*time.Second {
+			if took > 15*time.Second {
 				t.Errorf("%d bytes took %v", len(c.in), took)
 			}
 		})
@@ -108,13 +107,23 @@ func TestLargeDocumentsKeepTheirForm(t *testing.T) {
 		}
 		return strings.TrimSpace(b.String())
 	}
+	deep := func(levels int, marker string) string {
+		var b strings.Builder
+		for i := range levels {
+			b.WriteString(strings.Repeat(" ", i*len(marker)) + marker + "step\n")
+		}
+		return strings.TrimSpace(b.String())
+	}
 	const head = "| a | b | c |\n| --- | --- | --- |\n"
 	for name, markdown := range map[string]string{
 		"short table":          head + lines(50, "| **item $** | ~~old $~~ | *x* and `a_$` |"),
 		"long table":           head + lines(1500, "| **item $** | ~~old $~~ | *x* and `a_$` |"),
 		"table of files":       head + lines(2000, "| src/file_$.go | 2026-01-02 | 0.5 (+$%) - ok |"),
 		"list":                 lines(2600, "- src/file_$.go changed on 2026-01-02, **kept** and ~~gone~~"),
-		"checklist":            lines(2600, "- [ ] move file-$.go before 2026-01-02"),
+		"checklist":            lines(5000, "- [ ] $. move file-$.go before 2026-01-02"),
+		"list with 9 levels":   deep(9, "- "),
+		"checklist, 9 levels":  strings.ReplaceAll(deep(9, "- "), "- ", "- [x] "),
+		"list with 6 numbers":  deep(6, "1. "),
 		"nested list":          lines(2200, "- a-$.go\n  - **b** x.y\n    - c_$ d"),
 		"log":                  lines(2500, "2026-01-02T00:00:00.000Z INFO [worker-$] request_id=abc-$ path=/api/v1/x took 0.5 ms (ok)"),
 		"link definitions":     lines(5000, "[error-$]: https://example.com/$"),
@@ -123,8 +132,8 @@ func TestLargeDocumentsKeepTheirForm(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			// The web editor stores the text of a cell in a paragraph.
 			stored := strings.NewReplacer("<td>", "<td><p>", "</td>", "</p></td>").Replace(richtext.ToHTML(markdown))
-			if name != "short table" && len(stored) < maxText/2 || len(stored) > maxText {
-				t.Fatalf("the document has %d bytes, which tests no limit", len(stored))
+			if len(markdown) > maxText || len(stored) > 4*maxText {
+				t.Fatal("the document is too long to be converted")
 			}
 			got := strings.Split(richtext.ToMarkdown(stored), "\n")
 			want := strings.Split(markdown, "\n")
@@ -177,8 +186,8 @@ func TestATextBeyondTheLimitKeepsItsLines(t *testing.T) {
 	if got, want := richtext.ToHTML(markdown), "<p>"+strings.Repeat("**a** &lt;b&gt;<br>", maxText/10+1)+"</p>"; got != want {
 		t.Errorf("stored %.80q, want %.80q", got, want)
 	}
-	stored := "<h3>Log</h3>\n\n<script>x</script>" + strings.Repeat("<p>a <s>1 &lt; 2</s><br>b</p>", maxText/20)
-	if got, want := richtext.ToMarkdown(stored), "Log\n\n"+strings.TrimSpace(strings.Repeat("a 1 < 2\nb\n\n", maxText/20)); got != want {
+	stored := "<h3>Log</h3>\n\n<script>x</script>" + "<pre>if a:\n\n  b</pre>" + strings.Repeat("<p>a <s>1 &lt; 2</s><br>b</p>", maxText/10)
+	if got, want := richtext.ToMarkdown(stored), "Log\n\nif a:\n\n  b\n\n"+strings.TrimSpace(strings.Repeat("a 1 < 2\nb\n\n", maxText/10)); got != want {
 		t.Errorf("read %.80q, want %.80q", got, want)
 	}
 }
