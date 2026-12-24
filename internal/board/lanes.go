@@ -17,6 +17,7 @@ import (
 // Lane is a column of the kanban board of a project.
 type Lane struct {
 	vikunja.Bucket
+	Closes    bool // Vikunja closes a task that gets here.
 	projectID int64
 }
 
@@ -32,6 +33,25 @@ func (s *Session) Kanban(ctx context.Context, projectID int64) (vikunja.View, er
 		}
 	}
 	return vikunja.View{}, Fail(NotFound, "project %d has no kanban view, so it has no lanes", projectID)
+}
+
+// Lanes returns the kanban view of a project and its lanes, in board order.
+func (s *Session) Lanes(ctx context.Context, projectID int64) (vikunja.View, []vikunja.Bucket, error) {
+	view, err := s.Kanban(ctx, projectID)
+	if err != nil {
+		return view, nil, err
+	}
+	// This list has no pages. It counts the tasks of each lane only when it also sends one of them.
+	var reply struct {
+		Items []vikunja.Bucket `json:"items"`
+	}
+	if err := s.Get(ctx, vikunja.ListBuckets.With(projectID, view.ID), url.Values{"per_page": {"1"}}, &reply); err != nil {
+		return view, nil, err
+	}
+	if reply.Items == nil {
+		return view, nil, &vikunja.Error{Kind: vikunja.Incomplete, Message: "cannot read the lanes: the reply of Vikunja holds no list"}
+	}
+	return view, reply.Items, nil
 }
 
 // Lane finds a lane by id or by title: "to do" is "To-Do".
@@ -50,27 +70,20 @@ func (s *Session) PolicyLane(ctx context.Context, projectID int64, title string)
 }
 
 func (s *Session) lane(ctx context.Context, projectID int64, wanted string, find func([]vikunja.Bucket) []vikunja.Bucket) (Lane, error) {
-	view, err := s.Kanban(ctx, projectID)
+	view, lanes, err := s.Lanes(ctx, projectID)
 	if err != nil {
 		return Lane{}, err
 	}
-	// This list has no pages and no counts. One task per lane is the least that it returns.
-	var board struct {
-		Items []vikunja.Bucket `json:"items"`
-	}
-	if err := s.Get(ctx, vikunja.ListBuckets.With(projectID, view.ID), url.Values{"per_page": {"1"}}, &board); err != nil {
-		return Lane{}, err
-	}
-	found := find(board.Items)
+	found := find(lanes)
 	if exact := slices.DeleteFunc(slices.Clone(found), func(one vikunja.Bucket) bool { return one.Title != wanted }); len(exact) == 1 {
 		found = exact
 	}
 	switch len(found) {
 	case 0:
-		return Lane{}, Fail(NotFound, "no lane %q (lanes: %s)", wanted, listedLanes(board.Items))
+		return Lane{}, Fail(NotFound, "no lane %q (lanes: %s)", wanted, listedLanes(lanes))
 	case 1:
 		found[0].ProjectViewID = view.ID
-		return Lane{found[0], projectID}, nil
+		return Lane{found[0], found[0].ID == view.DoneBucketID, projectID}, nil
 	}
 	return Lane{}, Fail(Ambiguous, "the lane %q is ambiguous: %s", wanted, listedLanes(found))
 }

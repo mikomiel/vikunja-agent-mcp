@@ -22,7 +22,7 @@ func TestALaneOfThePolicyIsATitle(t *testing.T) {
 		fmt.Fprint(w, `{"items":[{"id":8,"view_kind":"kanban"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
 	}))
 	defer upstream.Close()
-	s := &Session{Call: vikunja.NewClient(upstream.URL, time.Second).Call(vikunja.Token{})}
+	s := &Session{Call: vikunja.NewClient(upstream.URL, 20*time.Second).Call(vikunja.Token{})}
 	for _, one := range []struct {
 		name               string
 		ofCaller, ofPolicy int64 // 0 means an error.

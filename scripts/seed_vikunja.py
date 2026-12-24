@@ -104,6 +104,7 @@ SETUP_CALLS = [
     # The driver refuses an account that has something in the trash or a shared Inbox.
     ("GET", "/projects/deleted", "projects.deleted", None),
     ("GET", "/projects/{project}/shares", "projects_shares.read_all", None),
+    ("DELETE", "/projects/{project}/shares/{share}", "projects_shares.delete", None),
     ("DELETE", "/projects/{project}/views/{view}", "projects_views.delete", None),
     ("DELETE", "/projects/{project}", "projects.delete", None),
     # A deleted project goes to the trash and keeps its identifier there.
@@ -370,9 +371,14 @@ def check_calls(base: str) -> None:
         ids = {"project": project, "second": second}
         probe(base, create_token(base, session, permissions(CALLS), owner_id), CALLS, ids)
         check_table(base, session, CALLS, ids, owner_id)
-    for calls, owner_id in ((ADMIN_CALLS + SETUP_CALLS, None), (ADMIN_CALLS, bot_id)):
-        ids = {"second": second}
-        probe(base, create_token(base, session, permissions(calls), owner_id), calls, ids)
+    for setup, owner_id in ((SETUP_CALLS, None), ([], bot_id)):
+        calls, ids = ADMIN_CALLS + setup, {"second": second}
+        token = create_token(base, session, permissions(calls), owner_id)
+        probe(base, token, ADMIN_CALLS, ids)
+        if setup:  # The driver makes no link share, so the login session makes the one to remove.
+            path = f"/api/v2/projects/{ids['project']}/shares"
+            ids["share"] = request(base, "POST", path, token=session, body={"permission": 0})["id"]
+            probe(base, token, setup, ids)
         check_table(base, session, calls, ids, owner_id)
     check_bot(base, session, bot_id, owner)
     lines = check_refusals(base, session)

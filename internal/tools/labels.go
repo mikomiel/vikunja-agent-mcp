@@ -85,16 +85,14 @@ func runManageLabels(ctx context.Context, s *board.Session, in manageLabelsArgs)
 		result.Attached, err = s.Attach(ctx, task.ID, labels)
 		return result, attachedSoFar(task, result.Attached, err)
 	}
+	// Vikunja refuses a label that is not on the task.
+	titles = slices.DeleteFunc(titles, func(title string) bool { return len(board.LabelsLike(task.Labels, title)) == 0 })
 	found, err := resolveLabels(ctx, s, titles, task.Labels, false)
 	if err != nil {
 		return none, err
 	}
 	result.Detached = []string{}
 	for _, one := range found {
-		if one.label.ID == 0 {
-			continue
-		}
-		// Vikunja refuses a label that is not on the task.
 		if err := s.Write(ctx, vikunja.DetachLabel.With(task.ID, one.label.ID), nil, nil); err != nil {
 			err = fmt.Errorf("cannot detach %q from %s: %w", one.label.Title, task.Identifier, err)
 			return none, detachedSoFar(task, result.Detached, err)
