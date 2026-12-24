@@ -1173,7 +1173,7 @@
         {
           "tool": "vikunja_create_task",
           "args": {"title": "Feed", "project": "Demo", "lane": "Done", "due_date": "2031-05-01T09:00:00Z", "repeat_every": "1d"},
-          "expect": {"lane": "To-Do", "task": {"done": false, "lane": "To-Do"}}
+          "expect": {"lane": "Done", "task": {"done": true, "lane": "Done"}}
         }
       ]
     },

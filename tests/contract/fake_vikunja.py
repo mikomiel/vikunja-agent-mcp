@@ -677,7 +677,9 @@ class Vikunja:
         people = {self.assignable(task, one["id"]) for one in body.get("assignees") or []}
         self.place(task)
         if body.get("bucket_id"):
-            self.put(task, body["bucket_id"])
+            # Vikunja 2.9.1 closes also a task that repeats when it is made in the done bucket.
+            self.put(once := task | {"repeat_after": 0}, body["bucket_id"])
+            task = once | {"repeat_after": task["repeat_after"]}
         self.tasks[task["id"]] = task | {"assignees": people}
         return self.show_task(user, self.tasks[task["id"]], query)
 

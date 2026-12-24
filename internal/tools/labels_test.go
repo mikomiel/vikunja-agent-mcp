@@ -113,6 +113,19 @@ func TestALabelOfTheTaskIsNoGuess(t *testing.T) {
 	}
 }
 
+// Two labels have the title, but the task has neither, so there is nothing to choose between.
+func TestLabelsThatATaskDoesNotHaveAreNoGuess(t *testing.T) {
+	session, deleted := labelled(t, `{"id":1,"title":"Backend"}`)
+	reply, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_manage_labels",
+		Arguments: map[string]any{"action": "detach", "task_id": 7, "labels": []string{"Backend", "ops"}}})
+	if err != nil || reply.IsError {
+		t.Fatalf("the call failed: %v %v", err, reply)
+	}
+	if got, want := deleted(), []string{"/tasks/7/labels/1"}; !slices.Equal(got, want) {
+		t.Errorf("DELETE %q, want %q", got, want)
+	}
+}
+
 // The task has both labels of the title, so a detach would be a guess between them.
 func TestTwoLabelsOfOneTitleOnATaskStay(t *testing.T) {
 	session, deleted := labelled(t, `{"id":3,"title":"ops"}`, `{"id":4,"title":"ops"}`)

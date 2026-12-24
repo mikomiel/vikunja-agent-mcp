@@ -103,7 +103,8 @@ func runFileBug(ctx context.Context, s *board.Session, in fileBugArgs) (fileBugR
 	var place *board.Lane
 	brief, cancel := aQuarter(ctx)
 	defer cancel()
-	lane, err := s.PolicyLane(brief, project.ID, cmp.Or(severity.Lane, name))
+	wantedLane := cmp.Or(severity.Lane, name)
+	lane, err := s.PolicyLane(brief, project.ID, wantedLane)
 	switch {
 	case err == nil:
 		place, result.LaneMove = &lane, &laneMove{Title: lane.Title, BucketID: lane.ID}
@@ -119,7 +120,7 @@ func runFileBug(ctx context.Context, s *board.Session, in fileBugArgs) (fileBugR
 	finished, err := finishTask(ctx, s, made, labels, place, wanted)
 	if err != nil {
 		if result.LaneMove != nil && result.LaneMove.Error != "" {
-			err = fmt.Errorf("%w. It is also not in the lane of its severity: %s", err, result.LaneMove.Error)
+			err = fmt.Errorf("%w. Check whether it is in the lane %s: %s", err, wantedLane, result.LaneMove.Error)
 		}
 		return none, err
 	}

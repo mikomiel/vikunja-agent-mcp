@@ -170,7 +170,7 @@ func runCreateTask(ctx context.Context, s *board.Session, in createTaskArgs) (cr
 	}
 	result.Labels, result.Relations, result.Task = finished.labels, wanted, showTask(s, finished.task)
 	if lane != nil {
-		result.Lane = cmp.Or(result.Task.Lane, new(stated)) // A task that repeats does not stay in the lane that closes it.
+		result.Lane = cmp.Or(result.Task.Lane, new(stated)) // Vikunja decides where a task that repeats goes.
 	}
 	return result, nil
 }
@@ -237,7 +237,7 @@ func finishTask(ctx context.Context, s *board.Session, made vikunja.Task, labels
 				advice += ": read the task, and then do only what is missing of " + strings.Join(missing, ", ")
 			}
 			if done.noLane != nil {
-				advice += fmt.Sprintf(". The lane was refused: %v", done.noLane)
+				advice += fmt.Sprintf(". Check whether the task is in the lane %s: %v", lane.Title, done.noLane)
 			}
 			err = partial(made, step, fmt.Errorf("%s, but the step %q failed: %w. %s", exists, step, err, advice))
 		}

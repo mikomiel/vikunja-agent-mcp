@@ -108,7 +108,7 @@
       "after": {"tasks": {"$length": 2, "DEMO-2": {"lane": "To-Do", "labels": {"$length": 0}, "relations": {"parenttask": {"$absent": true}}}}}
     },
     {
-      "name": "a report without its label says that its lane is missing too",
+      "name": "a report without its label says which lane to check",
       "board": {"labels": ["bug"], "lanes": ["P1"]},
       "faults": [
         {"method": "GET", "path": "/projects/\\d+/views/\\d+/buckets/tasks", "status": 500, "body": {"title": "Broken", "status": 500, "detail": "database is locked"}},
@@ -116,7 +116,7 @@
       ],
       "steps": [
         {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "crashes", "severity": "P1", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo"},
-         "error": ["DEMO-1", "disk is full", "not in the lane", "database is locked"], "expect": {"code": "http_500", "task_id": {"$any": true}, "failed_step": "labels"}}
+         "error": ["DEMO-1", "disk is full", "whether it is in the lane P1", "database is locked"], "expect": {"code": "http_500", "task_id": {"$any": true}, "failed_step": "labels"}}
       ]
     },
     {
