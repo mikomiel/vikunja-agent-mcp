@@ -72,6 +72,8 @@ func NewActors(table map[string]Actor, pinned string, getenv func(string) string
 			return nil, fmt.Errorf("actors.%s has token_env and token_file: keep one of them", name)
 		case actor.TokenEnv == "" && actor.TokenFile == "":
 			return nil, fmt.Errorf("actors.%s needs token_env, the variable with the API token, or token_file", name)
+		case strings.HasPrefix(strings.TrimSpace(actor.TokenEnv), "tk_"): // As every API token of Vikunja.
+			return nil, fmt.Errorf("actors.%s.token_env must be the name of a variable, not a token", name)
 		}
 		if actor.Username == "" && configured {
 			actor.Username = name
@@ -144,8 +146,12 @@ func (a *Actors) Token(actor Actor) (vikunja.Token, error) {
 		token = vikunja.Token{Name: actor.TokenEnv, Value: strings.TrimSpace(a.getenv(actor.TokenEnv))}
 	}
 	if token.Value == "" {
+		remedy := "set " + token.Name + " and restart the server"
+		if fromFile {
+			remedy = "the file of " + token.Name + " gave no token when the server started. Repair the file and restart the server"
+		}
 		return vikunja.Token{}, &vikunja.Error{
-			Kind: vikunja.NoToken, Message: fmt.Sprintf("no API token for actor %q: set %s", actor.Name, token.Name),
+			Kind: vikunja.NoToken, Message: fmt.Sprintf("no API token for actor %q: %s", actor.Name, remedy),
 		}
 	}
 	return token, nil

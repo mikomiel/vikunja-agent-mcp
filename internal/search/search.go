@@ -1,6 +1,6 @@
 // Package search ranks texts by the words that they share with a query (BM25): a rare word counts
 // more than a common one, and a word in a short text more than in a long one. Case and accents
-// make no difference. A word is a run of letters and digits, so in a script that puts no spaces between
+// make no difference. A word is a run of letters with their marks and digits, so in a script that puts no spaces between
 // words only the same whole run is found.
 package search
 
@@ -132,6 +132,6 @@ func once(query string) []string {
 
 func words(text string) iter.Seq[string] {
 	return strings.FieldsFuncSeq(plainLetters.Replace(values.FoldLabel(text)), func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r)
 	})
 }

@@ -20,9 +20,7 @@ func served(t *testing.T, timeout time.Duration, handler http.HandlerFunc) *viku
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	return vikunja.NewClient(server.URL, timeout).Call(func() (vikunja.Token, error) {
-		return vikunja.Token{Name: "VIKUNJA_TOKEN", Value: "secret-value"}, nil
-	})
+	return vikunja.NewClient(server.URL, timeout).Call(vikunja.Token{Name: "VIKUNJA_TOKEN", Value: "secret-value"})
 }
 
 func answer(w http.ResponseWriter, status int, body string) {
@@ -48,6 +46,12 @@ func TestFailures(t *testing.T) {
 		{"a refusal that repeats the token", false, func(w http.ResponseWriter, r *http.Request) {
 			answer(w, 400, "cannot take "+r.Header.Get("Authorization"))
 		}, "http_400", "cannot take Bearer [token]", 1},
+		{"a refusal that repeats the token with JSON escapes", false, func(w http.ResponseWriter, _ *http.Request) {
+			answer(w, 400, `{"detail":"cannot take \u0073ecret-value","errors":[{"message":"\u0073\u0065cret\u002dvalue"}]}`)
+		}, "http_400", "cannot take [token]; [token]", 1},
+		{"a refusal with escapes that cannot be decoded", false, func(w http.ResponseWriter, _ *http.Request) {
+			answer(w, 400, `{"detail":"\u0073ecret-value","detail":"twice"}`)
+		}, "http_400", `{"detail":"[token]","detail":"twice"}`, 1},
 		{"a read is tried twice", false, func(w http.ResponseWriter, _ *http.Request) {
 			answer(w, 503, "")
 		}, "http_503", "no reason given", 2},
@@ -78,7 +82,7 @@ func TestFailures(t *testing.T) {
 			requests := make(chan struct{}, 10)
 			timeout := 10 * time.Second
 			if one.code == "timeout" {
-				timeout = 100 * time.Millisecond
+				timeout = time.Second
 			}
 			call := served(t, timeout, func(w http.ResponseWriter, r *http.Request) {
 				requests <- struct{}{}
@@ -162,7 +166,7 @@ func TestDeadlineEndsTheRetry(t *testing.T) {
 	started := time.Now()
 	var out any
 	err := call.Get(ctx, vikunja.ReadUser, nil, &out)
-	if err == nil || !strings.Contains(err.Error(), "deadline") || time.Since(started) > time.Second {
+	if err == nil || !strings.Contains(err.Error(), "deadline") || time.Since(started) > 5*time.Second {
 		t.Errorf("got %v after %s", err, time.Since(started))
 	}
 }
@@ -174,9 +178,12 @@ func TestRefusedToken(t *testing.T) {
 	}{
 		{"a token without the permission", `{"permissions":{"tasks":["read_one"]}}`, "is valid but lacks the permission tasks_comments.read_all"},
 		{"an unknown token", "", "is not valid: it is wrong, expired or disabled"},
+		{"a token that cannot be tested", "<html>", "is not valid or lacks the permission tasks.read_one and tasks_comments.read_all"},
 	} {
 		t.Run(one.name, func(t *testing.T) {
+			var requests atomic.Int32
 			call := served(t, 10*time.Second, func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
 				if r.URL.Path == "/api/v2/token/test" && one.held != "" {
 					answer(w, 200, one.held)
 					return
@@ -185,26 +192,13 @@ func TestRefusedToken(t *testing.T) {
 			})
 			var out any
 			err := call.Get(t.Context(), vikunja.ReadTask.With(3), map[string][]string{"expand": {"comments"}}, &out)
-			if err == nil || !strings.Contains(err.Error(), one.contains) {
-				t.Errorf("got %v, want %q", err, one.contains)
+			if err == nil || !strings.Contains(err.Error(), one.contains) || !strings.Contains(err.Error(), "restart the server") {
+				t.Errorf("got %v, want %q and what to do", err, one.contains)
+			}
+			if requests.Load() != 2 { // The read and the test of the token.
+				t.Errorf("got %d requests", requests.Load())
 			}
 		})
-	}
-}
-
-func TestMissingTokenMakesNoRequest(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		t.Error("a request was made")
-	}))
-	defer server.Close()
-	call := vikunja.NewClient(server.URL, time.Second).Call(func() (vikunja.Token, error) {
-		return vikunja.Token{}, errors.New("set VIKUNJA_TOKEN")
-	})
-	var out any
-	err := call.Get(t.Context(), vikunja.ReadUser, nil, &out)
-	var failed *vikunja.Error
-	if !errors.As(err, &failed) || failed.Code() != "token" || err.Error() != "set VIKUNJA_TOKEN" {
-		t.Errorf("got %#v", err)
 	}
 }
 

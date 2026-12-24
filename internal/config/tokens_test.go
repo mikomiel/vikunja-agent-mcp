@@ -17,10 +17,10 @@ import (
 var takers = map[string]func(map[string]string, string) (string, error){
 	"VIKUNJA_TOKEN_FILE": func(environment map[string]string, path string) (string, error) {
 		environment["VIKUNJA_TOKEN_FILE"] = path
-		return tokenOf(config.NewActors(nil, "", from(environment)))
+		return tokenOf(config.NewActors(nil, "", from(environment).Get))
 	},
 	"actors.alex.token_file": func(environment map[string]string, path string) (string, error) {
-		return tokenOf(config.NewActors(map[string]config.Actor{"alex": {TokenFile: path}}, "", from(environment)))
+		return tokenOf(config.NewActors(map[string]config.Actor{"alex": {TokenFile: path}}, "", from(environment).Get))
 	},
 	"VIKUNJA_MCP_AUTH_TOKEN_FILE": func(environment map[string]string, path string) (string, error) {
 		environment["VIKUNJA_MCP_AUTH_TOKEN_FILE"] = path
@@ -105,7 +105,7 @@ func TestAWrongActorTokenFileFailsTheCalls(t *testing.T) {
 			"VIKUNJA_TOKEN_FILE":     nil,
 			"actors.alex.token_file": {"alex": {TokenFile: one.path}},
 		} {
-			actors, err := config.NewActors(table, "", from(map[string]string{"VIKUNJA_TOKEN_FILE": one.path}))
+			actors, err := config.NewActors(table, "", from(map[string]string{"VIKUNJA_TOKEN_FILE": one.path}).Get)
 			if err != nil {
 				t.Errorf("%s, %s stopped the start: %v", setting, name, err)
 				continue
@@ -118,7 +118,7 @@ func TestAWrongActorTokenFileFailsTheCalls(t *testing.T) {
 			_, err = tokenOf(actors, nil)
 			var refused *vikunja.Error
 			if !errors.As(err, &refused) || refused.Kind != vikunja.NoToken ||
-				!strings.HasPrefix(err.Error(), "no API token for actor ") || !strings.HasSuffix(err.Error(), ": set "+setting) {
+				!strings.HasPrefix(err.Error(), "no API token for actor ") || !strings.Contains(err.Error(), ": the file of "+setting+" gave no token") {
 				t.Errorf("%s, %s: a call got %v", setting, name, err)
 			}
 		}
@@ -137,18 +137,21 @@ func TestOneSourceForEachToken(t *testing.T) {
 		if got, err := takers[setting](map[string]string{variable: " "}, path); err != nil || got != "synthetic-token" {
 			t.Errorf("a blank %s is not set: got %q and %v", variable, got, err)
 		}
+		if got, err := takers[setting](map[string]string{variable: "synthetic-other"}, " "); err != nil || got != "synthetic-other" {
+			t.Errorf("a blank %s is not set: got %q and %v", setting, got, err)
+		}
 	}
 	both := map[string]config.Actor{"alex": {TokenEnv: "FIRST", TokenFile: path}}
-	if _, err := config.NewActors(both, "", from(nil)); err == nil || !strings.Contains(err.Error(), "actors.alex has token_env and token_file") {
+	if _, err := config.NewActors(both, "", from(nil).Get); err == nil || !strings.Contains(err.Error(), "actors.alex has token_env and token_file") {
 		t.Errorf("token_env and token_file: got %v", err)
 	}
 	for _, name := range []string{"", " "} { // A call without a wish for an actor must not find one of this name.
-		if _, err := config.NewActors(map[string]config.Actor{name: {TokenEnv: "FIRST"}}, "", from(nil)); err == nil || !strings.Contains(err.Error(), "empty name") {
+		if _, err := config.NewActors(map[string]config.Actor{name: {TokenEnv: "FIRST"}}, "", from(nil).Get); err == nil || !strings.Contains(err.Error(), "empty name") {
 			t.Errorf("an actor named %q: got %v", name, err)
 		}
 	}
 	neither := map[string]config.Actor{"alex": {}}
-	if _, err := config.NewActors(neither, "", from(nil)); err == nil || !strings.Contains(err.Error(), "token_file") {
+	if _, err := config.NewActors(neither, "", from(nil).Get); err == nil || !strings.Contains(err.Error(), "token_file") {
 		t.Errorf("neither: got %v", err)
 	}
 }
@@ -185,7 +188,7 @@ func TestATokenCanComeThroughAPipe(t *testing.T) {
 	if err := os.Symlink(path, other); err != nil {
 		t.Fatal(err)
 	}
-	actors, err := config.NewActors(map[string]config.Actor{"alex": {TokenFile: path}, "sam": {TokenFile: other}}, "", from(nil))
+	actors, err := config.NewActors(map[string]config.Actor{"alex": {TokenFile: path}, "sam": {TokenFile: other}}, "", from(nil).Get)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +206,7 @@ func TestATokenCanComeThroughAPipe(t *testing.T) {
 
 func TestATokenFileIsReadAtTheStartOnly(t *testing.T) {
 	path := holding(t, "synthetic-first")
-	actors, err := config.NewActors(nil, "", from(map[string]string{"VIKUNJA_TOKEN_FILE": path}))
+	actors, err := config.NewActors(nil, "", from(map[string]string{"VIKUNJA_TOKEN_FILE": path}).Get)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +224,7 @@ func TestATokenFileIsReadAtTheStartOnly(t *testing.T) {
 		}
 	}
 	later := filepath.Join(t.TempDir(), "token")
-	actors, err = config.NewActors(nil, "", from(map[string]string{"VIKUNJA_TOKEN_FILE": later}))
+	actors, err = config.NewActors(nil, "", from(map[string]string{"VIKUNJA_TOKEN_FILE": later}).Get)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +243,7 @@ func TestAPinnedServerReadsOnlyTheFileOfItsActor(t *testing.T) {
 		"second": {TokenFile: filepath.Join(t.TempDir(), "none")},
 	}
 	for pinned, problems := range map[string]int{"first": 0, "second": 1, "": 1} {
-		actors, err := config.NewActors(two, pinned, from(nil))
+		actors, err := config.NewActors(two, pinned, from(nil).Get)
 		if err != nil {
 			t.Fatal(err)
 		}

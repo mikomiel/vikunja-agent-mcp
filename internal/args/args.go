@@ -82,14 +82,14 @@ func (n *Int) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-// Bool is true or false. The words in a string count too.
+// Bool is true or false. The words in a string count too, and so do 1, yes and on.
 type Bool bool
 
 func (b *Bool) UnmarshalJSON(raw []byte) error {
 	switch strings.ToLower(strings.Trim(string(raw), `"`)) {
-	case "true":
+	case "true", "1", "yes", "on":
 		*b = true
-	case "false":
+	case "false", "0", "no", "off":
 		*b = false
 	default:
 		return fmt.Errorf("must be true or false, not %s", raw)
@@ -187,7 +187,12 @@ func (r *Refs) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-var itemTag = regexp.MustCompile(`(?s)<item>(.*?)</item>`)
+var (
+	itemTag = regexp.MustCompile(`(?s)<item>(.*?)</item>`)
+	// What can stand around the items of a list: white space, commas and the tags of a wrapper,
+	// which can have attributes.
+	aroundItems = regexp.MustCompile(`[\s,]+|</?\w[^<>]*>`)
+)
 
 // readList reads a list in any of the forms that clients send.
 func readList(raw jsontext.Value, separators string, numbers bool) ([]string, error) {
@@ -211,7 +216,9 @@ func readList(raw jsontext.Value, separators string, numbers bool) ([]string, er
 		}
 	}
 	var parts []string
-	if tagged := itemTag.FindAllStringSubmatch(text, -1); tagged != nil {
+	tagged := itemTag.FindAllStringSubmatch(text, -1)
+	// A text that says more than its items is no list of them: it only mentions the tag.
+	if tagged != nil && aroundItems.ReplaceAllString(itemTag.ReplaceAllString(text, ""), "") == "" {
 		for _, one := range tagged {
 			parts = append(parts, one[1])
 		}
