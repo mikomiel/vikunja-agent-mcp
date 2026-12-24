@@ -1,8 +1,11 @@
 package config
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -52,15 +55,19 @@ func NewActors(table map[string]Actor, pinned string, getenv func(string) string
 		}
 		table = map[string]Actor{name: only}
 	}
-	// Actors can name one file, which is still read once: a pipe holds its token once.
+	// Actors can name one file, by several paths too, which is still read once: a pipe holds its
+	// token once.
 	type reading struct {
+		file  os.FileInfo
 		token string
 		err   error
 	}
-	readings := map[string]reading{}
+	var readings []reading
 	for _, name := range slices.Sorted(maps.Keys(table)) {
 		actor := table[name]
 		switch {
+		case strings.TrimSpace(name) == "":
+			return nil, errors.New("an entry of [actors] has an empty name")
 		case actor.TokenEnv != "" && actor.TokenFile != "":
 			return nil, fmt.Errorf("actors.%s has token_env and token_file: keep one of them", name)
 		case actor.TokenEnv == "" && actor.TokenFile == "":
@@ -83,11 +90,14 @@ func NewActors(table map[string]Actor, pinned string, getenv func(string) string
 			if configured {
 				setting = "actors." + name + ".token_file"
 			}
-			read, done := readings[actor.TokenFile]
-			if !done {
-				read.token, read.err = readToken(actor.TokenFile)
-				readings[actor.TokenFile] = read
+			file, _ := os.Stat(actor.TokenFile) // Without a file, readToken says why.
+			at := slices.IndexFunc(readings, func(one reading) bool { return os.SameFile(one.file, file) })
+			if at < 0 {
+				at = len(readings)
+				token, err := readToken(actor.TokenFile)
+				readings = append(readings, reading{file, token, err})
 			}
+			read := readings[at]
 			if read.err != nil {
 				actors.unusable = append(actors.unusable, fmt.Errorf("%s: %w", setting, read.err))
 			}
@@ -118,8 +128,9 @@ func (a *Actors) Choose(requested string) (Actor, error) {
 	if a.Ambiguous() && requested == "" {
 		return Actor{}, fmt.Errorf("actor is required (known actors: %s)", a.names())
 	}
+	wanted := cmp.Or(a.pinned, requested)
 	for name, actor := range a.byName {
-		if name == requested || name == a.pinned || requested == "" && len(a.byName) == 1 {
+		if name == wanted || wanted == "" { // Without a wish there is only one, see Ambiguous.
 			return actor, nil
 		}
 	}

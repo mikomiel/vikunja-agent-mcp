@@ -142,6 +142,11 @@ func TestOneSourceForEachToken(t *testing.T) {
 	if _, err := config.NewActors(both, "", from(nil)); err == nil || !strings.Contains(err.Error(), "actors.alex has token_env and token_file") {
 		t.Errorf("token_env and token_file: got %v", err)
 	}
+	for _, name := range []string{"", " "} { // A call without a wish for an actor must not find one of this name.
+		if _, err := config.NewActors(map[string]config.Actor{name: {TokenEnv: "FIRST"}}, "", from(nil)); err == nil || !strings.Contains(err.Error(), "empty name") {
+			t.Errorf("an actor named %q: got %v", name, err)
+		}
+	}
 	neither := map[string]config.Actor{"alex": {}}
 	if _, err := config.NewActors(neither, "", from(nil)); err == nil || !strings.Contains(err.Error(), "token_file") {
 		t.Errorf("neither: got %v", err)
@@ -176,7 +181,11 @@ func TestATokenCanComeThroughAPipe(t *testing.T) {
 		}
 	}
 	path := piped(t, "synthetic-shared")
-	actors, err := config.NewActors(map[string]config.Actor{"alex": {TokenFile: path}, "sam": {TokenFile: path}}, "", from(nil))
+	other := filepath.Join(t.TempDir(), "other") // The same pipe by another path.
+	if err := os.Symlink(path, other); err != nil {
+		t.Fatal(err)
+	}
+	actors, err := config.NewActors(map[string]config.Actor{"alex": {TokenFile: path}, "sam": {TokenFile: other}}, "", from(nil))
 	if err != nil {
 		t.Fatal(err)
 	}

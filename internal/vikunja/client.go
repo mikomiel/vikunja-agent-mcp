@@ -195,7 +195,8 @@ func (c *Call) send(ctx context.Context, route Route, query url.Values, payload 
 	case err != nil:
 		return nil, c.unreachable(ctx, route, err)
 	case refused:
-		return nil, refusal(route, response, content)
+		// A proxy can repeat the request in its error page.
+		return nil, refusal(route, response, bytes.ReplaceAll(content, []byte(token.Value), []byte("[token]")))
 	case int64(len(content)) > limit:
 		return nil, &Error{Kind: TooLarge, Message: fmt.Sprintf("Vikunja answered %s with more than %d MiB", route, maxBody>>20)}
 	}

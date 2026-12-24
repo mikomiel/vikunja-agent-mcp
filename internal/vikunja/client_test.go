@@ -45,6 +45,9 @@ func TestFailures(t *testing.T) {
 		{"a refusal that is no JSON", false, func(w http.ResponseWriter, _ *http.Request) {
 			answer(w, 400, strings.Repeat("x", 100_000))
 		}, "http_400", "(HTTP 400): xxx", 1},
+		{"a refusal that repeats the token", false, func(w http.ResponseWriter, r *http.Request) {
+			answer(w, 400, "cannot take "+r.Header.Get("Authorization"))
+		}, "http_400", "cannot take Bearer [token]", 1},
 		{"a read is tried twice", false, func(w http.ResponseWriter, _ *http.Request) {
 			answer(w, 503, "")
 		}, "http_503", "no reason given", 2},
