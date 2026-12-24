@@ -31,6 +31,9 @@ var (
 	attribute = regexp.MustCompile("^\\s*([^\\s\"'<>/=]+)(?:\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s\"'=<>`]+))?")
 	itemTags  = []string{"p", "div", "br", "ul", "ol", "li", "blockquote", "pre", "h1", "h2", "h3", "h4", "h5", "h6"}
 	digits    = regexp.MustCompile(`^[0-9]+$`)
+	// A box that is only text, as a program leaves it that stores Markdown without rendering it.
+	typedBox = regexp.MustCompile(`(?m)^[ \t]*[-*+] \[[ xX]\] `)
+	codeTags = regexp.MustCompile(`(?is)<(?:pre|code)\b.*?</(?:pre|code)>`)
 )
 
 // scan collects the task items in document order. A tokenizer and not a tree,
@@ -150,9 +153,6 @@ func listing(items []taskItem) string {
 // an item, exact first, else a part of it in any case.
 func pick(found []taskItem, name string) (taskItem, error) {
 	none := taskItem{}
-	if len(found) == 0 {
-		return none, errors.New("this task has no checklist")
-	}
 	wanted := strings.Join(strings.Fields(name), " ")
 	if wanted == "" {
 		return none, errors.New("item must not be blank")
@@ -208,6 +208,13 @@ func withChecked(tag string, checked bool) string {
 // the one that was picked, as it stands after the call.
 func SetChecklistItem(document, item string, checked bool) (string, Item, error) {
 	found := scan(document)
+	if len(found) == 0 {
+		if typedBox.MatchString(plain(codeTags.ReplaceAllString(document, "code"))) {
+			return document, Item{}, errors.New(`this task has no checklist: lines such as "- [ ] step" are stored as plain text. ` +
+				"To make items of them, write the whole description again with vikunja_update_task, without backslashes before the signs")
+		}
+		return document, Item{}, errors.New("this task has no checklist")
+	}
 	target, err := pick(found, item)
 	if err != nil {
 		return document, Item{}, err
@@ -241,10 +248,13 @@ func WriteOver(previousHTML, markdownText string) string {
 			kept[i], ids[t.Text] = queue[0], queue[1:]
 		}
 	}
-	for i, t := range slices.Backward(items) {
+	var b strings.Builder
+	done := 0
+	for i, t := range items {
 		if kept[i] != "" {
-			out = out[:t.end-1] + ` data-task-id="` + html.EscapeString(kept[i]) + `"` + out[t.end-1:]
+			b.WriteString(out[done:t.end-1] + ` data-task-id="` + html.EscapeString(kept[i]) + `"`)
+			done = t.end - 1
 		}
 	}
-	return out
+	return b.String() + out[done:]
 }
