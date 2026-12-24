@@ -1,16 +1,78 @@
 package main
 
 import (
+	"context"
 	"io"
+	"log/slog"
+	"os"
+	"os/exec"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/mikomiel/vikunja-agent-mcp/internal/config"
 )
+
+func from(environment map[string]string) config.Environment {
+	return func(name string) (string, bool) {
+		value, set := environment[name]
+		return value, set
+	}
+}
+
+func TestWrongConfigurationStopsTheStart(t *testing.T) {
+	for name, value := range map[string]string{
+		"VIKUNJA_URL": "vikunja.example.com", "VIKUNJA_MCP_CONFIG": "/nonexistent.toml",
+		"VIKUNJA_MCP_PINNED_ACTOR": "nobody", "VIKUNJA_MCP_TRANSPORT": "sse",
+	} {
+		var stdout strings.Builder
+		err := run(t.Context(), nil, from(map[string]string{name: value}), &stdout, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), name) && !strings.Contains(err.Error(), value) || stdout.Len() != 0 {
+			t.Errorf("%s=%s gave %v and wrote %q", name, value, err, stdout.String())
+		}
+	}
+}
+
+// The test program runs itself as the server to be sent a signal.
+func TestMain(m *testing.M) {
+	if os.Getenv("SERVE_FOR_A_TEST") != "" {
+		main()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+// A token can come through a pipe that nobody writes to, and then the start waits.
+func TestASignalEndsAStartThatWaits(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("there is no /dev/stdin and no SIGTERM")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	serving := exec.CommandContext(ctx, os.Args[0])
+	serving.Env = []string{"SERVE_FOR_A_TEST=1", "VIKUNJA_TOKEN_FILE=/dev/stdin"}
+	if _, err := serving.StdinPipe(); err != nil {
+		t.Fatal(err)
+	}
+	if err := serving.Start(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond) // Nothing shows from outside that the start waits.
+	if err := serving.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	if err := serving.Wait(); err == nil || err.Error() != "signal: "+syscall.SIGTERM.String() {
+		t.Errorf("the start ended with %v", err)
+	}
+}
 
 func TestVersionOptionAnswersWithoutConfiguration(t *testing.T) {
 	var stdout strings.Builder
-	if err := run(t.Context(), []string{"--version"}, &stdout, io.Discard); err != nil {
+	if err := run(t.Context(), []string{"--version"}, from(nil), &stdout, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := stdout.String(), "vikunja-agent-mcp "+version()+"\n"; got != want {
@@ -21,7 +83,7 @@ func TestVersionOptionAnswersWithoutConfiguration(t *testing.T) {
 func TestCommandLineItDoesNotKnowIsRefused(t *testing.T) {
 	for _, argument := range []string{"--verson", "serve"} {
 		var stdout strings.Builder
-		if err := run(t.Context(), []string{argument}, &stdout, io.Discard); err == nil {
+		if err := run(t.Context(), []string{argument}, from(nil), &stdout, io.Discard); err == nil {
 			t.Errorf("%s was accepted", argument)
 		}
 		if stdout.Len() != 0 {
@@ -32,7 +94,11 @@ func TestCommandLineItDoesNotKnowIsRefused(t *testing.T) {
 
 func TestClientsSeeThisProgramAndVersion(t *testing.T) {
 	serverSide, clientSide := mcp.NewInMemoryTransports()
-	if _, err := newServer().Connect(t.Context(), serverSide, nil); err != nil {
+	server, _, err := newServer(from(nil), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.Connect(t.Context(), serverSide, nil); err != nil {
 		t.Fatal(err)
 	}
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil)

@@ -25,6 +25,7 @@ import argparse
 import contextlib
 import json
 import os
+import random
 import re
 import socket
 import subprocess
@@ -35,6 +36,7 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from operator import itemgetter
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -181,6 +183,9 @@ class Vikunja:
                 self.api("DELETE", f"/tasks/{task['id']}")
             for user in self.rows(f"{path}/users"):
                 self.api("DELETE", f"{path}/users/{user['username']}")
+            for kind in ("teams", "shares"):
+                for share in self.rows(f"{path}/{kind}"):
+                    self.api("DELETE", f"{path}/{kind}/{share['id']}")
 
     # Seed
 
@@ -264,11 +269,11 @@ class Vikunja:
                 "users": users,
                 "teams": {one["name"]: one["permission"] for one in self.rows(f"{path}/teams")},
             }
-            found = self.rows(f"{path}/tasks", expand="buckets", format="markdown")
+            found = self.rows(f"{path}/tasks", expand="buckets")
             rows += [(project["title"], one) for one in found]
         identifiers = {one["id"]: one["identifier"] for _, one in rows}
         for title, row in rows:
-            comments = self.rows(f"/tasks/{row['id']}/comments", format="markdown")
+            comments = self.rows(f"/tasks/{row['id']}/comments")
             state["tasks"][row["identifier"]] = {
                 "project": title,
                 "title": row["title"],
@@ -283,7 +288,7 @@ class Vikunja:
                 "lane": next((one["title"] for one in row.get("buckets") or []), None),
                 "labels": sorted(one["title"] for one in row["labels"] or []),
                 "assignees": sorted(one["username"] for one in row["assignees"] or []),
-                "comments": [one["comment"] for one in comments],
+                "comments": [one["comment"] for one in sorted(comments, key=itemgetter("id"))],
                 "relations": {
                     kind: sorted(identifiers.get(one["id"], "elsewhere") for one in others)
                     for kind, others in (row["related_tasks"] or {}).items()
@@ -297,6 +302,15 @@ def date(text: str | None) -> str | None:
     return None if not text or text.startswith("0001-") else text
 
 
+def free_port() -> int:
+    """A free port below those that Linux gives to outgoing connections, so that none has it."""
+    while True:
+        port = random.randrange(20000, 32000)
+        with contextlib.suppress(OSError), socket.socket() as probe:
+            probe.bind(("127.0.0.1", port))
+            return port
+
+
 class Server:
     """One run of the server under test."""
 
@@ -305,9 +319,7 @@ class Server:
         self.errors = tempfile.TemporaryFile()  # noqa: SIM115
         self.url = ""
         if http:
-            with socket.socket() as probe:
-                probe.bind(("127.0.0.1", 0))
-                port = str(probe.getsockname()[1])
+            port = str(free_port())
             settings = {"VIKUNJA_MCP_TRANSPORT": "http", "VIKUNJA_MCP_PORT": port} | settings
             self.url = f"http://127.0.0.1:{port}/mcp"
         SECRETS.update(one for name, one in settings.items() if name.endswith("TOKEN") and one)
@@ -358,7 +370,7 @@ class Server:
     def tools(self) -> list[Any]:
         return self.send("tools/list", {})["tools"]
 
-    def call(self, tool: str, args: dict[str, Any]) -> tuple[Any, bool]:
+    def call(self, tool: str, args: dict[str, Any] | None) -> tuple[Any, bool]:
         """What the tool answered, and whether it is an error."""
         result = self.send("tools/call", {"name": tool, "arguments": args})
         failed = bool(result.get("isError"))
@@ -504,7 +516,8 @@ def match_special(matcher: str, value: Any, have: Any, at: str) -> bool:
     if matcher == "$any":
         return have is not ABSENT and have is not None
     if matcher == "$contains":
-        return isinstance(have, str) and value.casefold() in have.casefold()
+        texts = [str(one).casefold() for one in (value if isinstance(value, list) else [value])]
+        return isinstance(have, str) and all(one in have.casefold() for one in texts)
     if matcher == "$length":
         return isinstance(have, list | dict) and len(have) == value
     if matcher != "$exact":
@@ -618,6 +631,12 @@ class Runner:
             path = Path(self.home.name) / "config.toml"
             path.write_text("\n".join(fill(case["config"], names)))
             settings["VIKUNJA_MCP_CONFIG"] = str(path)
+        if case.get("token_file"):
+            path = Path(self.home.name) / "token"
+            token = settings.pop("VIKUNJA_TOKEN")
+            SECRETS.add(token)
+            path.write_text(token + "\n")
+            settings["VIKUNJA_TOKEN_FILE"] = str(path)
         settings |= dict(one.split("=", 1) for one in self.options.env)
         settings |= fill(case.get("env", {}), names)
         http = case.get("transport", "http" if self.options.http else "stdio") == "http"
@@ -665,7 +684,7 @@ class Runner:
     def call(self, server: Server, step: dict[str, Any], names: dict[str, Any], at: str) -> None:
         args = fill(step.get("args", {}), names)
         if self.options.actor:
-            args.setdefault("actor", self.options.actor)
+            args = {"actor": self.options.actor} | (args or {})
         started = time.monotonic()
         result, failed = server.call(step["tool"], args)
         took = time.monotonic() - started
@@ -693,6 +712,8 @@ class Runner:
             for name, username in (("me", vikunja.me), ("other", vikunja.other)):
                 state = state.replace(json.dumps(username), json.dumps(name))
             states.append(json.loads(state))
+            for task in states[-1]["tasks"].values():
+                task["assignees"].sort()  # The real usernames can have another order.
         check({"$exact": states[0]}, states[1], "the board differs from the fake")
 
     @staticmethod

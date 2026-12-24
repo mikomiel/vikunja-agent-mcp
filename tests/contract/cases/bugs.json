@@ -3,6 +3,7 @@
   "cases": [
     {
       "name": "file a bug with its label, priority, lane, sections and relations",
+      "difference": 16,
       "config": ["[severities.P1]", "priority = 3", "lane = 'P1'"],
       "board": {"lanes": ["P1"], "labels": ["api"], "tasks": [{"title": "Epic"}, {"title": "Near"}, {"title": "Older report", "labels": ["bug"]}]},
       "steps": [
@@ -12,13 +13,13 @@
           "parent": "DEMO-1", "related_to": ["DEMO-2"], "duplicate_of": "DEMO-3"
         }, "expect": {
           "severity": "P1", "priority": 3, "labels_attached": [{"title": "bug", "created": false}, {"title": "api"}], "lane_move": {"title": "P1"},
-          "relations": [{"kind": "parenttask"}, {"kind": "related"}, {"kind": "duplicateof"}], "possible_duplicates": {"status": "unavailable"},
+          "relations": [{"kind": "parenttask"}, {"kind": "related"}, {"kind": "duplicateof"}], "possible_duplicates": {"$exact": {"status": "no_candidates", "candidates": [], "duplicates_partial": false}},
           "task": {"identifier": "DEMO-4", "title": "importer: drops the last row", "lane": "P1"}
         }}
       ],
       "after": {"tasks": {"DEMO-4": {
         "title": "importer: drops the last row", "priority": 3, "lane": "P1", "labels": {"$exact": ["api", "bug"]},
-        "description": {"$contains": "9 of 10 rows arrive"},
+        "description": {"$contains": ["9 of 10 rows arrive", "Data is lost", "Flush the buffer", "testing the export", "Flush added", "10 of 10 rows arrive"]},
         "relations": {"parenttask": ["DEMO-1"], "related": ["DEMO-2"], "duplicateof": ["DEMO-3"]}
       }}}
     },
@@ -45,6 +46,188 @@
          "error": ["DEMO-2"], "expect": {"task_id": {"$any": true}, "identifier": "DEMO-2", "failed_step": "relations"}}
       ],
       "after": {"tasks": {"DEMO-2": {"title": "importer: crashes", "labels": ["bug"]}}}
+    },
+    {
+      "name": "a bug is filed also when its severity has no lane here",
+      "config": ["[severities.P1]", "priority = 3", "lane = 'P1'"],
+      "board": {"labels": ["bug"]},
+      "steps": [
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "crashes", "severity": "P1", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo"},
+         "expect": {"lane_move": {"error": {"$contains": "P1"}, "title": {"$absent": true}}, "relations": {"$exact": []}, "task": {"identifier": "DEMO-1", "priority": 3, "lane": "To-Do"}}}
+      ],
+      "after": {"tasks": {"$length": 1, "DEMO-1": {"title": "importer: crashes", "labels": ["bug"]}}}
+    },
+    {
+      "name": "a lane with the name of a severity takes its bugs",
+      "board": {"labels": ["bug"], "lanes": ["P1"], "projects": [{"title": "Garden", "identifier": "GARDEN"}]},
+      "steps": [
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "crashes", "severity": "P1", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo"},
+         "expect": {"lane_move": {"title": "P1", "error": {"$absent": true}}, "task": {"identifier": "DEMO-1", "lane": "P1", "priority": 3}}},
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "crashes", "severity": "P1", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Garden"},
+         "expect": {"lane_move": null, "task": {"identifier": "GARDEN-1", "lane": "To-Do", "priority": 3}}}
+      ]
+    },
+    {
+      "name": "a bug is filed when the lanes cannot be read",
+      "board": {"labels": ["bug"], "lanes": ["P1"]},
+      "faults": [{"method": "GET", "path": "/projects/\\d+/views/\\d+/buckets/tasks", "status": 500, "body": {"title": "Broken", "status": 500, "detail": "database is locked"}}],
+      "steps": [
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "crashes", "severity": "P1", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo"},
+         "expect": {"lane_move": {"error": {"$contains": "database is locked"}, "title": {"$absent": true}}, "task": {"identifier": "DEMO-1", "lane": "To-Do"}}}
+      ]
+    },
+    {
+      "name": "a bug is filed when the read of the lanes hangs",
+      "env": {"VIKUNJA_DEADLINE": "8"},
+      "board": {"labels": ["bug"], "lanes": ["P1"]},
+      "faults": [{"method": "GET", "path": "/projects/\\d+/views/\\d+/buckets/tasks", "times": 1, "delay": 12}],
+      "steps": [
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "crashes", "severity": "P1", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo"},
+         "expect": {"lane_move": {"error": {"$contains": "/buckets/tasks"}, "title": {"$absent": true}}, "task": {"identifier": "DEMO-1", "lane": "To-Do"}}}
+      ]
+    },
+    {
+      "name": "the lane of a severity is no lane that only resembles its name",
+      "difference": 23,
+      "config": ["[severities.P1]", "priority = 3", "lane = 'P1'"],
+      "board": {"labels": ["bug"], "lanes": ["P1 Archive"]},
+      "steps": [
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "crashes", "severity": "P1", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo"},
+         "expect": {"lane_move": {"error": {"$contains": "P1 Archive"}, "title": {"$absent": true}}, "task": {"lane": "To-Do", "priority": 3}}}
+      ]
+    },
+    {
+      "name": "a report without its label is not in the lane of a severity",
+      "config": ["[severities.P1]", "priority = 3", "lane = 'P1'"],
+      "board": {"labels": ["bug"], "lanes": ["P1"], "tasks": [{"title": "Epic"}]},
+      "faults": [{"method": "POST", "path": "/tasks/\\d+/labels", "status": 500, "body": {"title": "Broken", "status": 500, "detail": "database is locked"}}],
+      "steps": [
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "crashes", "severity": "P1", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo", "parent": "DEMO-1"},
+         "error": ["DEMO-2", "database is locked", "lane P1", "parenttask ${DEMO-1}", "only what is missing"], "expect": {"task_id": {"$any": true}, "failed_step": "labels"}}
+      ],
+      "after": {"tasks": {"$length": 2, "DEMO-2": {"lane": "To-Do", "labels": {"$length": 0}, "relations": {"parenttask": {"$absent": true}}}}}
+    },
+    {
+      "name": "a report without its label says which lane to check",
+      "board": {"labels": ["bug"], "lanes": ["P1"]},
+      "faults": [
+        {"method": "GET", "path": "/projects/\\d+/views/\\d+/buckets/tasks", "status": 500, "body": {"title": "Broken", "status": 500, "detail": "database is locked"}},
+        {"method": "POST", "path": "/tasks/\\d+/labels", "status": 500, "body": {"title": "Broken", "status": 500, "detail": "disk is full"}}
+      ],
+      "steps": [
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "crashes", "severity": "P1", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo"},
+         "error": ["DEMO-1", "disk is full", "whether it is in the lane P1", "database is locked"], "expect": {"code": "http_500", "task_id": {"$any": true}, "failed_step": "labels"}}
+      ]
+    },
+    {
+      "name": "an error after the first relation of a bug says what the bug has got",
+      "config": ["[severities.P1]", "priority = 3", "lane = 'P1'"],
+      "board": {"labels": ["bug"], "lanes": ["P1"], "tasks": [{"title": "Epic"}, {"title": "Near"}]},
+      "faults": [{"method": "POST", "path": "/tasks/\\d+/relations", "skip": 1, "status": 500, "body": {"title": "Broken", "status": 500, "detail": "database is locked"}}],
+      "steps": [
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "crashes", "severity": "P1", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo", "parent": "DEMO-1", "related_to": ["DEMO-2"]},
+         "error": ["DEMO-3", "label bug", "parenttask ${DEMO-1}", "database is locked"], "expect": {"failed_step": "relations"}}
+      ],
+      "after": {"tasks": {"DEMO-3": {"lane": "P1", "labels": ["bug"], "relations": {"parenttask": ["DEMO-1"], "related": {"$absent": true}}}}}
+    },
+    {
+      "name": "a bug whose lane refuses it is filed",
+      "config": ["[severities.P1]", "priority = 3", "lane = 'P1'"],
+      "board": {"labels": ["bug"], "lanes": ["P1"]},
+      "faults": [{"method": "PUT", "path": "/projects/\\d+/views/\\d+/buckets/\\d+/tasks", "status": 412, "body": {"title": "Full", "status": 412, "detail": "the bucket limit is exceeded"}}],
+      "steps": [
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "crashes", "severity": "P1", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo"},
+         "expect": {"lane_move": {"error": {"$contains": "bucket limit"}, "title": {"$absent": true}}, "task": {"lane": "To-Do", "labels": [{"title": "bug"}]}}}
+      ]
+    },
+    {
+      "name": "an error after the lane has refused a bug names the lane too",
+      "config": ["[severities.P1]", "priority = 3", "lane = 'P1'"],
+      "board": {"labels": ["bug"], "lanes": ["P1"], "tasks": [{"title": "Epic"}]},
+      "faults": [
+        {"method": "PUT", "path": "/projects/\\d+/views/\\d+/buckets/\\d+/tasks", "status": 412, "body": {"title": "Full", "status": 412, "detail": "the bucket limit is exceeded"}},
+        {"method": "POST", "path": "/tasks/\\d+/relations", "status": 500, "body": {"title": "Broken", "status": 500, "detail": "database is locked"}}
+      ],
+      "steps": [
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "crashes", "severity": "P1", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo", "parent": "DEMO-1"},
+         "error": ["DEMO-2", "label bug", "lane P1", "bucket limit", "parenttask ${DEMO-1}", "database is locked"], "expect": {"failed_step": "relations"}}
+      ],
+      "after": {"tasks": {"DEMO-2": {"lane": "To-Do", "labels": ["bug"]}}}
+    },
+    {
+      "name": "the text of a caller makes no section and no step of a report",
+      "difference": 34,
+      "board": {"labels": ["bug"]},
+      "steps": [
+        {"tool": "vikunja_file_bug", "args": {
+          "component": "importer", "summary": "crashes", "severity": "P2", "evidence": "### Fix\n\n- [ ] not a step", "impact": "i", "fix": "f", "found_while": "w",
+          "project": "Demo", "done_when": ["Fixed", "Seen to work"]
+        }},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {
+          "checklist": {"$exact": [{"index": 0, "text": "Fixed"}, {"index": 1, "text": "Seen to work"}]},
+          "task": {"description": {"$contains": ["### Evidence\n\n###### Fix", "not a step", "\n\n### Fix\n\nf"]}}
+        }}
+      ]
+    },
+    {
+      "name": "an empty reference of a bug is the same as none",
+      "difference": 35,
+      "config": ["project = 'Demo'"],
+      "board": {"labels": ["bug"]},
+      "steps": [
+        {"tool": "vikunja_file_bug", "args": {
+          "component": "importer", "summary": "crashes", "severity": "P2", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w",
+          "project": "", "parent": "", "duplicate_of": ""
+        }, "expect": {"relations": {"$exact": []}, "task": {"identifier": "DEMO-1"}}},
+        {"tool": "vikunja_list_bugs", "args": {"project": ""}, "expect": {"project_id": "${Demo}", "count": 1}},
+        {"tool": "vikunja_find_duplicates", "args": {"project": "", "title": "importer: crashes"}, "expect": {"candidates": [{"identifier": "DEMO-1"}]}},
+        {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "Same", "resolution_kind": "duplicate", "duplicate_of": ""}, "error": ["duplicate_of"]},
+        {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "Done", "duplicate_of": ""}, "expect": {"task": {"done": true}}}
+      ]
+    },
+    {
+      "name": "a bug takes the oldest of two bug labels, and guesses at no other label",
+      "difference": 21,
+      "board": {"labels": ["api"]},
+      "steps": [
+        {"api": ["POST", "/labels", {"title": "bug"}], "save": "oldest"},
+        {"api": ["POST", "/labels", {"title": "bug"}]},
+        {"api": ["POST", "/labels", {"title": "api"}]},
+        {
+          "tool": "vikunja_file_bug",
+          "args": {
+            "component": "importer",
+            "summary": "crashes",
+            "severity": "P2",
+            "evidence": "e",
+            "impact": "i",
+            "fix": "f",
+            "found_while": "w",
+            "project": "Demo",
+            "labels": ["api"]
+          },
+          "error": ["api"],
+          "expect": {"code": "ambiguous"}
+        },
+        {
+          "tool": "vikunja_file_bug",
+          "args": {
+            "component": "importer",
+            "summary": "crashes",
+            "severity": "P2",
+            "evidence": "e",
+            "impact": "i",
+            "fix": "f",
+            "found_while": "w",
+            "project": "Demo"
+          },
+          "expect": {
+            "task": {"identifier": "DEMO-1"},
+            "labels_attached": {"$exact": [{"id": "${oldest.id}", "title": "bug", "created": false}]}
+          }
+        }
+      ],
+      "after": {"tasks": {"$length": 1, "DEMO-1": {"labels": ["bug"]}}}
     },
     {
       "name": "list bugs worst first, and count the whole board",
@@ -76,9 +259,98 @@
       "after": "unchanged"
     },
     {
-      "name": "without a classifier no duplicates are looked for",
-      "board": {"tasks": [{"title": "importer: crash", "labels": ["bug"]}, {"title": "importer: crashes", "labels": ["bug"]}]},
-      "steps": [{"tool": "vikunja_find_duplicates", "args": {"project": "Demo"}, "expect": {"status": "unavailable"}}]
+      "name": "a result leaves out a field that is empty",
+      "difference": 40,
+      "board": {"tasks": [{"title": "It crashes", "labels": ["bug"]}]},
+      "steps": [
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo"}, "expect": {"bugs": {"$exact": [{"identifier": "DEMO-1", "component": {"$absent": true}, "severity": {"$absent": true}}]}}},
+        {"tool": "vikunja_list_projects", "expect": {"projects": [{"title": "Demo", "description": {"$absent": true}, "parent_project_id": {"$absent": true}}]}}
+      ]
+    },
+    {
+      "name": "list bugs refuses a page or a limit below 1",
+      "difference": 41,
+      "steps": [
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "page": 0}, "error": ["page"], "expect": {"code": "invalid_argument"}},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "limit": 0}, "error": ["limit"], "expect": {"code": "invalid_argument"}}
+      ]
+    },
+    {
+      "name": "list bugs takes every label with the title",
+      "difference": 21,
+      "board": {"tasks": [{"title": "importer: one", "labels": ["bug"]}, {"title": "importer: two"}]},
+      "steps": [
+        {"api": ["POST", "/labels", {"title": "bug"}], "save": "second"},
+        {"api": ["POST", "/tasks/${DEMO-2}/labels", {"label_id": "${second.id}"}]},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo"}, "expect": {"total": 2}}
+      ]
+    },
+    {
+      "name": "before the first bug there is nothing to find",
+      "difference": 16,
+      "board": {"tasks": [{"title": "importer: crash"}]},
+      "steps": [
+        {"tool": "vikunja_find_duplicates", "args": {"project": "Demo", "title": "importer: crash"}, "expect": {"status": "no_candidates", "candidates": {"$exact": []}, "duplicates_partial": false}},
+        {"tool": "vikunja_find_duplicates", "args": {"project": "Demo"}, "expect": {"status": "no_candidates", "pairs": {"$exact": []}, "total_pairs": 0, "duplicates_partial": false}},
+        {"tool": "vikunja_find_duplicates", "args": {"project": "Demo", "title": "importer: crash", "label": "api"}, "error": ["api"], "expect": {"code": "not_found"}}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "find open bugs that share words with a title",
+      "difference": 16,
+      "board": {"lanes": ["Doing"], "tasks": [
+        {"title": "importer: gubi dane", "description": "<p>Ostatni wiersz pliku nie trafia do bazy.</p>", "labels": ["bug"]},
+        {"title": "web: blank page after the login", "labels": ["bug"], "lane": "Doing"},
+        {"title": "web: after the login, a blank page", "labels": ["bug"], "done": true}, {"title": "web: blank page after a login"}
+      ]},
+      "steps": [
+        {"tool": "vikunja_find_duplicates", "args": {"project": "Demo", "title": "After login: BLANK page"}, "expect": {
+          "status": "ok", "candidates": {"$exact": [{"identifier": "DEMO-2", "title": "web: blank page after the login", "lane": "Doing", "score": {"$any": true}}]}, "duplicates_partial": false
+        }},
+        {"tool": "vikunja_find_duplicates", "args": {"project": "Demo", "summary": "parser: OSTATNI WIERSZ znika"}, "expect": {"candidates": {"$exact": [{"identifier": "DEMO-1"}]}}},
+        {"tool": "vikunja_find_duplicates", "args": {"project": "Demo", "query": "backup never starts"}, "expect": {"status": "no_candidates", "candidates": {"$exact": []}}},
+        {"tool": "vikunja_find_duplicates", "args": {"project": "Demo", "title": "a", "text": "b"}, "error": ["only title"]},
+        {"tool": "vikunja_find_duplicates", "args": {"project": "Demo", "title": " "}, "error": ["title"]}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "list the pairs of bugs that share words",
+      "difference": 16,
+      "board": {"tasks": [
+        {"title": "importer: crash on an empty file", "labels": ["bug"]}, {"title": "backup: never starts", "labels": ["bug"]},
+        {"title": "reader fails", "description": "<p>An empty file is a crash.</p>", "labels": ["bug"]},
+        {"title": "Backup never starts", "labels": ["bug", "api"]}, {"title": "The backup never starts", "labels": ["api"]}
+      ]},
+      "steps": [
+        {"tool": "vikunja_find_duplicates", "args": {"project": "Demo", "max_pairs": 1}, "expect": {
+          "status": "ok", "total_pairs": 2, "next_offset": 1, "pairs": {"$exact": [{"a": {"identifier": "DEMO-2"}, "b": {"identifier": "DEMO-4"}, "score": 1}]}
+        }},
+        {"tool": "vikunja_find_duplicates", "args": {"project": "Demo", "offset": 1}, "expect": {
+          "total_pairs": 2, "next_offset": {"$absent": true}, "pairs": {"$exact": [{"a": {"identifier": "DEMO-1"}, "b": {"identifier": "DEMO-3"}}]}
+        }},
+        {"tool": "vikunja_find_duplicates", "args": {"project": "Demo", "label": "api"}, "expect": {"total_pairs": 1, "pairs": [{"a": {"identifier": "DEMO-4"}, "b": {"identifier": "DEMO-5"}}]}},
+        {"tool": "vikunja_find_duplicates", "args": {"project": "Demo", "max_pairs": 61}, "error": ["max_pairs"]}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "filing names up to three open bugs that share words",
+      "difference": 16,
+      "board": {"tasks": [
+        {"title": "importer: the last row is dropped", "labels": ["bug"]}, {"title": "importer: slow", "labels": ["bug"]}, {"title": "importer: no header", "labels": ["bug"]},
+        {"title": "importer: wrong date", "labels": ["bug"]}, {"title": "web: blank page", "labels": ["bug"]}
+      ]},
+      "steps": [
+        {"tool": "vikunja_file_bug", "args": {
+          "component": "importer", "summary": "loses the last row", "severity": "P2", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo"
+        }, "expect": {
+          "task": {"identifier": "DEMO-6"},
+          "possible_duplicates": {"status": "ok", "candidates": {"$exact": [{"identifier": "DEMO-1"}, {"identifier": {"$any": true}}, {"identifier": {"$any": true}}]}, "duplicates_partial": false}
+        }}
+      ],
+      "after": {"tasks": {"DEMO-6": {"title": "importer: loses the last row"}}}
     },
     {
       "name": "the board of the policy is the default project",
@@ -88,6 +360,67 @@
         {"tool": "vikunja_list_bugs", "expect": {"project_id": "${Demo}", "count": 1}},
         {"tool": "vikunja_list_lanes", "expect": {"project_id": "${Demo}"}}
       ]
+    },
+    {
+      "name": "the board of the policy is no project that only resembles its name",
+      "difference": 23,
+      "config": ["project = 'Garden'"],
+      "board": {"projects": [{"title": "Garden Archive", "identifier": "OLD"}]},
+      "steps": [
+        {
+          "tool": "vikunja_file_bug",
+          "args": {
+            "component": "importer",
+            "summary": "crashes",
+            "severity": "P2",
+            "evidence": "e",
+            "impact": "i",
+            "fix": "f",
+            "found_while": "w"
+          },
+          "error": ["Garden"],
+          "expect": {"code": "configuration"}
+        },
+        {
+          "tool": "vikunja_file_bug",
+          "args": {
+            "component": "importer",
+            "summary": "crashes",
+            "severity": "P2",
+            "evidence": "e",
+            "impact": "i",
+            "fix": "f",
+            "found_while": "w",
+            "project": "Demo"
+          },
+          "expect": {"task": {"identifier": "DEMO-1"}}
+        }
+      ]
+    },
+    {
+      "name": "two projects with the name of the board are not guessed at",
+      "difference": 23,
+      "config": ["project = 'Garden'"],
+      "board": {
+        "projects": [{"title": "Garden", "identifier": "ONE"}, {"title": "Garden", "identifier": "TWO"}]
+      },
+      "steps": [
+        {
+          "tool": "vikunja_file_bug",
+          "args": {
+            "component": "importer",
+            "summary": "crashes",
+            "severity": "P2",
+            "evidence": "e",
+            "impact": "i",
+            "fix": "f",
+            "found_while": "w"
+          },
+          "error": ["Garden", "2 projects"],
+          "expect": {"code": "configuration"}
+        }
+      ],
+      "after": "unchanged"
     },
     {
       "name": "without a policy the board tools ask for the project",
@@ -102,7 +435,43 @@
         {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "x", "resolution_kind": "forgotten"}, "error": ["forgotten"]},
         {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "x", "resolution_kind": "duplicate"}, "error": ["duplicate_of"]}
       ],
-      "after": {"tasks": {"DEMO-1": {"done": false, "comments": {"$exact": ["Resolved (fixed): Buffer flushed", "Reopened: Still happens"]}}}}
+      "after": {"tasks": {"DEMO-1": {"done": false, "comments": {"$exact": ["<p>Resolved (fixed): Buffer flushed</p>", "<p>Reopened: Still happens</p>"]}}}}
+    },
+    {
+      "name": "a bug that is open again has no kind of resolution",
+      "difference": 32,
+      "board": {"tasks": [{"title": "importer: fails", "labels": ["bug"], "done": true}]},
+      "steps": [
+        {
+          "tool": "vikunja_resolve_bug",
+          "args": {"task_id": "DEMO-1", "resolution": "Still happens", "reopen": true},
+          "expect": {"resolution_kind": "", "task": {"done": false}}
+        }
+      ]
+    },
+    {
+      "name": "a bug that is closed but cannot be read back is not closed again",
+      "board": {"tasks": [{"title": "importer: crash", "labels": ["bug"]}]},
+      "faults": [
+        {
+          "method": "GET",
+          "path": "/tasks/\\d+",
+          "skip": 1,
+          "status": 500,
+          "body": {"title": "Broken", "status": 500, "detail": "database is locked"}
+        }
+      ],
+      "steps": [
+        {
+          "tool": "vikunja_resolve_bug",
+          "args": {"task_id": "DEMO-1", "resolution": "Buffer flushed"},
+          "error": ["DEMO-1", "database is locked"],
+          "expect": {"comment_id": {"$any": true}, "failed_step": "read"}
+        }
+      ],
+      "after": {
+        "tasks": {"DEMO-1": {"done": true, "comments": {"$exact": ["<p>Resolved (fixed): Buffer flushed</p>"]}}}
+      }
     },
     {
       "name": "resolve records the pull request",
@@ -112,13 +481,25 @@
         {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "x", "pr": "example/other#1"}, "error": ["PR_REF_INVALID"]},
         {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "Buffer flushed", "pr": "example/widget#12"}, "expect": {"pr": "example/widget#12"}}
       ],
-      "after": {"tasks": {"DEMO-1": {"done": true, "comments": {"$exact": ["Resolved (fixed): Buffer flushed\nPR: example/widget#12"]}}}}
+      "after": {"tasks": {"DEMO-1": {"done": true, "comments": {"$exact": ["<p>Resolved (fixed): Buffer flushed<br>PR: example/widget#12</p>"]}}}}
+    },
+    {
+      "name": "a resolution of several lines keeps its lists and its code",
+      "board": {"tasks": [{"title": "importer: crash", "labels": ["bug"]}]},
+      "steps": [
+        {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "- flushed the buffer\n- added a test", "pr": "example/widget#12"}},
+        {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "```\nmake test\n```", "reopen": true}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"comments": {"$exact": [
+        "<p>Resolved (fixed):</p><ul><li>flushed the buffer</li><li>added a test</li></ul><p>PR: example/widget#12</p>",
+        "<p>Reopened:</p><pre><code>make test\n</code></pre>"
+      ]}}}}
     },
     {
       "name": "resolve as a duplicate files the relation",
       "board": {"tasks": [{"title": "importer: crash", "labels": ["bug"]}, {"title": "importer: crash again", "labels": ["bug"]}]},
       "steps": [{"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-2", "resolution": "Same cause", "resolution_kind": "duplicate", "duplicate_of": "DEMO-1"}, "expect": {"relations": [{"kind": "duplicateof", "other_task_id": "${DEMO-1}"}], "task": {"done": true}}}],
-      "after": {"tasks": {"DEMO-1": {"done": false}, "DEMO-2": {"done": true, "relations": {"duplicateof": ["DEMO-1"]}, "comments": {"$exact": ["Resolved (duplicate): Same cause"]}}}}
+      "after": {"tasks": {"DEMO-1": {"done": false}, "DEMO-2": {"done": true, "relations": {"duplicateof": ["DEMO-1"]}, "comments": {"$exact": ["<p>Resolved (duplicate): Same cause</p>"]}}}}
     },
     {
       "name": "a bug is no duplicate of itself",

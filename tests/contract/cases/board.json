@@ -20,7 +20,57 @@
         {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "Done", "project": "Demo"}, "expect": {"lane": "Done", "comment_id": {"$absent": true}, "task": {"done": true}}},
         {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "Nowhere", "project": "Demo"}, "error": ["Nowhere", "Doing"]}
       ],
-      "after": {"tasks": {"DEMO-1": {"done": true, "lane": "Done", "comments": {"$exact": ["Started"]}}}}
+      "after": {"tasks": {"DEMO-1": {"done": true, "lane": "Done", "comments": {"$exact": ["<p>Started</p>"]}}}}
+    },
+    {
+      "name": "a lane that closes the task waits for its open subtasks",
+      "difference": 44,
+      "board": {"tasks": [{"title": "Epic", "lane": "Doing", "relations": {"subtask": ["Part"]}}, {"title": "Part"}], "lanes": ["Doing"]},
+      "steps": [
+        {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "Done", "project": "Demo"}, "error": ["EPIC_OPEN_SUBTASKS", "DEMO-2"], "expect": {"code": "refused"}},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "title": "Closed", "lane": "Done"}, "error": ["EPIC_OPEN_SUBTASKS", "DEMO-2"], "expect": {"code": "refused"}}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "a closed task can go to the lane for closed tasks again",
+      "board": {"tasks": [{"title": "Epic", "done": true, "relations": {"subtask": ["Part"]}}, {"title": "Part"}]},
+      "steps": [{"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "Done", "project": "Demo"}, "expect": {"lane": "Done"}}],
+      "after": "unchanged"
+    },
+    {
+      "name": "an empty reference of a lane or a label call is the same as none",
+      "difference": 35,
+      "config": ["project = 'Demo'"],
+      "board": {"tasks": [{"title": "Work"}]},
+      "steps": [
+        {"tool": "vikunja_list_lanes", "args": {"project": ""}, "expect": {"project_id": "${Demo}"}},
+        {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "Doing", "project": ""}, "expect": {"lane": "Doing"}},
+        {"tool": "vikunja_manage_labels", "args": {"action": "attach", "task_id": "", "labels": ["bug"]}, "error": ["needs task_id and labels"]}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing"}}}
+    },
+    {
+      "name": "move_task takes the board of the config file only by its whole name",
+      "difference": 23,
+      "config": ["project = 'Gard'"],
+      "board": {"projects": [{"title": "Garden", "identifier": "GRD", "tasks": [{"title": "Elsewhere"}]}]},
+      "steps": [
+        {"tool": "vikunja_move_task", "args": {"task_id": "GRD-1", "lane": "Doing"},
+         "error": ["Gard"], "expect": {"code": "configuration"}}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "move_task refuses a task that belongs to another project than the lanes",
+      "difference": 15,
+      "config": ["project = 'Demo'"],
+      "board": {"projects": [{"title": "Garden", "identifier": "GRD", "tasks": [{"title": "Elsewhere"}]}]},
+      "steps": [
+        {"tool": "vikunja_move_task", "args": {"task_id": "GRD-1", "lane": "Doing"}, "error": ["GRD-1", "Garden", "Demo"]},
+        {"tool": "vikunja_move_task", "args": {"task_id": "GRD-1", "lane": "Doing", "project": "Garden"}, "expect": {"lane": "Doing"}}
+      ],
+      "after": {"tasks": {"GRD-1": {"lane": "Doing"}}}
     },
     {
       "name": "the lane of a severity sets its priority",
@@ -48,7 +98,7 @@
           "task_id": "${DEMO-1}", "task": {"identifier": "DEMO-1"}, "count": 2, "page": 1, "per_page": 50, "total": 2, "total_pages": 1, "truncated": false,
           "comments": {"$exact": [{"comment": "First", "author": {"username": "${me}"}}, {"comment": "Second"}]}
         }},
-        {"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1", "limit": 1, "page": 2}, "expect": {"count": 1, "comments": [{"comment": "Second"}]}}
+        {"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1", "limit": 1, "page": 2}, "expect": {"count": 1, "page": 2, "total": 2, "total_pages": 2}}
       ]
     },
     {
@@ -63,6 +113,77 @@
         {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["fresh", "never was"], "confirm": true}, "expect": {"deleted": [{"title": "fresh"}], "already_absent": ["never was"]}}
       ],
       "after": {"labels": {"$exact": ["docs", "old"]}, "tasks": {"DEMO-1": {"labels": {"$exact": ["old"]}}}}
+    },
+    {
+      "name": "a label spelled exactly as given wins over a similar one",
+      "difference": 21,
+      "account": "user",
+      "board": {"labels": ["Docs", "docs"], "tasks": [{"title": "Work", "labels": ["Docs", "docs"]}]},
+      "steps": [
+        {"tool": "vikunja_manage_labels", "args": {"action": "detach", "task_id": "DEMO-1", "labels": ["docs"]}, "expect": {"detached": ["docs"]}},
+        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["docs"], "confirm": true}, "expect": {"deleted": [{"title": "docs"}]}}
+      ],
+      "after": {"labels": {"$exact": ["Docs"]}, "tasks": {"DEMO-1": {"labels": {"$exact": ["Docs"]}}}}
+    },
+    {
+      "name": "a delete takes a label only by its whole title",
+      "difference": 36,
+      "account": "user",
+      "board": {"labels": ["Docs", "docs"], "tasks": [{"title": "Work", "labels": ["Docs"]}]},
+      "steps": [
+        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["docs"], "confirm": true}, "expect": {"deleted": [{"title": "docs"}]}},
+        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["docs"], "confirm": true}, "error": ["Docs"]}
+      ],
+      "after": {"labels": {"$exact": ["Docs"]}, "tasks": {"DEMO-1": {"labels": {"$exact": ["Docs"]}}}}
+    },
+    {
+      "name": "a delete takes a title with white space at an end as it is",
+      "difference": 36,
+      "account": "user",
+      "board": {"labels": ["old", "Docs", "keep", "keep "]},
+      "steps": [
+        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["old", "docs"], "confirm": true}, "error": ["Docs"]},
+        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["keep "], "confirm": true}, "expect": {"deleted": [{"title": "keep "}]}},
+        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["keep "], "confirm": true}, "error": ["spelled differently"]}
+      ],
+      "after": {"labels": {"$exact": ["Docs", "keep", "old"]}}
+    },
+    {
+      "name": "a delete takes the titles only as a list",
+      "difference": 36,
+      "account": "user",
+      "board": {"labels": ["Design", "UX", "Design, UX"]},
+      "steps": [
+        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": "Design, UX", "confirm": true}, "error": ["labels: [\"docs\"]"]},
+        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": "<item>UX</item>", "confirm": true}, "error": ["JSON list"]},
+        {"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["Design, UX"], "confirm": true}, "expect": {"deleted": [{"title": "Design, UX"}]}}
+      ],
+      "after": {"labels": {"$exact": ["Design", "UX"]}}
+    },
+    {
+      "name": "detach answers with the title of the label that it took off",
+      "difference": 37,
+      "board": {"tasks": [{"title": "Work", "labels": ["Backend"]}]},
+      "steps": [
+        {"tool": "vikunja_manage_labels", "args": {"action": "detach", "task_id": "DEMO-1", "labels": ["backend"]}, "expect": {"detached": {"$exact": ["Backend"]}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"labels": {"$exact": []}}}}
+    },
+    {
+      "name": "detach leaves out a label that is not on the task",
+      "board": {"tasks": [{"title": "Work", "labels": ["b"]}, {"title": "Other", "labels": ["a"]}]},
+      "steps": [
+        {"tool": "vikunja_manage_labels", "args": {"action": "detach", "task_id": "DEMO-1", "labels": ["a", "b"]}, "expect": {"detached": {"$exact": ["b"]}}},
+        {"tool": "vikunja_manage_labels", "args": {"action": "detach", "task_id": "DEMO-1", "labels": ["b"]}, "expect": {"detached": {"$exact": []}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"labels": {"$length": 0}}, "DEMO-2": {"labels": ["a"]}}}
+    },
+    {
+      "name": "the pin does not hide the labels of other projects",
+      "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
+      "board": {"projects": [{"title": "Garden", "tasks": [{"title": "Water", "labels": ["plants"]}]}]},
+      "steps": [{"tool": "vikunja_manage_labels", "expect": {"labels": {"$exact": [{"title": "plants"}]}}}],
+      "after": "unchanged"
     },
     {
       "name": "a bot cannot delete a label that its owner made",

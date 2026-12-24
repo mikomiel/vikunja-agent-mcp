@@ -55,5 +55,6 @@ def test_links_in_the_description_lead_to_the_release(tmp_path: Path):
     with zipfile.ZipFile(made(tmp_path)) as archive:
         metadata = archive.read("vikunja_agent_mcp-1.2.3.dist-info/METADATA").decode()
     assert f"{build_wheels.SOURCE}/blob/v1.2.3/docs/configuration.md#accounts)" in metadata
+    assert metadata.startswith("Metadata-Version: 2.4\nName: vikunja-agent-mcp\nVersion: 1.2.3\n")
     assert "[here](#here)" in metadata
     assert "[there](https://example.com/a)" in metadata

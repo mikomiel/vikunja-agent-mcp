@@ -1,0 +1,85 @@
+package tools
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/mikomiel/vikunja-agent-mcp/internal/args"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/board"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/values"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
+)
+
+type commentArgs struct {
+	TaskID  args.Ref `json:"task_id" arg:"required"`
+	Comment string   `json:"comment" arg:"required"`
+}
+
+type commentResult struct {
+	TaskID    int64   `json:"task_id"`
+	Task      taskRef `json:"task"`
+	CommentID int64   `json:"comment_id"`
+}
+
+var addComment = tool[commentArgs, commentResult]{
+	name:        "vikunja_comment",
+	description: "Add a comment in Markdown to a task. vikunja_list_comments reads the comments back.",
+	run: func(ctx context.Context, s *board.Session, in commentArgs) (commentResult, error) {
+		task, err := s.Task(ctx, in.TaskID)
+		if err != nil {
+			return commentResult{}, err
+		}
+		id, err := s.Comment(ctx, task.ID, in.Comment)
+		return commentResult{TaskID: task.ID, Task: refTo(task), CommentID: id}, err
+	},
+}
+
+type relateTasksArgs struct {
+	TaskID      args.Ref  `json:"task_id" arg:"required"`
+	OtherTaskID args.Ref  `json:"other_task_id" arg:"required"`
+	Kind        string    `json:"kind"`
+	Remove      args.Bool `json:"remove"`
+}
+
+type relateTasksResult struct {
+	Related   *relation `json:"related,omitzero"`
+	Removed   *relation `json:"removed,omitzero"`
+	Task      taskRef   `json:"task"`
+	OtherTask taskRef   `json:"other_task"`
+}
+
+var relateTasks = tool[relateTasksArgs, relateTasksResult]{
+	name: "vikunja_relate_tasks",
+	description: `Link two tasks, or unlink them with remove=true.
+
+kind is related, blocking, blocked, duplicateof, subtask or parenttask. blocking, blocked and duplicateof read from left to right: task_id is blocking other_task_id. subtask makes other_task_id a subtask of task_id, and parenttask makes other_task_id the parent of task_id. For every kind but related, a second call with the ids swapped does not confirm the link, it adds the opposite one.`,
+	defaults: relateTasksArgs{Kind: "related"},
+	run:      runRelateTasks,
+}
+
+func runRelateTasks(ctx context.Context, s *board.Session, in relateTasksArgs) (relateTasksResult, error) {
+	none := relateTasksResult{}
+	kind, inverse, err := values.RelationKind(in.Kind)
+	if err != nil {
+		return none, err
+	}
+	task, err := s.Task(ctx, in.TaskID)
+	if err != nil {
+		return none, err
+	}
+	other, err := s.Task(ctx, in.OtherTaskID)
+	if err != nil {
+		return none, err
+	}
+	if task.ID == other.ID {
+		return none, fmt.Errorf("task %d cannot be related to itself", task.ID)
+	}
+	result := relateTasksResult{Task: refTo(task), OtherTask: refTo(other)}
+	link := &relation{TaskID: task.ID, OtherTaskID: other.ID, Kind: kind, Inverse: inverse}
+	if in.Remove {
+		result.Removed = link
+		return result, s.Write(ctx, vikunja.DeleteRelation.ForRelation(task.ID, kind, other.ID), nil, nil)
+	}
+	result.Related = link
+	return result, relate(ctx, s, *link)
+}

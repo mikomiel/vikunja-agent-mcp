@@ -1,0 +1,236 @@
+// Package tools is the tools that this server offers to agents.
+package tools
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	json "encoding/json/v2"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"runtime/debug"
+	"strings"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/mikomiel/vikunja-agent-mcp/internal/args"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/board"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/config"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
+)
+
+const instructions = "An issue board in Vikunja: tasks, bugs, lanes, labels, relations and comments. " +
+	"Read it before you plan, to see what is accepted or in progress, and file a finding while you " +
+	"still have the evidence. People read this board, and a write changes it for them."
+
+// Backend is what the tools work with.
+type Backend struct {
+	Settings config.Settings
+	Policy   config.Policy
+	Actors   *config.Actors
+	Client   *vikunja.Client
+	Log      *slog.Logger
+
+	turns *board.Turns
+}
+
+// NewServer returns a server with all tools. It reads nothing from Vikunja.
+func NewServer(program *mcp.Implementation, backend Backend) (*mcp.Server, error) {
+	backend.turns = board.NewTurns()
+	server := mcp.NewServer(program, &mcp.ServerOptions{
+		Instructions: strings.TrimSpace(instructions + " " + backend.Policy.Instructions),
+		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
+	})
+	var admin error
+	if backend.Settings.AdminTools {
+		admin = errors.Join(
+			add(server, backend, createProject),
+			add(server, backend, shareProject),
+			add(server, backend, manageTeam),
+		)
+	}
+	return server, errors.Join(admin,
+		add(server, backend, whoami),
+		add(server, backend, listProjects),
+		add(server, backend, listTasks),
+		add(server, backend, getTask),
+		add(server, backend, listComments),
+		add(server, backend, createTask),
+		add(server, backend, updateTask),
+		add(server, backend, completeTask),
+		add(server, backend, checkItem),
+		add(server, backend, deleteTask),
+		add(server, backend, assign),
+		add(server, backend, listBugs),
+		add(server, backend, fileBug),
+		add(server, backend, resolveBug),
+		add(server, backend, findDuplicates),
+		add(server, backend, addComment),
+		add(server, backend, moveTask),
+		add(server, backend, relateTasks),
+		add(server, backend, manageLabels),
+		add(server, backend, listLanes),
+	)
+}
+
+// tool is one tool: A is the struct of its arguments, and R the struct of its result.
+type tool[A, R any] struct {
+	name        string
+	description string
+	readOnly    bool // It changes nothing, so clients may run it without asking.
+	defaults    A
+	run         func(context.Context, *board.Session, A) (R, error)
+}
+
+type input[A any] struct {
+	Actor *string `json:"actor"`
+	Own   A       `json:",embed"`
+}
+
+// inputForActors is the input when a call has to say which actor it serves.
+type inputForActors[A any] struct {
+	Actor string `json:"actor" arg:"required"`
+	Own   A      `json:",embed"`
+}
+
+type output[R any] struct {
+	Actor string `json:"actor"`
+	Own   R      `json:",embed"`
+}
+
+func add[A, R any](server *mcp.Server, backend Backend, tool tool[A, R]) error {
+	var described any = input[A]{Own: tool.defaults}
+	if backend.Actors.Ambiguous() {
+		described = inputForActors[A]{Own: tool.defaults}
+	}
+	schema, err := args.Schema(described)
+	if err != nil {
+		return fmt.Errorf("describe %s: %w", tool.name, err)
+	}
+	definition := &mcp.Tool{Name: tool.name, Description: tool.description, InputSchema: schema}
+	if tool.readOnly {
+		closed := false
+		definition.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &closed}
+	}
+	server.AddTool(definition, func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		started := time.Now()
+		result, err := call(ctx, backend, tool, request.Params.Arguments)
+		// Names and numbers only: what a task says stays out of the log.
+		backend.Log.Info("call", "tool", tool.name, "actor", result.Actor, "code", codeOf(err), "ms", time.Since(started).Milliseconds())
+		if err != nil {
+			return failure(err)
+		}
+		return reply(result, false)
+	})
+	return nil
+}
+
+func call[A, R any](ctx context.Context, backend Backend, tool tool[A, R], raw []byte) (result output[R], err error) {
+	// A mistake in one tool must not end the server, which holds the session of the client.
+	defer func() {
+		if cause := recover(); cause != nil {
+			backend.Log.Error("tool failed", "tool", tool.name, "cause", cause, "stack", string(debug.Stack()))
+			err = board.Fail("internal", "internal error in %s; the log of the server has the details", tool.name)
+		}
+	}()
+	in := input[A]{Own: tool.defaults}
+	if err := args.Decode(raw, &in); err != nil {
+		return result, fmt.Errorf("%s: %w", tool.name, err)
+	}
+	requested := ""
+	if in.Actor != nil {
+		requested = *in.Actor
+	}
+	actor, err := backend.Actors.Choose(requested)
+	if err != nil {
+		return result, err
+	}
+	token, err := backend.Actors.Token(actor)
+	if err != nil {
+		return result, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, backend.Settings.Deadline)
+	defer cancel()
+	result.Actor = actor.Name
+	result.Own, err = tool.run(ctx, &board.Session{
+		Call:     backend.Client.Call(token),
+		Settings: backend.Settings,
+		Policy:   backend.Policy,
+		Actors:   backend.Actors,
+		Actor:    actor,
+		Turns:    backend.turns,
+		Log:      backend.Log.With("tool", tool.name),
+	}, in.Own)
+	return result, err
+}
+
+// partialError is a failure after the first change, with fields that say what is there now.
+type partialError struct {
+	cause  error
+	fields map[string]any
+}
+
+func (e *partialError) Error() string { return e.cause.Error() }
+func (e *partialError) Unwrap() error { return e.cause }
+
+// partial names the task and the step at which a call stopped.
+func partial(task vikunja.Task, step string, cause error) *partialError {
+	return &partialError{cause, map[string]any{"task_id": task.ID, "identifier": task.Identifier, "failed_step": step}}
+}
+
+// stopped explains an error after the changes in made. An error before the first change stays as it
+// is.
+func stopped(task vikunja.Task, step string, made []string, err error) error {
+	if err == nil || len(made) == 0 {
+		return err
+	}
+	advice := "Read the task, and then do only what is missing"
+	if step == "read" {
+		advice = "Everything was written, so do not repeat the call"
+	}
+	return partial(task, step, fmt.Errorf("%s was changed (%s), but the step %q failed: %w. %s",
+		task.Identifier, strings.Join(made, ", "), step, err, advice))
+}
+
+// withComment adds the id of a comment that the call has written to an error after it.
+func withComment(id int64, err error) error {
+	if failed, ok := errors.AsType[*partialError](err); ok && id != 0 {
+		failed.fields["comment_id"] = id
+	}
+	return err
+}
+
+// codeOf names a failure for a program. A failure that states no code is a mistake in the arguments.
+func codeOf(err error) string {
+	var coded interface{ Code() string }
+	switch {
+	case err == nil:
+		return "ok"
+	case errors.As(err, &coded):
+		return coded.Code()
+	}
+	return "invalid_argument"
+}
+
+func failure(err error) (*mcp.CallToolResult, error) {
+	fields := map[string]any{}
+	if partial, ok := errors.AsType[*partialError](err); ok {
+		maps.Copy(fields, partial.fields)
+	}
+	fields["error"], fields["code"] = err.Error(), codeOf(err)
+	return reply(fields, true)
+}
+
+func reply(fields any, failed bool) (*mcp.CallToolResult, error) {
+	content, err := json.Marshal(fields, json.Deterministic(true))
+	if err != nil {
+		return nil, fmt.Errorf("encode the result: %w", err)
+	}
+	return &mcp.CallToolResult{
+		Content:           []mcp.Content{&mcp.TextContent{Text: string(content)}},
+		StructuredContent: jsontext.Value(content),
+		IsError:           failed,
+	}, nil
+}

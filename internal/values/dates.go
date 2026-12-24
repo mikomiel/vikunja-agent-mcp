@@ -21,17 +21,13 @@ var (
 	durationForm = regexp.MustCompile(`(?i)^\s*(\d+)\s*([smhdw])\s*$`)
 	unitSeconds  = map[string]int64{"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
 
-	// ISO 8601 forms with and without an offset. time.Parse also accepts a
-	// fraction after the seconds.
-	zonedLayouts = []string{
-		"2006-01-02T15:04:05Z07:00", "2006-01-02T15:04Z07:00",
-		"2006-01-02 15:04:05Z07:00", "2006-01-02 15:04Z07:00",
-		"2006-01-02T15:04:05Z0700", "2006-01-02 15:04:05Z0700",
-	}
-	naiveLayouts = []string{
+	// ISO 8601 forms, and the offsets that can follow each. time.Parse also
+	// accepts a fraction after the seconds.
+	layouts = []string{
 		"2006-01-02T15:04:05", "2006-01-02T15:04",
 		"2006-01-02 15:04:05", "2006-01-02 15:04",
 	}
+	offsets = []string{"Z07:00", "Z0700", "Z07"}
 )
 
 // ParseDuration turns "30m", "2h", "1d" or "1w" into seconds.
@@ -119,14 +115,14 @@ func wall(asUTC time.Time, zone *time.Location) time.Time {
 
 // parseISO reads a timestamp; one without an offset belongs to zone.
 func parseISO(text string, zone *time.Location) (time.Time, bool) {
-	for _, layout := range zonedLayouts {
-		if t, err := time.Parse(layout, text); err == nil {
-			return t, true
-		}
-	}
-	for _, layout := range naiveLayouts {
+	for _, layout := range layouts {
 		if t, err := time.Parse(layout, text); err == nil {
 			return wall(t, zone), true
+		}
+		for _, offset := range offsets {
+			if t, err := time.Parse(layout+offset, text); err == nil {
+				return t, true
+			}
 		}
 	}
 	return time.Time{}, false

@@ -27,6 +27,9 @@ that there is nothing to lose, and refuses to start, before any change, unless t
 exactly one project, the Inbox, without tasks and shares, and no labels and no projects in the
 trash. Teams, saved filters and the trash for tasks are neither checked nor emptied.
 
+CI runs that throwaway Vikunja on Postgres, not on SQLite, because on SQLite a request that meets
+one of Vikunja's background writes can fail with `database is locked`.
+
 It leaves out the cases that need the fake to misbehave; a run that leaves out every case fails.
 The docstring of `run.py` lists the variables that it reads. The driver removes the tokens that it
 knows from the server log and from the reasons it prints.
@@ -52,7 +55,7 @@ Every case gets its own server process, so no case depends on what another one l
     {"tool": "vikunja_complete_task", "args": {"task_id": "DEMO-1", "comment": "Shipped"},
      "expect": {"task": {"done": true}}}
   ],
-  "after": {"tasks": {"DEMO-1": {"done": true, "comments": {"$exact": ["Shipped"]}}}}
+  "after": {"tasks": {"DEMO-1": {"done": true, "comments": {"$exact": ["<p>Shipped</p>"]}}}}
 }
 ```
 
@@ -60,6 +63,7 @@ Every case gets its own server process, so no case depends on what another one l
 |---|---|
 | `difference` | The number of the intended difference from the server that this one replaces |
 | `env`, `config` | Variables for the server; the lines of its TOML config file |
+| `token_file` | Give the token in a file that `VIKUNJA_TOKEN_FILE` names, not in `VIKUNJA_TOKEN` |
 | `admin` | Enable the admin tools and give the server the token with more rights |
 | `account` | `user` or `bot`: run the case for this kind of account only |
 | `permissions` | `add` and `remove`: how the token differs from `permissions.json` |
@@ -74,13 +78,13 @@ Every case gets its own server process, so no case depends on what another one l
 The board always has the project Demo with the identifier `DEMO`, shared with the second person and
 with the bot. In `after`, `inbox` lists the titles in the Inbox, and `users` leaves out the bot.
 Its tasks are `DEMO-1`, `DEMO-2` and so on, in the order of the list. Descriptions and comments in
-`board` are HTML, as Vikunja stores them; in `after` they are Markdown.
+`board` and `after` are HTML, as Vikunja stores them.
 
 ## A step
 
-- `tool` with `args`, and `expect` for the result. `save` keeps the result under a name.
+- `tool` with `args` (which may be `null`), and `expect` for the result. `save` keeps the result under a name.
 - With `error`, the call must fail and its message must contain each of the texts. `expect` then
-  looks at the other fields of the error. The texts are codes, identifiers and names from the call,
+  looks at the other fields of the error, such as `code`. The texts are codes, identifiers and names from the call,
   so that a server can choose its own wording.
 - `within` limits the seconds that the call may take.
 - `api` with a method, a path and a body changes the board directly, as another client would.
@@ -99,7 +103,7 @@ each one that the case names, in any order; `[]` means an empty list. These need
 |---|---|
 | `{"$exact": ...}` | A list has just these items in this order, an object just these keys |
 | `{"$length": 2}` | A list or object has this many items |
-| `{"$contains": "text"}` | A text contains this, in any case |
+| `{"$contains": "text"}` | A text contains this, or each text of a list, in any case |
 | `{"$any": true}` | There is a value |
 | `{"$absent": true}` | There is no such key |
 
@@ -107,4 +111,5 @@ Inside an `$exact` list, each item is still compared as above: an object there m
 that the case names, and may have more.
 
 The driver also compares every successful result with `tools.json`: a field that is not listed
-there fails the case, and a full run names each listed field that no case has produced.
+there fails the case, and a full run names each listed field that no case has produced. Every result
+names its `actor`.

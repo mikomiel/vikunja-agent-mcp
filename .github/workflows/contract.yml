@@ -18,23 +18,49 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     services:
+      # Not SQLite: there a request that meets a background write of Vikunja can fail with
+      # "database is locked".
+      postgres:
+        # The image that Vikunja 2.9.1 tests itself against.
+        image: postgres:18@sha256:073e7c8b84e2197f94c8083634640ab37105effe1bc853ca4d5fbece3219b0e8
+        env:
+          POSTGRES_USER: vikunja
+          POSTGRES_DB: vikunja
+          # No password: no port is published, so only the containers of this job reach it.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: --tmpfs /var/lib/postgresql
       vikunja:
         image: vikunja/vikunja:2.9.1@sha256:16a1048ae97df4a591b5f58e7481445c96a1fbc66bf63c0d76533259612f200a
         env:
           VIKUNJA_SERVICE_PUBLICURL: http://127.0.0.1:3456/
           # The scripts register and log in several accounts within a minute.
           VIKUNJA_RATELIMIT_NOAUTHLIMIT: "100"
+          VIKUNJA_DATABASE_TYPE: postgres
+          VIKUNJA_DATABASE_HOST: postgres
+          VIKUNJA_DATABASE_USER: vikunja
+          VIKUNJA_DATABASE_DATABASE: vikunja
         ports:
           - 127.0.0.1:3456:3456
-        # The image has no writable directory of its own for the database and the files.
+        # The image has no writable directory of its own for the files. The restart covers a
+        # start before the database is up.
         options: >-
-          --tmpfs /db:uid=1000,gid=1000
+          --restart on-failure
           --tmpfs /app/vikunja/files:uid=1000,gid=1000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build the server
+        env:
+          GOTOOLCHAIN: local
+          GOFLAGS: -mod=readonly
+          CGO_ENABLED: "0"
+        run: go build -o "$RUNNER_TEMP/vikunja-agent-mcp" ./cmd/vikunja-agent-mcp
       - name: Seed the instance and check the token permissions
         run: python3 scripts/seed_vikunja.py --probe --env-file "$GITHUB_ENV"
       - name: Compare the boards of the contract cases with the fake
@@ -46,6 +72,24 @@ jobs:
             failed=$(grep -v '^PASS' "$RUNNER_TEMP/boards.log" | head -c 3500 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
             echo "::error title=boards::$failed"
           fi
+          exit "$status"
+      - name: Run the contract cases with the server, over stdio and over HTTP
+        run: |
+          status=0
+          for transport in stdio http; do
+            log="$RUNNER_TEMP/$transport.log"
+            flag='' only=''
+            # A real run leaves its teams behind, so the second run would find two of one name.
+            if [ "$transport" = http ]; then flag=--http only='^(?!server: admin tools create)'; fi
+            code=0
+            python3 tests/contract/run.py --real $flag --only "$only" -- "$RUNNER_TEMP/vikunja-agent-mcp" > "$log" 2>&1 || code=$?
+            cat "$log"
+            if [ "$code" != 0 ]; then
+              status=$code
+              failed=$(grep -v -e '^PASS' -e '^SKIP' "$log" | head -c 3500 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+              echo "::error title=contract over $transport::$failed"
+            fi
+          done
           exit "$status"
       - name: Show the errors in the Vikunja log
         if: failure()

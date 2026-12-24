@@ -33,7 +33,6 @@ print(json.dumps({"jsonrpc": "2.0", "id": json.loads(input())["id"], "error": {"
 input()
 """
 
-
 @pytest.fixture
 def kit(tmp_path: Path) -> Path:
     """A copy of the driver with its own small tables, so that it needs no other file."""
@@ -156,8 +155,17 @@ def test_clear_leaves_nothing_of_a_case(real: Real) -> None:
     second_inbox(real)
     trashed_project(real)
     real.api("POST", f"{real.inbox}/tasks", {"title": "Left"})
+    real.api("POST", f"{real.inbox}/users", {"username": "sam"})
+    shared_with_a_team(real)
+    real.api("POST", f"{real.inbox}/shares", {})
     run.Vikunja(real.vikunja.url, "tk_alex", "alex", "sam", False).clear()
     assert real.vikunja.in_use() == []
+
+
+def test_an_excerpt_hides_a_token_before_it_cuts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(run, "SECRETS", {"tk_synthetic"})
+    shown = run.excerpt(b"x" * 295 + b"tk_synthetic")
+    assert "tk_" not in shown
 
 
 def test_a_run_that_skips_every_case_fails(kit: Path, real: Real) -> None:

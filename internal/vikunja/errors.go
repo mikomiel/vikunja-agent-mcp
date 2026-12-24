@@ -26,10 +26,12 @@ const (
 
 // Error is one failed request. Decide on Kind, Status and Number, never on the message.
 type Error struct {
-	Kind    Kind
-	Status  int // The HTTP status, for Refused and Redirect.
-	Number  int // Vikunja's own number for the error, or 0.
-	Message string
+	Kind   Kind
+	Status int // The HTTP status, for Refused and Redirect.
+	Number int // Vikunja's own number for the error, or 0.
+	// Location is where a Redirect points to. No request follows it.
+	Location string
+	Message  string
 }
 
 func (e *Error) Error() string { return e.Message }

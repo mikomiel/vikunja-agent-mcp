@@ -14,7 +14,8 @@
         "token_length": "integer",
         "projects_visible": "integer",
         "vikunja_url": "string",
-        "account": "Account"
+        "account": "Account",
+        "board": "PolicyBoard"
       }
     },
     "vikunja_list_projects": {
@@ -79,7 +80,7 @@
       "result": {
         "actor": "string",
         "teams": "Team[]",
-        "created": "TaskRef",
+        "created": "TeamRef",
         "team": "string",
         "added": "string",
         "removed": "string"
@@ -169,7 +170,7 @@
         "project": {"types": ["integer", "null", "string"], "default": null},
         "description": {"types": ["null", "string"], "default": null},
         "due_date": {"types": ["null", "string"], "default": null},
-        "priority": {"types": ["null", "string"], "default": null},
+        "priority": {"types": ["integer", "null", "string"], "default": null},
         "labels": {"types": ["array", "null", "string"], "default": null},
         "assignees": {"types": ["array", "null", "string"], "default": null},
         "reminders": {"types": ["array", "null", "string"], "default": null},
@@ -202,7 +203,7 @@
         "description": {"types": ["null", "string"], "default": null},
         "due_date": {"types": ["null", "string"], "default": null},
         "start_date": {"types": ["null", "string"], "default": null},
-        "priority": {"types": ["null", "string"], "default": null},
+        "priority": {"types": ["integer", "null", "string"], "default": null},
         "percent_done": {"types": ["integer", "null"], "default": null},
         "reminders": {"types": ["array", "null", "string"], "default": null},
         "remind_before_due": {"types": ["null", "string"], "default": null},
@@ -368,10 +369,17 @@
         "project": {"types": ["integer", "null", "string"], "default": null},
         "offset": {"types": ["integer"], "default": 0},
         "max_pairs": {"types": ["integer"], "default": 30},
-        "label": {"types": ["string"], "default": "bug"}
+        "label": {"types": ["null", "string"], "default": null},
+        "title": {"types": ["null", "string"], "default": null}
       },
       "result": {
-        "status": "string"
+        "actor": "string",
+        "status": "string",
+        "candidates": "SimilarTask[]",
+        "pairs": "SimilarPair[]",
+        "total_pairs": "integer",
+        "next_offset": "integer",
+        "duplicates_partial": "boolean"
       }
     },
     "vikunja_file_bug": {
@@ -399,7 +407,7 @@
         "labels_attached": "AttachedLabel[]",
         "lane_move": "LaneMove",
         "relations": "Relation[]",
-        "possible_duplicates": "object",
+        "possible_duplicates": "PossibleDuplicates",
         "task": "Task"
       }
     },
@@ -413,7 +421,7 @@
         "include_description": {"types": ["boolean"], "default": false},
         "project": {"types": ["integer", "null", "string"], "default": null},
         "page": {"types": ["integer"], "default": 1},
-        "limit": {"types": ["integer"], "default": 100},
+        "limit": {"types": ["integer"], "default": 50},
         "ready_only": {"types": ["boolean"], "default": false},
         "search": {"types": ["null", "string"], "default": null}
       },
@@ -449,15 +457,17 @@
         "resolution_kind": "string",
         "comment_id": "integer",
         "relations": "Relation[]",
-        "pr": "string",
+        "pr": "string or null",
         "task": "Task"
       }
     }
   },
   "shapes": {
     "Account": ["id", "username", "kind", "owner_id"],
+    "PolicyBoard": ["name", "visible", "problem"],
     "Task": ["id", "title", "done", "project_id", "due_date", "start_date", "priority", "percent_done", "repeat_after", "labels", "assignees", "reminders", "identifier", "url", "description", "lane"],
-    "TaskRef": ["id", "identifier", "title", "name"],
+    "TaskRef": ["id", "identifier", "title"],
+    "TeamRef": ["id", "name"],
     "Project": ["id", "title", "identifier", "description", "owner", "parent_project_id", "is_archived", "is_favorite"],
     "Share": ["team", "team_id", "username", "right"],
     "Team": ["id", "name", "members"],
@@ -470,7 +480,10 @@
     "Skipped": ["identifier", "lane", "blocked_by", "reason"],
     "ChecklistItem": ["index", "text", "checked"],
     "Comment": ["id", "author", "comment", "created", "updated"],
-    "LaneMove": ["title", "bucket_id"],
+    "LaneMove": ["title", "bucket_id", "error"],
+    "PossibleDuplicates": ["status", "candidates", "duplicates_partial"],
+    "SimilarTask": ["id", "identifier", "title", "lane", "score"],
+    "SimilarPair": ["a", "b", "score"],
     "Bug": ["id", "identifier", "title", "component", "severity", "done", "labels", "url", "lane", "age_days", "last_activity_days", "description"]
   }
 }

@@ -24,16 +24,26 @@ type Project struct {
 	IsFavorite      bool   `json:"is_favorite"`
 }
 
+type Team struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	Members []User `json:"members"`
+}
+
 type View struct {
 	ID       int64  `json:"id"`
 	Title    string `json:"title"`
 	ViewKind string `json:"view_kind"`
+	// DoneBucketID is the lane that closes the tasks in it, and 0 when there is none.
+	DoneBucketID int64 `json:"done_bucket_id"`
 }
 
 type Bucket struct {
-	ID            int64  `json:"id"`
-	Title         string `json:"title"`
-	ProjectViewID int64  `json:"project_view_id"`
+	ID            int64   `json:"id"`
+	Title         string  `json:"title"`
+	ProjectViewID int64   `json:"project_view_id"`
+	Count         int     `json:"count"` // Of all tasks in it.
+	Position      float64 `json:"position"`
 }
 
 type Label struct {
@@ -54,6 +64,7 @@ type Task struct {
 	RepeatAfter int64             `json:"repeat_after"`
 	DueDate     string            `json:"due_date"`
 	StartDate   string            `json:"start_date"`
+	Created     string            `json:"created"`
 	Updated     string            `json:"updated"`
 	Labels      []Label           `json:"labels"`
 	Assignees   []User            `json:"assignees"`
@@ -76,4 +87,5 @@ func (p Project) RowID() int64 { return p.ID }
 func (v View) RowID() int64    { return v.ID }
 func (l Label) RowID() int64   { return l.ID }
 func (t Task) RowID() int64    { return t.ID }
+func (t Team) RowID() int64    { return t.ID }
 func (c Comment) RowID() int64 { return c.ID }

@@ -1,0 +1,120 @@
+package board
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/mikomiel/vikunja-agent-mcp/internal/args"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/values"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
+)
+
+// Lane is a column of the kanban board of a project.
+type Lane struct {
+	vikunja.Bucket
+	Closes    bool // Vikunja closes a task that gets here.
+	projectID int64
+}
+
+// Kanban returns the kanban view of a project.
+func (s *Session) Kanban(ctx context.Context, projectID int64) (vikunja.View, error) {
+	views, err := vikunja.ReadAll[vikunja.View](ctx, s.Call, vikunja.ListViews.With(projectID), nil)
+	if err != nil {
+		return vikunja.View{}, err
+	}
+	for _, one := range views {
+		if one.ViewKind == "kanban" {
+			return one, nil
+		}
+	}
+	return vikunja.View{}, Fail(NotFound, "project %d has no kanban view, so it has no lanes", projectID)
+}
+
+// Lanes returns the kanban view of a project and its lanes, in board order.
+func (s *Session) Lanes(ctx context.Context, projectID int64) (vikunja.View, []vikunja.Bucket, error) {
+	view, err := s.Kanban(ctx, projectID)
+	if err != nil {
+		return view, nil, err
+	}
+	// This list has no pages. It counts the tasks of each lane only when it also sends one of them.
+	var reply struct {
+		Items []vikunja.Bucket `json:"items"`
+	}
+	if err := s.Get(ctx, vikunja.ListBuckets.With(projectID, view.ID), url.Values{"per_page": {"1"}}, &reply); err != nil {
+		return view, nil, err
+	}
+	if reply.Items == nil {
+		return view, nil, &vikunja.Error{Kind: vikunja.Incomplete, Message: "cannot read the lanes: the reply of Vikunja holds no list"}
+	}
+	return view, reply.Items, nil
+}
+
+// Lane finds a lane by id or by title: "to do" is "To-Do".
+func (s *Session) Lane(ctx context.Context, projectID int64, ref args.Ref) (Lane, error) {
+	return s.lane(ctx, projectID, string(ref), func(lanes []vikunja.Bucket) []vikunja.Bucket {
+		return match(ref, lanes, laneKey, func(one vikunja.Bucket) (int64, []string) { return one.ID, []string{one.Title} })
+	})
+}
+
+// PolicyLane finds the lane with a title of the policy. A number is a title too, and a lane whose
+// title only contains the text is another lane.
+func (s *Session) PolicyLane(ctx context.Context, projectID int64, title string) (Lane, error) {
+	return s.lane(ctx, projectID, title, func(lanes []vikunja.Bucket) []vikunja.Bucket {
+		return slices.DeleteFunc(slices.Clone(lanes), func(one vikunja.Bucket) bool { return laneKey(one.Title) != laneKey(title) })
+	})
+}
+
+func (s *Session) lane(ctx context.Context, projectID int64, wanted string, find func([]vikunja.Bucket) []vikunja.Bucket) (Lane, error) {
+	view, lanes, err := s.Lanes(ctx, projectID)
+	if err != nil {
+		return Lane{}, err
+	}
+	found := find(lanes)
+	if exact := slices.DeleteFunc(slices.Clone(found), func(one vikunja.Bucket) bool { return one.Title != wanted }); len(exact) == 1 {
+		found = exact
+	}
+	switch len(found) {
+	case 0:
+		return Lane{}, Fail(NotFound, "no lane %q (lanes: %s)", wanted, listedLanes(lanes))
+	case 1:
+		found[0].ProjectViewID = view.ID
+		return Lane{found[0], found[0].ID == view.DoneBucketID, projectID}, nil
+	}
+	return Lane{}, Fail(Ambiguous, "the lane %q is ambiguous: %s", wanted, listedLanes(found))
+}
+
+func listedLanes(lanes []vikunja.Bucket) string {
+	var names []string
+	for _, one := range lanes {
+		names = append(names, fmt.Sprintf("%s (id %d)", one.Title, one.ID))
+	}
+	return strings.Join(names, ", ")
+}
+
+// laneKey is a title without its punctuation, or the whole title when it has nothing else.
+func laneKey(title string) string {
+	folded := values.FoldLabel(title)
+	return cmp.Or(strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.In(r, unicode.Mn, unicode.Mc) {
+			return r
+		}
+		return -1
+	}, folded), folded)
+}
+
+// InProgress reports whether this is the lane where work happens.
+func (s *Session) InProgress(lane string) bool {
+	return lane != "" && laneKey(lane) == laneKey(s.Policy.Lanes.InProgress)
+}
+
+// NotReady reports whether work in this lane is not there to be taken.
+func (s *Session) NotReady(lane string) bool {
+	return s.InProgress(lane) || slices.ContainsFunc(s.Policy.Lanes.Blocking, func(one string) bool {
+		return lane != "" && laneKey(one) == laneKey(lane)
+	})
+}

@@ -1,0 +1,350 @@
+package tools
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/mikomiel/vikunja-agent-mcp/internal/args"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/board"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/richtext"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/values"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
+)
+
+type listTasksArgs struct {
+	Project     *args.Ref `json:"project"`
+	IncludeDone args.Bool `json:"include_done"`
+	DueBefore   *string   `json:"due_before"`
+	Filter      *string   `json:"filter"`
+	SortBy      string    `json:"sort_by"`
+	Page        args.Int  `json:"page"`
+	Limit       args.Int  `json:"limit"`
+	ReadyOnly   args.Bool `json:"ready_only"`
+	Search      *string   `json:"search"`
+	Label       *string   `json:"label"`
+	Lane        *args.Ref `json:"lane"`
+	Parent      *args.Ref `json:"parent"`
+}
+
+type listTasksResult struct {
+	Count int `json:"count"`
+	vikunja.Meta
+	Filter string    `json:"filter,omitempty"`
+	Tasks  []taskRow `json:"tasks"`
+	// SkippedBlocked is only there for ready_only.
+	SkippedBlocked *[]skipped `json:"skipped_blocked,omitzero"`
+}
+
+type skipped struct {
+	Identifier string   `json:"identifier"`
+	Lane       string   `json:"lane,omitempty"`
+	BlockedBy  []string `json:"blocked_by"`
+	Reason     string   `json:"reason,omitempty"`
+}
+
+var listTasks = tool[listTasksArgs, listTasksResult]{
+	name: "vikunja_list_tasks",
+	description: `List tasks, in all projects or in one. A field that a row does not have is empty.
+
+filter takes the syntax of Vikunja, such as "priority >= 3", and is combined with the other arguments. parent lists the subtasks of a task, also those in other projects. due_before takes a date, today, tomorrow or +7d.
+
+ready_only leaves out what nobody can take now: blocked tasks, epics unless label asks for them, and tasks in progress. skipped_blocked says why. Lanes belong to a project: lane needs project or parent, and without one of them ready_only keeps tasks in progress. A server that is pinned to a project always has one. With parent, these two list only the subtasks in its project.`,
+	readOnly: true,
+	defaults: listTasksArgs{SortBy: "due_date", Page: 1, Limit: vikunja.PerPage},
+	run:      runListTasks,
+}
+
+func runListTasks(ctx context.Context, s *board.Session, in listTasksArgs) (listTasksResult, error) {
+	none := listTasksResult{Tasks: []taskRow{}}
+	page, limit, err := limits(in.Page, in.Limit)
+	if err != nil {
+		return none, err
+	}
+	pinned, err := s.Pinned(ctx)
+	if err != nil {
+		return none, err
+	}
+	in.Project, in.Lane, in.Parent = given(in.Project), given(in.Lane), given(in.Parent)
+	var parent vikunja.Task
+	if in.Parent != nil {
+		if parent, err = s.Task(ctx, *in.Parent); err != nil {
+			return none, err
+		}
+	}
+	project := pinned
+	if in.Project != nil {
+		found, err := s.Project(ctx, *in.Project)
+		if err != nil {
+			return none, err
+		}
+		project = &found
+	} else if project == nil && in.Parent != nil && (bool(in.ReadyOnly) || in.Lane != nil) {
+		// Every project has its own lanes, so these two need one.
+		project = &vikunja.Project{ID: parent.ProjectID}
+	}
+	route := vikunja.ListTasks
+	if project != nil {
+		route = vikunja.ListTasksIn.With(project.ID)
+	}
+	clauses, err := filters(ctx, s, in, project, pinned, parent)
+	if err != nil {
+		return none, err
+	}
+	query := url.Values{"sort_by": {in.SortBy}}
+	if len(clauses) > 0 {
+		query.Set("filter", strings.Join(clauses, " && "))
+	}
+	if search := strings.TrimSpace(text(in.Search)); search != "" {
+		query.Set("q", search)
+	}
+	var kanban vikunja.View
+	if bool(in.ReadyOnly) && project != nil {
+		query.Set("expand", "buckets")
+		if kanban, err = s.Kanban(ctx, project.ID); err != nil && codeOf(err) != board.NotFound { // No kanban view means no lanes.
+			return none, err
+		}
+	}
+	found, err := vikunja.ReadPage[vikunja.Task](ctx, s.Call, route, query, page, limit)
+	if err != nil {
+		return none, orFewer(err, limit)
+	}
+	result := listTasksResult{Meta: found.Meta, Filter: query.Get("filter"), Tasks: []taskRow{}}
+	left := []skipped{}
+	for _, one := range found.Rows {
+		if in.ReadyOnly {
+			if why := notReady(s, one, laneOf(one, kanban.ID), text(in.Label), pinned); why != nil {
+				left = append(left, *why)
+				continue
+			}
+		}
+		one.Buckets = nil
+		result.Tasks = append(result.Tasks, taskRow(showTask(s, one)))
+	}
+	if in.ReadyOnly {
+		result.SkippedBlocked = &left
+	}
+	result.Count = len(result.Tasks)
+	return result, nil
+}
+
+// filters returns the conditions of the list, which Vikunja applies together.
+func filters(ctx context.Context, s *board.Session, in listTasksArgs, project, pinned *vikunja.Project, parent vikunja.Task) ([]string, error) {
+	var clauses []string
+	if !in.IncludeDone {
+		clauses = append(clauses, "done = false")
+	}
+	if due := text(in.DueBefore); due != "" {
+		bound, err := values.DueBeforeBound(due, time.Now(), s.Settings.Timezone)
+		if err != nil {
+			return nil, fmt.Errorf("due_before: %w", err)
+		}
+		clauses = append(clauses, fmt.Sprintf("due_date < '%s'", values.FormatDateTime(bound)))
+	}
+	if title := strings.TrimSpace(text(in.Label)); title != "" {
+		known, err := vikunja.ReadAll[vikunja.Label](ctx, s.Call, vikunja.ListLabels, nil)
+		if err != nil {
+			return nil, err
+		}
+		labelled, err := board.LabelFilter(known, title)
+		if err != nil {
+			return nil, err
+		}
+		if labelled == "" {
+			return nil, board.Fail(board.NotFound, "no label %q on any task that this account can see", title)
+		}
+		clauses = append(clauses, labelled)
+	}
+	if in.Lane != nil {
+		if project == nil {
+			return nil, errors.New("lane needs a project: pass project or parent, or set VIKUNJA_MCP_PINNED_PROJECT")
+		}
+		lane, err := s.Lane(ctx, project.ID, *in.Lane)
+		if err != nil {
+			return nil, err
+		}
+		clauses = append(clauses, fmt.Sprintf("bucket_id = %d", lane.ID))
+	}
+	if in.Parent != nil {
+		ids := []string{"id = 0"}                                // No task has this id, so a parent without subtasks lists nothing.
+		for _, one := range related(parent, pinned)["subtask"] { // The answer repeats the filter.
+			ids = append(ids, fmt.Sprintf("id = %d", one.ID))
+		}
+		clauses = append(clauses, "("+strings.Join(ids, " || ")+")")
+	}
+	if filter := strings.TrimSpace(text(in.Filter)); filter != "" {
+		clauses = append(clauses, "("+filter+")")
+	}
+	return clauses, nil
+}
+
+// given returns nothing for an empty reference, which some clients send for an argument that they
+// leave out.
+func given(ref *args.Ref) *args.Ref {
+	if ref != nil && *ref == "" {
+		return nil
+	}
+	return ref
+}
+
+func laneOf(task vikunja.Task, kanban int64) string {
+	for _, one := range task.Buckets {
+		if one.ProjectViewID == kanban {
+			return one.Title
+		}
+	}
+	return ""
+}
+
+// notReady says why nobody can take a task now, or returns nil.
+func notReady(s *board.Session, task vikunja.Task, lane, asked string, pinned *vikunja.Project) *skipped {
+	blockers, _ := openTasks(task, "blocked", pinned)
+	name := task.Identifier
+	if strings.HasPrefix(name, "#") { // Of a project without an identifier: another one has the same, and no tool takes it.
+		name = fmt.Sprint(task.ID)
+	}
+	why := skipped{Identifier: name, Lane: lane, BlockedBy: append([]string{}, blockers...)}
+	epic := s.Policy.Labels.Epic
+	switch {
+	case len(why.BlockedBy) > 0 || s.NotReady(lane):
+	case board.HasLabel(board.Titles(task.Labels), epic) && values.FoldLabel(asked) != values.FoldLabel(epic):
+		why.Reason = fmt.Sprintf("EPIC_CONTAINER: the label %q marks a container of other tasks; list them with parent", epic)
+	default:
+		return nil
+	}
+	return &why
+}
+
+type taskArgs struct {
+	TaskID args.Ref `json:"task_id" arg:"required"`
+}
+
+type getTaskResult struct {
+	Task              task                 `json:"task"`
+	Relations         map[string][]taskRef `json:"relations"`
+	SubtaskProgress   string               `json:"subtask_progress,omitempty"`
+	Checklist         []richtext.Item      `json:"checklist,omitempty"`
+	ChecklistProgress string               `json:"checklist_progress,omitempty"`
+	Updated           string               `json:"updated,omitempty"`
+}
+
+var getTask = tool[taskArgs, getTaskResult]{
+	name: "vikunja_get_task",
+	description: `Read one task in full, with its description, lane, relations and checklist. The rows of vikunja_list_tasks have none of these.
+
+task_id takes an identifier such as DEMO-12 or the id. To tick an item, pass updated as if_unchanged_since to vikunja_check_item.`,
+	readOnly: true,
+	run: func(ctx context.Context, s *board.Session, in taskArgs) (getTaskResult, error) {
+		found, err := s.Task(ctx, in.TaskID)
+		if err != nil {
+			return getTaskResult{}, err
+		}
+		pinned, err := s.Pinned(ctx)
+		if err != nil {
+			return getTaskResult{}, err
+		}
+		result := getTaskResult{Task: showTask(s, found), Relations: related(found, pinned)}
+		result.Task.Lane = cmp.Or(result.Task.Lane, new(stated)) // Null also when the reply does not speak of lanes.
+		markdown := stated(richtext.ToMarkdown(found.Description))
+		result.Task.Description = &markdown
+		if all := len(found.Related["subtask"]); all > 0 {
+			_, open := openTasks(found, "subtask", pinned)
+			result.SubtaskProgress = fmt.Sprintf("%d/%d", all-open, all)
+		}
+		if items := richtext.Checklist(found.Description); len(items) > 0 {
+			result.Checklist, result.ChecklistProgress, result.Updated = items, richtext.Progress(items), found.Updated
+		}
+		return result, nil
+	},
+}
+
+type listCommentsArgs struct {
+	TaskID args.Ref `json:"task_id" arg:"required"`
+	Page   args.Int `json:"page"`
+	Limit  args.Int `json:"limit"`
+}
+
+type listCommentsResult struct {
+	TaskID int64   `json:"task_id"`
+	Task   taskRef `json:"task"`
+	Count  int     `json:"count"`
+	vikunja.Meta
+	Comments []comment `json:"comments"`
+}
+
+type comment struct {
+	ID      int64   `json:"id"`
+	Author  *author `json:"author,omitempty"`
+	Comment string  `json:"comment"`
+	Created *string `json:"created,omitempty"`
+	Updated *string `json:"updated,omitempty"`
+}
+
+// author has the name that people read next to a comment.
+type author struct {
+	person
+	Name string `json:"name,omitempty"`
+}
+
+var listComments = tool[listCommentsArgs, listCommentsResult]{
+	name:        "vikunja_list_comments",
+	description: "Read the comments of a task as Markdown, oldest first. truncated says that there is another page.",
+	readOnly:    true,
+	defaults:    listCommentsArgs{Page: 1, Limit: vikunja.PerPage},
+	run: func(ctx context.Context, s *board.Session, in listCommentsArgs) (listCommentsResult, error) {
+		none := listCommentsResult{}
+		page, limit, err := limits(in.Page, in.Limit)
+		if err != nil {
+			return none, err
+		}
+		task, err := s.Task(ctx, in.TaskID)
+		if err != nil {
+			return none, err
+		}
+		found, err := vikunja.ReadPage[vikunja.Comment](ctx, s.Call, vikunja.ListComments.With(task.ID), nil, page, limit)
+		if err != nil {
+			return none, orFewer(err, limit)
+		}
+		// Vikunja sorts by the time in seconds, so comments of one second come in any order.
+		slices.SortFunc(found.Rows, func(a, b vikunja.Comment) int { return cmp.Compare(a.ID, b.ID) })
+		result := listCommentsResult{
+			TaskID: task.ID, Task: refTo(task),
+			Count: len(found.Rows), Meta: found.Meta, Comments: []comment{},
+		}
+		for _, one := range found.Rows {
+			result.Comments = append(result.Comments, showComment(one))
+		}
+		return result, nil
+	},
+}
+
+func showComment(from vikunja.Comment) comment {
+	shown := comment{ID: from.ID, Comment: richtext.ToMarkdown(from.Comment), Created: date(from.Created), Updated: date(from.Updated)}
+	if from.Author != nil {
+		shown.Author = &author{person{from.Author.ID, from.Author.Username}, from.Author.Name}
+	}
+	return shown
+}
+
+// limits checks the page that a list tool was asked for.
+func limits(page, limit args.Int) (int, int, error) {
+	if page < 1 || limit < 1 {
+		return 0, 0, errors.New("page and limit must be above zero")
+	}
+	return int(page), min(int(limit), vikunja.PerPage), nil
+}
+
+// orFewer says what helps when a page of this many rows is too large.
+func orFewer(err error, limit int) error {
+	if failed, ok := errors.AsType[*vikunja.Error](err); ok && failed.Kind == vikunja.TooLarge && limit > 1 {
+		return fmt.Errorf("%w. Try again with a smaller limit than %d", err, limit)
+	}
+	return err
+}
+
+func text(value *string) string { return *cmp.Or(value, new(string)) }
