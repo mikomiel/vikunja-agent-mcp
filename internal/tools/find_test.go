@@ -238,7 +238,7 @@ func TestALabelOfALongList(t *testing.T) {
 		case path == "/labels" && r.URL.Query().Get("q") == "":
 			longLabels(w, r)
 		case path == "/labels": // Also labels that only contain the text.
-			rows := `{"id":5000,"title":"docs old"}`
+			rows := `{"id":5000,"title":"docs old"},{"id":5002,"title":"Cafe"}`
 			if r.URL.Query().Get("q") == "docs" {
 				rows += `,{"id":5001,"title":"docs"}`
 			}
@@ -258,9 +258,12 @@ func TestALabelOfALongList(t *testing.T) {
 	if text, failed := call("docs"); failed {
 		t.Errorf("got %s", text)
 	}
-	if text, failed := call("doc"); !failed || !strings.Contains(text, `"code":"incomplete"`) ||
-		!strings.Contains(text, "too many labels") || !strings.Contains(text, "as it is stored") {
-		t.Errorf("got %s", text)
+	// The search for "CAFE" does not say whether there is also a "Café".
+	for _, title := range []string{"doc", "CAFE"} {
+		if text, failed := call(title); !failed || !strings.Contains(text, `"code":"incomplete"`) ||
+			!strings.Contains(text, "too many labels") || !strings.Contains(text, "as it is stored") {
+			t.Errorf("got %s", text)
+		}
 	}
 	for _, title := range []string{"2026", "docs,5"} { // Vikunja would search its label ids for these.
 		if text, failed := call(title); !failed || !strings.Contains(text, "label id") || strings.Contains(text, "as it is stored") {

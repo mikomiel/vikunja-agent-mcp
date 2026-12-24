@@ -15,7 +15,7 @@ import (
 
 // KnownLabels returns the labels among which these titles are looked for: all of them, or what the
 // search of Vikunja finds when they are too many to read. What that search does not find is not known
-// to be missing, so such a title is an error.
+// to be missing, and it may leave out a label in another spelling, so only an exact title counts then.
 func (s *Session) KnownLabels(ctx context.Context, titles ...string) ([]vikunja.Label, error) {
 	all, whole, err := vikunja.ReadMost[vikunja.Label](ctx, s.Call, vikunja.ListLabels, nil)
 	if err != nil {
@@ -32,16 +32,17 @@ func (s *Session) KnownLabels(ctx context.Context, titles ...string) ([]vikunja.
 				"with the label %q, which only the search of Vikunja could find. That search takes a number, also one between "+
 				"commas, for a label id, so it cannot find this title", title)
 		}
-		found, err := vikunja.ReadAll[vikunja.Label](ctx, s.Call, vikunja.ListLabels, url.Values{"q": {strings.TrimSpace(title)}})
+		exact := strings.TrimSpace(title)
+		found, err := vikunja.ReadAll[vikunja.Label](ctx, s.Call, vikunja.ListLabels, url.Values{"q": {exact}})
 		if err != nil {
 			return nil, err
 		}
-		like := LabelsLike(found, title)
-		if len(like) == 0 {
+		found = slices.DeleteFunc(found, func(one vikunja.Label) bool { return one.Title != exact })
+		if len(found) == 0 {
 			return nil, Fail(string(vikunja.Incomplete), "this account has too many labels to read them all, and the search of "+
-				"Vikunja finds no label %q, so nothing was done with it. Give the title as it is stored, or make the label in Vikunja", title)
+				"Vikunja finds no label with exactly the title %q, so nothing was done with it. Give the title as it is stored, or make the label in Vikunja", title)
 		}
-		for _, one := range like {
+		for _, one := range found {
 			if !slices.Contains(known, one) {
 				known = append(known, one)
 			}
