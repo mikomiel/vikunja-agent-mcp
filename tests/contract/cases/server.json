@@ -31,7 +31,7 @@
         {"tool": "vikunja_manage_team", "args": {"action": "create", "team": "Rowers"}, "expect": {"created": {"name": "Rowers"}}},
         {"tool": "vikunja_manage_team", "args": {"action": "add_member", "team": "Rowers", "username": "Nobody Here"}, "error": ["is the Vikunja username"]},
         {"tool": "vikunja_manage_team", "args": {"action": "remove_member", "team": "Rowers", "username": "Nobody Here"}, "error": ["is the Vikunja username"]},
-        {"tool": "vikunja_manage_team", "expect": {"teams": [{"name": "Rowers", "members": ["${account}"]}]}}
+        {"tool": "vikunja_manage_team", "expect": {"teams": [{"name": "Rowers", "members": {"$exact": ["${account}"]}}]}}
       ]
     },
     {
@@ -248,7 +248,7 @@
         {"tool": "vikunja_share_project", "args": {"project": "Demo", "team": "Twins"}, "error": ["Twins"], "expect": {"code": "ambiguous"}},
         {"tool": "vikunja_manage_team", "args": {"action": "add_member", "team": "Twins", "username": "${other}"},
          "error": ["Twins"], "expect": {"code": "ambiguous"}},
-        {"tool": "vikunja_manage_team", "expect": {"teams": [{"name": "Twins", "members": ["${account}"]}, {"name": "twins", "members": ["${account}"]}]}}
+        {"tool": "vikunja_manage_team", "expect": {"teams": [{"name": "Twins", "members": {"$exact": ["${account}"]}}, {"name": "twins", "members": {"$exact": ["${account}"]}}]}}
       ],
       "after": "unchanged"
     },

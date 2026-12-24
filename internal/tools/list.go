@@ -54,7 +54,7 @@ var listTasks = tool[listTasksArgs, listTasksResult]{
 
 filter takes the syntax of Vikunja, such as "priority >= 3", and is combined with the other arguments. parent lists the subtasks of a task, also those in other projects. due_before takes a date, today, tomorrow or +7d.
 
-ready_only leaves out what nobody can take now: blocked tasks, epics unless label asks for them, and tasks in progress. skipped_blocked says why. Lanes belong to a project: lane needs project or parent, and without one of them ready_only keeps tasks in progress. With parent, these two list only the subtasks in its project.`,
+ready_only leaves out what nobody can take now: blocked tasks, epics unless label asks for them, and tasks in progress. skipped_blocked says why. Lanes belong to a project: lane needs project or parent, and without one of them ready_only keeps tasks in progress. A server that is pinned to a project always has one. With parent, these two list only the subtasks in its project.`,
 	readOnly: true,
 	defaults: listTasksArgs{SortBy: "due_date", Page: 1, Limit: vikunja.PerPage},
 	run:      runListTasks,
