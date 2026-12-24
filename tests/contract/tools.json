@@ -215,7 +215,8 @@
         "labels": {"types": ["array", "null", "string"], "default": null},
         "remove_labels": {"types": ["array", "null", "string"], "default": null},
         "lane": {"types": ["integer", "null", "string"], "default": null},
-        "replace_checklist": {"types": ["boolean"], "default": false}
+        "replace_checklist": {"types": ["boolean"], "default": false},
+        "if_unchanged_since": {"types": ["null", "string"], "default": null}
       },
       "result": {
         "actor": "string",
