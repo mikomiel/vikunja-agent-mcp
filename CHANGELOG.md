@@ -33,5 +33,3 @@
 * keep a date on its day across a skipped midnight, and read self-closed tags ([#27](https://github.com/mikomiel/vikunja-agent-mcp/issues/27)) ([e1b82c5](https://github.com/mikomiel/vikunja-agent-mcp/commit/e1b82c53c3d7da9962eacd8887a819f4e33d7765))
 * refuse blank limits at the start and read names and values correctly ([#53](https://github.com/mikomiel/vikunja-agent-mcp/issues/53)) ([b502522](https://github.com/mikomiel/vikunja-agent-mcp/commit/b5025227152a913bfdac7e544203a0161ba8f5b3))
 * say what a pin gives lane and what updated cannot see ([#40](https://github.com/mikomiel/vikunja-agent-mcp/issues/40)) ([bc391be](https://github.com/mikomiel/vikunja-agent-mcp/commit/bc391be068bf73d214a8a81ff6ee8b449dd471fe))
-
-## Changelog
