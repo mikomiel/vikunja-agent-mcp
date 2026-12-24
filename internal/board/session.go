@@ -230,7 +230,9 @@ func (s *Session) Project(ctx context.Context, ref args.Ref) (vikunja.Project, e
 		return one.ID, []string{one.Title, one.Identifier}
 	})
 	pinned := s.Settings.PinnedProject != ""
-	if !pinned && len(named(found, string(ref))) == 0 {
+	exact := named(found, string(ref))
+	// A project titled 42 does not hide the archived project with the id 42, which only the list may show.
+	if !pinned && (len(exact) == 0 || isID && exact[0].ID != id) {
 		all, whole, err := vikunja.ReadMost[vikunja.Project](ctx, s.Call, vikunja.ListProjects, url.Values{"is_archived": {"true"}})
 		if err == nil && !whole {
 			err = s.tooMany()
@@ -238,7 +240,11 @@ func (s *Session) Project(ctx context.Context, ref args.Ref) (vikunja.Project, e
 		if err != nil {
 			return none, err
 		}
-		if archived := named(all, string(ref)); len(archived) > 0 {
+		archived := named(all, string(ref))
+		if isID && len(archived) == 1 && archived[0].ID == id {
+			return archived[0], nil
+		}
+		if len(archived) > 0 && len(exact) == 0 {
 			return none, Fail(Refused, "the project %q is archived: %s. Unarchive it, or read it by its id", ref, listed(archived))
 		}
 	}
