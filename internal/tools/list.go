@@ -237,7 +237,7 @@ var getTask = tool[taskArgs, getTaskResult]{
 	name: "vikunja_get_task",
 	description: `Read one task in full, with its description, lane, relations and checklist. The rows of vikunja_list_tasks have none of these.
 
-task_id takes an identifier such as DEMO-12 or the id. To tick an item, pass updated as if_unchanged_since to vikunja_check_item.`,
+task_id takes an identifier such as DEMO-12 or the id. Pass updated as if_unchanged_since to vikunja_check_item or vikunja_update_task.`,
 	readOnly: true,
 	run: func(ctx context.Context, s *board.Session, in taskArgs) (getTaskResult, error) {
 		found, err := s.Task(ctx, in.TaskID)
@@ -248,7 +248,7 @@ task_id takes an identifier such as DEMO-12 or the id. To tick an item, pass upd
 		if err != nil {
 			return getTaskResult{}, err
 		}
-		result := getTaskResult{Task: showTask(s, found), Relations: related(found, pinned)}
+		result := getTaskResult{Task: showTask(s, found), Relations: related(found, pinned), Updated: found.Updated}
 		result.Task.Lane = cmp.Or(result.Task.Lane, new(stated)) // Null also when the reply does not speak of lanes.
 		markdown := stated(richtext.ToMarkdown(found.Description))
 		result.Task.Description = &markdown
@@ -257,7 +257,7 @@ task_id takes an identifier such as DEMO-12 or the id. To tick an item, pass upd
 			result.SubtaskProgress = fmt.Sprintf("%d/%d", all-open, all)
 		}
 		if items := richtext.Checklist(found.Description); len(items) > 0 {
-			result.Checklist, result.ChecklistProgress, result.Updated = items, richtext.Progress(items), found.Updated
+			result.Checklist, result.ChecklistProgress = items, richtext.Progress(items)
 		}
 		return result, nil
 	},

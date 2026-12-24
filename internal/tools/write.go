@@ -321,6 +321,7 @@ type updateTaskArgs struct {
 	RemoveLabels     *args.Names `json:"remove_labels"`
 	Lane             *args.Ref   `json:"lane"`
 	ReplaceChecklist args.Bool   `json:"replace_checklist"`
+	Since            *string     `json:"if_unchanged_since"`
 }
 
 type updateTaskResult struct {
@@ -335,7 +336,7 @@ var updateTask = tool[updateTaskArgs, updateTaskResult]{
 	name: "vikunja_update_task",
 	description: `Change fields, people, labels and lane of a task in one call. What you do not pass stays as it is. The description is Markdown: "- [ ] step" makes an item that vikunja_check_item can tick.
 
-"none" clears due_date, start_date or repeat_every. project moves the task and keeps its id, comments and relations. assignees replaces the people, and an empty list changes nobody: vikunja_assign with mode set and an empty list removes all. reminders and remind_before_due together replace all reminders. labels adds and remove_labels removes; several names go in an array, or in one text with commas. priority is 0 to 5, a name such as high, or a severity such as P1. A new description for a task with a checklist is refused unless replace_checklist is true. To finish a task, use vikunja_complete_task.`,
+"none" clears due_date, start_date or repeat_every. project moves the task and keeps its id, comments and relations. assignees replaces the people, and an empty list changes nobody: vikunja_assign with mode set and an empty list removes all. reminders and remind_before_due together replace all reminders. labels adds and remove_labels removes; several names go in an array, or in one text with commas. priority is 0 to 5, a name such as high, or a severity such as P1. A new description for a task with a checklist is refused unless replace_checklist is true. if_unchanged_since takes updated and refuses a changed task; a lane move can go unnoticed. To finish a task, use vikunja_complete_task.`,
 	run: runUpdateTask,
 }
 
@@ -354,6 +355,9 @@ func runUpdateTask(ctx context.Context, s *board.Session, in updateTaskArgs) (re
 		return result, err
 	}
 	defer done()
+	if err := unchangedSince(current, in.Since); err != nil {
+		return result, err
+	}
 	projectID := current.ProjectID
 	if in.Project != nil {
 		target, err := s.OpenProject(ctx, *in.Project)

@@ -1016,6 +1016,37 @@
       "after": {"tasks": {"DEMO-1": {"description": "<p>Plain</p>"}}}
     },
     {
+      "name": "a read gives the version for the next edit, also without a checklist",
+      "difference": 52,
+      "board": {"tasks": [{"title": "Plan", "description": "<p>Old plan</p>"}]},
+      "steps": [
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "save": "seen", "expect": {"updated": {"$any": true}, "checklist": {"$absent": true}}},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "description": "New plan", "if_unchanged_since": "${seen.updated}"}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"description": "<p>New plan</p>"}}}
+    },
+    {
+      "name": "update with an old version is a conflict, also with replace_checklist, and writes nothing",
+      "difference": 52,
+      "board": {"tasks": [{"title": "Steps", "description": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"false\"><p>Write tests</p></li></ul>"}]},
+      "steps": [
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "description": "Plain", "replace_checklist": true, "if_unchanged_since": "2026-01-02T03:04:05Z"}, "error": ["DEMO-1", "Nothing was written"], "expect": {"code": "conflict"}},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "description": "Plain", "if_unchanged_since": "2026-01-02T03:04:05Z"}, "error": ["DEMO-1", "Nothing was written"], "expect": {"code": "conflict"}},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "title": "Other", "labels": ["docs"], "if_unchanged_since": "2026-01-02T03:04:05Z"}, "error": ["DEMO-1", "Nothing was written"], "expect": {"code": "conflict"}}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "a blank version is a bad argument, not a change of the task",
+      "difference": 52,
+      "board": {"tasks": [{"title": "Steps", "description": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"false\"><p>Write tests</p></li></ul>"}]},
+      "steps": [
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "title": "Other", "lane": "", "if_unchanged_since": ""}, "error": ["if_unchanged_since"], "expect": {"code": "invalid_argument"}},
+        {"tool": "vikunja_check_item", "args": {"task_id": "DEMO-1", "item": 0, "if_unchanged_since": " "}, "error": ["if_unchanged_since"], "expect": {"code": "invalid_argument"}}
+      ],
+      "after": "unchanged"
+    },
+    {
       "name": "an update that Vikunja refuses writes nothing and says why",
       "board": {"tasks": [{"title": "Old"}]},
       "faults": [{"method": "PATCH", "path": "/tasks/\\d+", "status": 422, "body": {"title": "Unprocessable Entity", "status": 422, "detail": "validation failed"}}],
