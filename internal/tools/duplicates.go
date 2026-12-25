@@ -6,6 +6,7 @@ import (
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
+	"iter"
 	"log/slog"
 	"math"
 	"runtime/debug"
@@ -92,18 +93,22 @@ func runFindDuplicates(ctx context.Context, s *board.Session, in findDuplicatesA
 	if err != nil {
 		return none, err
 	}
-	bugs, whole, err := openBugs(ctx, s, project.ID, strings.TrimSpace(text(in.Label)))
+	// Only the candidates of a title show the lane.
+	bugs, whole, err := openBugs(ctx, s, project.ID, strings.TrimSpace(text(in.Label)), title != "")
 	if err != nil {
 		return none, err
 	}
 	if title != "" {
 		return findDuplicatesResult{duplicates: similarTo(title, bugs, whole, maxCandidates)}, nil
 	}
-	pairs := similarPairs(bugs)
+	pairs, compared := similarPairs(ctx, bugs)
 	total, start := len(pairs), min(int(in.Offset), len(pairs))
 	end := min(start+int(in.MaxPairs), total)
-	result := findDuplicatesResult{Status: "ok", Partial: !whole, Pairs: pairs[start:end], TotalPairs: &total}
-	if total == 0 {
+	result := findDuplicatesResult{Status: "ok", Partial: !whole || !compared, Pairs: pairs[start:end], TotalPairs: &total}
+	switch {
+	case total == 0 && !compared:
+		result.Status = "unavailable"
+	case total == 0:
 		result.Status = "no_candidates"
 	}
 	if end < total {
@@ -174,7 +179,7 @@ func (p *plainText) UnmarshalJSON(raw []byte) error {
 
 // openBugs also reports whether these are all. What was read before a failure is still an answer.
 // Without a label it reads those of the policy. A board where that label does not exist has no bugs yet.
-func openBugs(ctx context.Context, s *board.Session, projectID int64, label string) ([]openBug, bool, error) {
+func openBugs(ctx context.Context, s *board.Session, projectID int64, label string, lanes bool) ([]openBug, bool, error) {
 	query, err := withLabel(ctx, s, cmp.Or(label, s.Policy.Labels.Bug), false)
 	if missing, ok := errors.AsType[*board.Error](err); ok && missing.Code() == board.NotFound && label == "" {
 		return nil, true, nil
@@ -183,13 +188,20 @@ func openBugs(ctx context.Context, s *board.Session, projectID int64, label stri
 		return nil, false, err
 	}
 	query.Set("expand", "buckets")
-	query.Set("sort_by", "id") // The newest first: when the read is cut short, those are the likely ones.
-	rows, whole, err := vikunja.ReadMost[openBug](ctx, s.Call, vikunja.ListTasksIn.With(projectID), query)
+	query.Set("sort_by", "id")       // The newest first: when the read is cut short, those are the likely ones.
+	reading, stop := part(ctx, 3, 4) // The rest is for the ranking, also of what a slow board gave until then.
+	defer stop()
+	rows, whole, err := vikunja.ReadMost[openBug](reading, s.Call, vikunja.ListTasksIn.With(projectID), query)
 	if err != nil && len(rows) == 0 {
 		return nil, false, err
 	}
-	// Without its lane a bug is still a lead.
-	if kanban, err := s.Kanban(ctx, projectID); err == nil {
+	if !lanes {
+		return rows, whole, nil
+	}
+	// Without its lane a bug is still a lead, so the views get only half of the time that is left.
+	brief, done := part(ctx, 1, 2)
+	defer done()
+	if kanban, err := s.Kanban(brief, projectID); err == nil {
 		for i, one := range rows {
 			rows[i].lane = laneOf(vikunja.Task{Buckets: one.Buckets}, kanban.ID)
 		}
@@ -202,7 +214,7 @@ func openBugs(ctx context.Context, s *board.Session, projectID int64, label stri
 func possibleDuplicates(ctx context.Context, s *board.Session, projectID int64, title string) duplicates {
 	own := *s // A search that is left behind must not write into the session that the call still uses.
 	return inTime(ctx, s.Log, func(ctx context.Context) duplicates {
-		bugs, whole, err := openBugs(ctx, &own, projectID, "")
+		bugs, whole, err := openBugs(ctx, &own, projectID, "", true)
 		if err != nil || ctx.Err() != nil {
 			return duplicates{Status: "unavailable", Partial: true}
 		}
@@ -248,19 +260,27 @@ func similarTo(title string, bugs []openBug, whole bool, limit int) duplicates {
 	return result
 }
 
-func texts(bugs []openBug) []string {
-	var all []string
-	for _, one := range bugs {
-		all = append(all, one.Title+"\n"+string(one.Description))
+// texts joins the title and the description of one bug at a time, so that no second copy of the board
+// is kept.
+func texts(bugs []openBug) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for _, one := range bugs {
+			if !yield(one.Title + "\n" + string(one.Description)) {
+				return
+			}
+		}
 	}
-	return all
 }
 
 // similarPairs searches the board with the title of each bug, and returns each pair once, the most
 // alike first. A score is the mean of two shares: how much of each title the other bug has. One share is
 // not enough, because a long description has all words of many short titles. The order does not depend on
 // the order of the board, so that the pages of two calls fit together.
-func similarPairs(bugs []openBug) []pair {
+//
+// It keeps a share for each title and bug. A call reads at most 1,000 bugs (maxRows of ReadEach; a few
+// more when Vikunja allows pages of another size), so this table takes about 8 MB. When the time of the
+// call ends, it returns the pairs of the bugs compared until then, and false.
+func similarPairs(ctx context.Context, bugs []openBug) ([]pair, bool) {
 	slices.SortFunc(bugs, func(a, b openBug) int { return cmp.Compare(a.ID, b.ID) })
 	var titles []string
 	for _, one := range bugs {
@@ -271,8 +291,12 @@ func similarPairs(bugs []openBug) []pair {
 	for _, title := range titles {
 		shares = append(shares, index.Shares(title))
 	}
-	found := map[[2]int]float64{}
+	found, whole := map[[2]int]float64{}, true
 	for i := range bugs {
+		if ctx.Err() != nil {
+			whole = false
+			break
+		}
 		scores := make([]float64, len(bugs))
 		for at := range bugs {
 			if at != i {
@@ -290,17 +314,20 @@ func similarPairs(bugs []openBug) []pair {
 	slices.SortFunc(pairs, func(a, b pair) int {
 		return cmp.Or(cmp.Compare(b.Score, a.Score), cmp.Compare(a.A.ID, b.A.ID), cmp.Compare(a.B.ID, b.B.ID))
 	})
-	return pairs
+	return pairs, whole
 }
 
 func rounded(score float64) float64 { return math.Round(score*100) / 100 }
 
 // aQuarter gives a step that a report can do without a quarter of the time that is left, so that the
 // report itself is still written.
-func aQuarter(ctx context.Context) (context.Context, context.CancelFunc) {
+func aQuarter(ctx context.Context) (context.Context, context.CancelFunc) { return part(ctx, 1, 4) }
+
+// part gives a step this part of the time that is left.
+func part(ctx context.Context, some, all time.Duration) (context.Context, context.CancelFunc) {
 	deadline, has := ctx.Deadline()
 	if !has {
 		return context.WithCancel(ctx)
 	}
-	return context.WithTimeout(ctx, time.Until(deadline)/4)
+	return context.WithTimeout(ctx, time.Until(deadline)*some/all)
 }

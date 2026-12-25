@@ -37,32 +37,34 @@ type place struct {
 	weight float64
 }
 
-// New reads the texts once. It keeps only the words of queries, with their places.
-func New(texts, queries []string) *Index {
-	index := &Index{texts: len(texts), words: map[string]found{}}
+// New reads the texts once, one at a time. It keeps only the words of queries, with their places.
+func New(texts iter.Seq[string], queries []string) *Index {
+	index := &Index{words: map[string]found{}}
 	for _, query := range queries {
 		for word := range words(query) {
 			index.words[word] = found{}
 		}
 	}
-	lengths, total := make([]float64, len(texts)), 0.0
-	for i, text := range texts {
-		counts := map[string]float64{}
+	var lengths []float64
+	total := 0.0
+	for text := range texts {
+		i, length, counts := len(lengths), 0.0, map[string]float64{}
 		for word := range words(text) {
-			lengths[i]++
+			length++
 			if _, asked := index.words[word]; asked {
 				counts[word]++
 			}
 		}
-		total += lengths[i]
+		lengths, total = append(lengths, length), total+length
 		for word, count := range counts {
 			index.words[word] = found{places: append(index.words[word].places, place{i, count})}
 		}
 	}
-	average := total / float64(max(len(texts), 1))
+	index.texts = len(lengths)
+	average := total / float64(max(index.texts, 1))
 	for word, one := range index.words {
 		places, having := one.places, float64(len(one.places))
-		rarity := math.Log(1 + (float64(len(texts))-having+0.5)/(having+0.5))
+		rarity := math.Log(1 + (float64(index.texts)-having+0.5)/(having+0.5))
 		for i, one := range places {
 			length := 1 - byLength + byLength*lengths[one.text]/average
 			places[i].weight = rarity * one.weight * (saturation + 1) / (one.weight + saturation*length)

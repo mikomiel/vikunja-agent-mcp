@@ -11,9 +11,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/mikomiel/vikunja-agent-mcp/internal/args"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/board"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/config"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
@@ -110,7 +112,7 @@ func TestASearchThatPanics(t *testing.T) {
 }
 
 func TestSimilarPairs(t *testing.T) {
-	pairs := similarPairs([]openBug{
+	pairs, _ := similarPairs(t.Context(), []openBug{
 		{ID: 9, Title: "backup never starts"}, {ID: 2, Title: "importer: crash on an empty file"},
 		{ID: 5, Title: "Backup: never starts"}, {ID: 4, Title: "reader fails", Description: "An empty file is a crash."}, {ID: 7, Title: "..."},
 	})
@@ -133,7 +135,7 @@ func TestTheSameTitleIsMoreAlikeThanALongText(t *testing.T) {
 	for id := range int64(20) {
 		bugs = append(bugs, openBug{ID: 10 + id, Title: fmt.Sprintf("part%d: fault%d", id, id)})
 	}
-	pairs := similarPairs(bugs)
+	pairs, _ := similarPairs(t.Context(), bugs)
 	if len(pairs) != 2 || pairs[0].A.ID != 3 || pairs[0].B.ID != 4 || pairs[0].Score != 1 || pairs[1].Score >= 1 {
 		t.Errorf("got %+v", pairs)
 	}
@@ -142,7 +144,7 @@ func TestTheSameTitleIsMoreAlikeThanALongText(t *testing.T) {
 // A long description has the words of many short titles.
 func TestLongTextsDoNotHideTheSameTitle(t *testing.T) {
 	evidence := plainText("The importer runs each night. After the crash nobody restarts it.")
-	pairs := similarPairs([]openBug{
+	pairs, _ := similarPairs(t.Context(), []openBug{
 		{ID: 1, Title: "report is empty", Description: evidence}, {ID: 2, Title: "slow export", Description: evidence},
 		{ID: 3, Title: "backup never starts", Description: evidence},
 		{ID: 50, Title: "importer: crash"}, {ID: 51, Title: "importer: crash"},
@@ -168,9 +170,9 @@ func TestTheSameBoardHasTheSamePairs(t *testing.T) {
 	for i, title := range []string{"one", "one two", "one two four", "five"} {
 		bugs = append(bugs, openBug{ID: int64(30 + i), Title: title + fmt.Sprintf(" more%d", i)})
 	}
-	first := similarPairs(bugs)
+	first, _ := similarPairs(t.Context(), bugs)
 	for range 50 {
-		if again := similarPairs(bugs); !slices.Equal(again, first) {
+		if again, _ := similarPairs(t.Context(), bugs); !slices.Equal(again, first) {
 			t.Fatalf("got %+v and then %+v", first, again)
 		}
 	}
@@ -191,11 +193,137 @@ func TestALongBoard(t *testing.T) {
 		t.Errorf("got %d candidates", len(got.Candidates))
 	}
 	one := time.Since(started)
-	pairs := similarPairs(bugs)
+	pairs, _ := similarPairs(t.Context(), bugs)
 	if all := time.Since(started) - one; one > 5*time.Second || all > 20*time.Second {
 		t.Errorf("one title took %s and the pairs took %s", one, all)
 	}
 	if len(pairs) == 0 || len(pairs) > maxNeighbours*len(bugs) {
 		t.Errorf("got %d pairs", len(pairs))
+	}
+}
+
+// watched counts how often a comparison looks at its deadline.
+type watched struct {
+	context.Context
+	looked int
+	look   func(int) error
+}
+
+func (w *watched) Err() error { w.looked++; return w.look(w.looked) }
+
+// endsAfter is a context whose time ends after it was looked at this many times.
+func endsAfter(t *testing.T, looks int) *watched {
+	return &watched{Context: t.Context(), look: func(count int) error {
+		if count > looks {
+			return context.DeadlineExceeded
+		}
+		return nil
+	}}
+}
+
+func TestPairsStopAtTheDeadline(t *testing.T) {
+	ctx := endsAfter(t, 50)
+	pairs, whole := similarPairs(ctx, syntheticBugs(200))
+	if whole || len(pairs) == 0 || len(pairs) > 50*maxNeighbours || ctx.looked != 51 {
+		t.Errorf("got %d pairs, whole=%t after %d looks", len(pairs), whole, ctx.looked)
+	}
+}
+
+// twoAlike is project 3 with two bugs of one title. Its views never answer, and viewsAsked counts the
+// requests for them.
+func twoAlike(t *testing.T) (session *board.Session, viewsAsked *atomic.Int32) {
+	t.Helper()
+	viewsAsked = &atomic.Int32{}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		list := `{"items":[%s],"page":1,"per_page":50,"total":%d,"total_pages":1}`
+		switch path := r.URL.Path; {
+		case strings.HasSuffix(path, "/views"):
+			viewsAsked.Add(1)
+			<-r.Context().Done()
+		case strings.HasSuffix(path, "/labels"):
+			fmt.Fprintf(w, list, `{"id":5,"title":"bug"}`, 1)
+		case strings.HasSuffix(path, "/tasks"):
+			fmt.Fprintf(w, list, `{"id":1,"title":"importer: fails"},{"id":2,"title":"importer: fails"}`, 2)
+		default:
+			fmt.Fprint(w, `{"id":3,"title":"Demo","identifier":"DEMO"}`)
+		}
+	}))
+	t.Cleanup(upstream.Close)
+	policy, err := config.LoadPolicy("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &board.Session{Call: vikunja.NewClient(upstream.URL, 20*time.Second).Call(vikunja.Token{}), Policy: policy,
+		Log: slog.New(slog.DiscardHandler)}, viewsAsked
+}
+
+// No pairs is no answer when the time ended before the first bug was compared. Later the pairs are a
+// part of the answer.
+func TestPairsAfterTheDeadline(t *testing.T) {
+	session, _ := twoAlike(t)
+	project := args.Ref("3")
+	for looks, status := range []string{"unavailable", "ok"} {
+		got, err := runFindDuplicates(endsAfter(t, looks), session, findDuplicatesArgs{Project: &project, MaxPairs: 30})
+		if err != nil || got.Status != status || !got.Partial || len(got.Pairs) != looks {
+			t.Errorf("after %d bugs: got %+v and %v", looks, got, err)
+		}
+	}
+}
+
+// The views only name the lanes. When they do not answer, the bugs that were read are still compared.
+func TestHangingViewsDoNotHideTheBugs(t *testing.T) {
+	session, viewsAsked := twoAlike(t)
+	project, title := args.Ref("3"), "importer: fails"
+	find := func(title *string) findDuplicatesResult {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		got, err := runFindDuplicates(ctx, session, findDuplicatesArgs{Title: title, Project: &project, MaxPairs: 30})
+		if err != nil || got.Status != "ok" || got.Partial {
+			t.Errorf("got %+v and %v", got, err)
+		}
+		return got
+	}
+	if got := find(nil); len(got.Pairs) != 1 || viewsAsked.Load() != 0 { // Pairs show no lane.
+		t.Errorf("got %d pairs after %d requests for the views", len(got.Pairs), viewsAsked.Load())
+	}
+	if got := find(&title); len(got.Candidates) != 2 {
+		t.Errorf("got %+v", got)
+	}
+	// The filing of a bug stops waiting when its own time ends, so the views must not take all of it.
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	if got := possibleDuplicates(ctx, session, 3, title); got.Status != "ok" || len(got.Candidates) != 2 {
+		t.Errorf("got %+v", got)
+	}
+}
+
+// syntheticBugs returns bugs with descriptions of about 250 words.
+func syntheticBugs(count int) []openBug {
+	bugs := make([]openBug, count)
+	for i := range bugs {
+		var text strings.Builder
+		for n := i; text.Len() < 2000; n++ {
+			fmt.Fprintf(&text, "word%d ", n*n%997)
+		}
+		bugs[i] = openBug{ID: int64(i + 1), Title: fmt.Sprintf("part%d: word%d fails after word%d", i%40, i*31%997, i*17%997), Description: plainText(text.String())}
+	}
+	return bugs
+}
+
+func BenchmarkDuplicates(b *testing.B) {
+	for _, count := range []int{500, 1000} {
+		bugs := syntheticBugs(count)
+		b.Run(fmt.Sprintf("title/%d", count), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				similarTo(bugs[0].Title, bugs, true, maxCandidates)
+			}
+		})
+		b.Run(fmt.Sprintf("pairs/%d", count), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				similarPairs(b.Context(), bugs)
+			}
+		})
 	}
 }

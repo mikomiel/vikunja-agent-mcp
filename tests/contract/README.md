@@ -39,12 +39,14 @@ knows from the server log and from the reasons it prints.
 
 `measure.py` prints, for the most used tools, the requests to Vikunja, the time, the CPU time and
 the peak memory of the server process, for one call and for 12 at the same time, on a synthetic
-board with 50 and with 500 open bugs. It runs on Linux, on the fake, and takes under a minute.
+board with 50 and with 500 open bugs. `find_pairs` is `vikunja_find_duplicates` without a title. It
+runs on Linux, on the fake, and takes under a minute.
 
 ```bash
 go build -o vikunja-agent-mcp ./cmd/vikunja-agent-mcp
 python3 tests/contract/measure.py -- ./vikunja-agent-mcp                  # 20 ms per request
 python3 tests/contract/measure.py --delay 0.2 --only file_bug -- ./vikunja-agent-mcp
+go test -run '^$' -bench Duplicates ./internal/tools                      # the ranking, 500 and 1,000 bugs
 ```
 
 Each request waits `--delay` seconds. Every column is the median of `--runs` runs; for the requests

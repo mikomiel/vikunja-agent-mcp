@@ -127,7 +127,8 @@ func TestARowThatIsGoneDoesNotCompleteAList(t *testing.T) {
 	wantRows(t, rows, 149)
 }
 
-// The pages after the end of a list that shrank were asked for before anyone knew.
+// The pages after the end of a list that shrank were asked for before anyone knew. Once a page says
+// how short the list is now, no page after that end is asked for.
 func TestPagesAfterTheEndOfAShrunkListAreIgnored(t *testing.T) {
 	call, _ := counted(t, func(w http.ResponseWriter, _ *http.Request, page, size int, _ func()) {
 		switch {
@@ -137,6 +138,9 @@ func TestPagesAfterTheEndOfAShrunkListAreIgnored(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 			answer(w, 200, listPage(page, size, 120))
 		default:
+			if page > 5 { // The first pages ahead are 2 to 5.
+				t.Errorf("page %d is asked for after the list shrank", page)
+			}
 			answer(w, 500, "")
 		}
 	})

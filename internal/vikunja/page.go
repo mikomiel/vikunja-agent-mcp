@@ -154,7 +154,7 @@ func ReadEach[T Row](ctx context.Context, call *Call, route Route, query url.Val
 	}
 	for start := 0; start < maxRows && bytes < maxBytes; {
 		number := start/size + 1
-		for next := number + len(ahead); len(ahead) == 0 || len(ahead) < most && (next-1)*size < min(total, maxRows); next++ {
+		for next := number + len(ahead); len(ahead) == 0 || len(ahead) < most && (next-1)*size < min(last, maxRows); next++ {
 			ahead = append(ahead, ask(window, call, route, query, next, size))
 		}
 		got := <-ahead[0]
