@@ -1,9 +1,74 @@
 # Contributing
 
-Describe the behavior and how to reproduce it in a GitHub issue. Keep examples synthetic. Report vulnerabilities through the private channel in [SECURITY.md](SECURITY.md).
+Thank you for helping. The first part is for a first contribution. The part [For maintainers](#for-maintainers) is about merging and releases.
 
-Open one focused pull request against main. Include the verification you ran. The title and the description of a pull request become the commit on `main`, so write release footers such as `BREAKING CHANGE:` in the description. CI checks source, scans public content, and reviews dependencies. The required review status is tied to the pull request head. Changes to workflow policy, dependency manifests, and scripts need a maintainer decision. Changes to source, tests, and documentation can merge through automation after the checks and the review pass.
+Much of this project is written with AI agents and reviewed before it is merged. AI-assisted contributions are welcome when you understand the change and have tested it yourself.
 
-The server is a Go program; `go.mod` names the Go version. Run `go vet ./...`, `go test -shuffle=on ./...` and `gofmt -l .`, which must print nothing. After a change of dependencies, run `go mod tidy` and commit `go.mod` and `go.sum`. The contract cases and the scripts are Python 3.12: run `ruff check .` and `python3 -m pytest -q tests` with the versions that `.github/workflows/ci.yml` installs. For installation changes, build the program, then run it from outside the checkout. Use GitHub Issues for work beyond the pull request.
+Everyone here follows the [code of conduct](CODE_OF_CONDUCT.md). Report vulnerabilities through the private channel in [SECURITY.md](SECURITY.md), not in a public issue.
 
-Use [Conventional Commits](https://www.conventionalcommits.org/) in pull request titles. Release Please prepares a release pull request from them. A maintainer merges it, and that merge is the only approval of a release. The tag then starts [release.yml](.github/workflows/release.yml), which builds one wheel for each platform with `scripts/build_wheels.py`, runs the program on Linux and macOS, on both architectures, uploads the wheels to PyPI with trusted publishing, attaches the same files to the draft GitHub release and publishes it. Do not upload a file or publish a draft by hand. To continue a failed release, run the failed jobs again or run `gh workflow run release.yml --ref vX.Y.Z`. The [release actions](https://github.com/mikomiel/merge-guard/blob/main/docs/release-actions.md) describe the checks and their refusals.
+## Your first contribution
+
+### 1. Pick or ask
+
+Choose an [open issue](https://github.com/mikomiel/vikunja-agent-mcp/issues), for example one labelled [good first issue](https://github.com/mikomiel/vikunja-agent-mcp/labels/good%20first%20issue), and write a comment that you want to work on it. For a new idea, a bug or a question, [open an issue](https://github.com/mikomiel/vikunja-agent-mcp/issues/new/choose) first. A small fix, such as a typo, needs no issue.
+
+### 2. Set up
+
+You need Git, Go (`go.mod` names the version) and Python 3.12 or later. The steps below are for Linux and macOS. You do not need a Vikunja server: the contract cases use a fake one.
+
+Fork the repository on GitHub, clone your fork and make a branch. Then make a Python environment outside the checkout, with the versions that [ci.yml](.github/workflows/ci.yml) installs:
+
+```sh
+python3 -m venv /tmp/vikunja-agent-mcp-venv
+. /tmp/vikunja-agent-mcp-venv/bin/activate
+pip install pytest==9.2.0 ruff==0.17.4
+```
+
+### 3. Change and check
+
+Run these from the root of the checkout:
+
+```sh
+gofmt -l .                # must print nothing
+go vet ./...
+go test -shuffle=on ./...
+ruff check .
+python3 -m pytest -q tests
+go build -o /tmp/vikunja-agent-mcp ./cmd/vikunja-agent-mcp
+python3 tests/contract/run.py -- /tmp/vikunja-agent-mcp
+```
+
+The last command runs the [contract cases](tests/contract/README.md): they call the tools of the built program and check the results and the board. Add `--http` before `--` to run them over HTTP. CI runs both, and also runs `go test` with `-race`.
+
+- A change of behavior needs a test or a contract case, and an update of the documentation that describes it.
+- After a change of dependencies, run `go mod tidy` and commit `go.mod` and `go.sum`.
+- For a change to installation, build the program and run it from outside the checkout.
+- Use synthetic data only. The repository is public, and CI scans the files, the history and the commit messages for secrets, private IP addresses, internal host names and home directory paths. Removing such a text in a later commit is not enough: rewrite the commit that added it.
+
+### 4. Open the pull request
+
+Open one focused pull request against `main` and include the checks that you ran. Use [Conventional Commits](https://www.conventionalcommits.org/) in the title, such as `fix: ...`, `feat: ...` or `docs: ...`. In an automatic merge, the title and the description become the commit on `main`, so write release footers such as `BREAKING CHANGE:` in the description. The automatic merge removes `Co-authored-by` lines from that text.
+
+### What happens next
+
+1. **First run.** Until your first pull request here is merged, GitHub does not start the workflows before a maintainer approves them. This can also apply to later pushes.
+2. **Checks.** `checks`, `public-content` and `dependency-review` are required. The job `real Vikunja` runs the contract cases on a real Vikunja server. It is not required yet, but look at it when it fails. The workflows that run your code use no repository secrets, so a pull request from a fork misses nothing.
+3. **Review.** The required status `review` waits for an approval of your latest commit. An automated reviewer, the GitHub App `ecomwizards-gandalf[bot]`, posts reviews. It runs outside this repository. It can ask for changes. So far it has reviewed only pull requests from branches of this repository; if it does not react to a pull request from your fork, a maintainer reviews it. Push new commits to the same branch; each new commit needs a new approval.
+4. **Merge.** Your branch has to be up to date with `main`. A workflow squash-merges the pull request when the required checks pass, the automated reviewer has approved the latest commit, nobody asks for changes and you changed only `cmd/`, `internal/`, `tests/`, `docs/`, `openspec/`, `README.md` or `CHANGELOG.md`. A change of any other file, such as a workflow, a script, `go.mod` or this page, waits for a maintainer. If only a maintainer approved, a maintainer merges it.
+5. **Release.** A person decides when to release. A merge alone releases nothing.
+
+No response time is promised. On the maintainer's own pull requests, the automated review usually arrived within minutes. Steps that need a maintainer depend on one person. If nothing happens, you are welcome to add a comment to the pull request.
+
+## For maintainers
+
+### Merging
+
+The protected branch `main` requires `checks`, `public-content`, `dependency-review` and `review`, with the branch up to date. [.github/merge-guard.toml](.github/merge-guard.toml) names the reviewer, the required checks and the paths that automation may merge; [merge-guard](https://github.com/mikomiel/merge-guard) does the merge. Changes to workflow policy, dependency manifests and scripts need a maintainer decision. Changes to source, tests and documentation can merge through automation after the checks and the review pass. Use GitHub Issues for work beyond the pull request.
+
+When you squash-merge by hand, take the commit title and message from the pull request title and description. GitHub's default message holds the commit messages, so a release footer in the description would be lost.
+
+### Releases
+
+Release Please prepares a release pull request from the Conventional Commit titles. A maintainer merges it, and that merge is the only approval of a release. The tag then starts [release.yml](.github/workflows/release.yml), which builds one wheel for each platform with `scripts/build_wheels.py`, runs the program on Linux, macOS and Windows, on both architectures, uploads the wheels to PyPI with trusted publishing, attaches the same files to the draft GitHub release and publishes it. Do not upload a file or publish a draft by hand. To continue a failed release, run the failed jobs again or run `gh workflow run release.yml --ref vX.Y.Z`. The [release actions](https://github.com/mikomiel/merge-guard/blob/main/docs/release-actions.md) describe the checks and their refusals.
+
+A pull request that changes `go.mod`, `scripts/build_wheels.py` or a release workflow also runs [release-wheels.yml](.github/workflows/release-wheels.yml), which builds wheels for Linux and Windows and runs the program from them. It is not a required check.

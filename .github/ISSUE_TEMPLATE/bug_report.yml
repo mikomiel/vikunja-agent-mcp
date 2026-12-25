@@ -2,11 +2,56 @@ name: Report a bug
 description: Report a reproducible problem with the MCP server.
 labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: This issue is public. Remove tokens, host names, addresses and private task text. Report a vulnerability [privately](https://github.com/mikomiel/vikunja-agent-mcp/security/advisories/new).
+  - type: input
+    id: server_version
+    attributes:
+      label: Server version
+      description: The output of `vikunja-agent-mcp --version`.
+    validations:
+      required: true
+  - type: input
+    id: vikunja_version
+    attributes:
+      label: Vikunja version
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: MCP client
+      description: The name and version of the program that calls the server.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and architecture
+      placeholder: Ubuntu 24.04, x86-64
+    validations:
+      required: true
+  - type: dropdown
+    id: transport
+    attributes:
+      label: Transport
+      options:
+        - stdio
+        - http
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log line
+      description: The `msg=call` line of the failed call, or the error at the start, with private values removed. The server writes its [log](https://github.com/mikomiel/vikunja-agent-mcp/blob/main/docs/configuration.md#log) to standard error.
+      render: text
   - type: textarea
     id: reproduction
     attributes:
-      label: Reproduction
-      description: Include the Vikunja version, MCP client, relevant settings with sensitive values removed, and the smallest steps to reproduce.
+      label: Steps to reproduce
+      description: The smallest steps, with the settings that matter.
     validations:
       required: true
   - type: textarea
