@@ -39,7 +39,7 @@ func Schema(defaults any) (jsontext.Value, error) {
 	if len(required) > 0 {
 		schema += `,"required":[` + strings.Join(required, ",") + `]`
 	}
-	return jsontext.Value(schema + `,"additionalProperties":false}`), nil
+	return jsontext.Value(schema + "}"), nil
 }
 
 var types = map[reflect.Type]string{

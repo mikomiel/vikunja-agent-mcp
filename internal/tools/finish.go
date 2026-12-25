@@ -30,7 +30,7 @@ var completeTask = tool[completeTaskArgs, completeTaskResult]{
 	name: "vikunja_complete_task",
 	description: `Close a task, or open it again with done=false.
 
-comment and pr record the evidence in a comment, before the task closes. pr is owner/repository#7 or the address of the pull request. A task with open subtasks is refused unless force is true. A task that repeats stays open and gets its next dates, so do not repeat a call that succeeded.`,
+comment and pr (owner/repository#7 or its address) go into a comment before the task closes. A task with open subtasks is refused unless force is true. A task that repeats stays open and gets its next dates, so do not repeat a call that succeeded.`,
 	defaults: completeTaskArgs{Done: true},
 	run:      runCompleteTask,
 }
@@ -138,10 +138,8 @@ type deleteTaskResult struct {
 }
 
 var deleteTask = tool[deleteTaskArgs, deleteTaskResult]{
-	name: "vikunja_delete_task",
-	description: `Move a task to the trash of Vikunja, where a person can restore it for a while. Needs confirm=true.
-
-This is for a task that should never have been there. To close finished work, use vikunja_complete_task.`,
+	name:        "vikunja_delete_task",
+	description: `Move a task that should never have been there to the trash, where a person can restore it for a while. Needs confirm=true. To close finished work, use vikunja_complete_task.`,
 	run: func(ctx context.Context, s *board.Session, in deleteTaskArgs) (deleteTaskResult, error) {
 		if !in.Confirm {
 			return deleteTaskResult{}, errConfirm
@@ -167,12 +165,10 @@ type assignResult struct {
 }
 
 var assign = tool[assignArgs, assignResult]{
-	name: "vikunja_assign",
-	description: `Change the people of a task. mode is add, remove or set, and set replaces all of them.
-
-Several usernames go in an array, or in one text with commas. A new person needs access to the project of the task first. remove leaves out who does not have the task.`,
-	defaults: assignArgs{Mode: "add"},
-	run:      runAssign,
+	name:        "vikunja_assign",
+	description: `Change the people of a task. mode is add, remove or set; set replaces all of them, and with an empty list it removes all. A new person needs access to the project of the task first.`,
+	defaults:    assignArgs{Mode: "add"},
+	run:         runAssign,
 }
 
 func runAssign(ctx context.Context, s *board.Session, in assignArgs) (result assignResult, err error) {

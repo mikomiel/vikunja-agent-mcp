@@ -50,11 +50,11 @@ type skipped struct {
 
 var listTasks = tool[listTasksArgs, listTasksResult]{
 	name: "vikunja_list_tasks",
-	description: `List tasks, in all projects or in one. A field that a row does not have is empty.
+	description: `List tasks, in all projects or in one. Rows leave out empty fields, and never have the description, lane, relations or checklist: vikunja_get_task has them.
 
-filter takes the syntax of Vikunja, such as "priority >= 3", and is combined with the other arguments. parent lists the subtasks of a task, also those in other projects. due_before takes a date, today, tomorrow or +7d.
+filter takes the syntax of Vikunja, such as "priority >= 3", and is combined with the other arguments. parent lists the subtasks of a task, also those in other projects.
 
-ready_only leaves out what nobody can take now: blocked tasks, epics unless label asks for them, and tasks in progress. skipped_blocked says why. Lanes belong to a project: lane needs project or parent, and without one of them ready_only keeps tasks in progress. A server that is pinned to a project always has one. With parent, these two list only the subtasks in its project.`,
+ready_only leaves out what nobody can take now: blocked tasks, tasks in progress, and epics unless label asks for them. skipped_blocked says why. Without project, parent or a pinned project, lane is refused and ready_only keeps tasks in progress. With parent, both see only its project.`,
 	readOnly: true,
 	defaults: listTasksArgs{SortBy: "due_date", Page: 1, Limit: vikunja.PerPage},
 	run:      runListTasks,
@@ -235,9 +235,9 @@ type getTaskResult struct {
 
 var getTask = tool[taskArgs, getTaskResult]{
 	name: "vikunja_get_task",
-	description: `Read one task in full, with its description, lane, relations and checklist. The rows of vikunja_list_tasks have none of these.
+	description: `Read one task in full, with its description, lane, relations and checklist.
 
-task_id takes an identifier such as DEMO-12 or the id. Pass updated as if_unchanged_since to vikunja_check_item or vikunja_update_task.`,
+task_id is an identifier such as DEMO-12, or the id, which is another number than that 12. Pass updated as if_unchanged_since to vikunja_check_item or vikunja_update_task.`,
 	readOnly: true,
 	run: func(ctx context.Context, s *board.Session, in taskArgs) (getTaskResult, error) {
 		found, err := s.Task(ctx, in.TaskID)
@@ -293,7 +293,7 @@ type author struct {
 
 var listComments = tool[listCommentsArgs, listCommentsResult]{
 	name:        "vikunja_list_comments",
-	description: "Read the comments of a task as Markdown, oldest first. truncated says that there is another page.",
+	description: `Read the comments of a task, oldest first. truncated says that there is another page.`,
 	readOnly:    true,
 	defaults:    listCommentsArgs{Page: 1, Limit: vikunja.PerPage},
 	run: func(ctx context.Context, s *board.Session, in listCommentsArgs) (listCommentsResult, error) {

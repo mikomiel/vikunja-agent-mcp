@@ -190,7 +190,7 @@ func TestSchema(t *testing.T) {
 	want := `{"type":"object","properties":{"name":{"type":["integer","string"]},"task_id":{"type":["integer","string"],"default":""},` +
 		`"limit":{"type":"integer","default":50},"done":{"type":"boolean","default":false},` +
 		`"mode":{"type":"string","default":"add"},` +
-		`"note":{"type":["string","null"]}},"required":["name"],"additionalProperties":false}`
+		`"note":{"type":["string","null"]}},"required":["name"]}`
 	if string(got) != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}

@@ -63,6 +63,15 @@
       ]
     },
     {
+      "name": "a pinned server takes a lane without a project, and its rows do not name the lane",
+      "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
+      "board": {"tasks": [{"title": "Taken", "lane": "Doing", "description": "Steps"}, {"title": "Free"}]},
+      "steps": [
+        {"tool": "vikunja_list_tasks", "args": {"lane": "Doing"}, "expect": {"count": 1, "tasks": [{"title": "Taken", "lane": {"$absent": true}, "description": {"$absent": true}}]}},
+        {"tool": "vikunja_list_tasks", "args": {"ready_only": true}, "expect": {"count": 1, "tasks": [{"title": "Free", "lane": {"$absent": true}}], "skipped_blocked": [{"identifier": "DEMO-1", "lane": "Doing"}]}}
+      ]
+    },
+    {
       "name": "a filter with an alternative stays inside the other conditions",
       "board": {"tasks": [{"title": "Open"}, {"title": "Finished", "done": true, "priority": 5}]},
       "steps": [

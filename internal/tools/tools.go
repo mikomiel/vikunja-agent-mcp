@@ -21,9 +21,17 @@ import (
 	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
 )
 
+// instructions say once what holds for every tool. Some clients cut or drop them, so a rule that
+// prevents a wrong write is also in the description of its tool or in the error.
 const instructions = "An issue board in Vikunja: tasks, bugs, lanes, labels, relations and comments. " +
 	"Read it before you plan, to see what is accepted or in progress, and file a finding while you " +
-	"still have the evidence. People read this board, and a write changes it for them."
+	"still have the evidence. People read this board, and a write changes it for them.\n\n" +
+	"In every tool: name a task by its identifier, such as DEMO-12, or by its id, which is another number. " +
+	"Texts are Markdown, and \"- [ ] step\" in a description is an item that vikunja_check_item can tick. " +
+	"Several names go in an array, or in one text with commas. " +
+	"A date is a date, today, tomorrow or +3d; a duration is 30m or 1d. " +
+	"An empty field can be left out of a result. " +
+	"An error with task_id or project_id means that a part of the call is done: read what is there, and do only what is missing."
 
 // Backend is what the tools work with.
 type Backend struct {
@@ -40,7 +48,7 @@ type Backend struct {
 func NewServer(program *mcp.Implementation, backend Backend) (*mcp.Server, error) {
 	backend.turns = board.NewTurns()
 	server := mcp.NewServer(program, &mcp.ServerOptions{
-		Instructions: strings.TrimSpace(instructions + " " + backend.Policy.Instructions),
+		Instructions: strings.TrimSpace(instructions + "\n\n" + backend.Policy.Instructions),
 		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 	})
 	var admin error

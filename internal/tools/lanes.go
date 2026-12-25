@@ -36,7 +36,7 @@ type laneRow struct {
 
 var listLanes = tool[listLanesArgs, listLanesResult]{
 	name:        "vikunja_list_lanes",
-	description: "List the lanes of the kanban board of a project, in board order, each with the number of its tasks.",
+	description: `List the kanban lanes of a project in board order, with the number of tasks in each.`,
 	readOnly:    true,
 	run:         runListLanes,
 }
@@ -76,7 +76,7 @@ var moveTask = tool[moveTaskArgs, moveTaskResult]{
 	name: "vikunja_move_task",
 	description: `Move a task into a kanban lane, and add a comment if one is passed.
 
-lane is the id or the name of a lane of project, which is the board if the call names none. The task has to be in that project. A lane that is unknown or ambiguous is refused. The board can keep the lanes of severities for bugs, and such a lane then sets the priority of the task.`,
+lane is the id or the name of a lane of project, or of the board when the call names no project. The task has to be in that project. The lane of a severity also sets the priority of the task, and can be for bugs only.`,
 	run: runMoveTask,
 }
 

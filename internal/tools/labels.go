@@ -34,9 +34,9 @@ type manageLabelsResult struct {
 
 var manageLabels = tool[manageLabelsArgs, manageLabelsResult]{
 	name: "vikunja_manage_labels",
-	description: `List the labels, attach them to a task or detach them from it, or delete them.
+	description: `List the labels, attach them to a task, detach them from it, or delete them.
 
-action is list, attach, detach or delete. attach creates a label that does not exist yet. detach takes labels off one task and keeps the labels. delete removes a label from every task that carries it, so it needs confirm=true and labels as a JSON list of exact titles, as list shows them, such as labels: ["docs"].`,
+action is list, attach, detach or delete. attach creates a label that does not exist yet. delete removes a label from every task that carries it, so it needs confirm=true and labels as a JSON list of exact titles, such as labels: ["docs"].`,
 	defaults: manageLabelsArgs{Action: "list"},
 	run:      runManageLabels,
 }
