@@ -21,13 +21,18 @@ func rowsOf(t *testing.T, total int, most func(page int) int) *vikunja.Call {
 			answer(w, 200, tooLarge)
 			return
 		}
-		var rows []string
-		for id := size*(page-1) + 1; id <= min(size*page, total); id++ {
-			rows = append(rows, fmt.Sprintf(`{"id":%d}`, id))
-		}
-		answer(w, 200, fmt.Sprintf(`{"items":[%s],"page":%d,"per_page":%d,"total":%d,"total_pages":%d}`,
-			strings.Join(rows, ","), page, size, total, (total+size-1)/size))
+		answer(w, 200, listPage(page, size, total))
 	})
+}
+
+// listPage is one page of a list with the ids 1 to total.
+func listPage(page, size, total int) string {
+	var rows []string
+	for id := size*(page-1) + 1; id <= min(size*page, total); id++ {
+		rows = append(rows, fmt.Sprintf(`{"id":%d}`, id))
+	}
+	return fmt.Sprintf(`{"items":[%s],"page":%d,"per_page":%d,"total":%d,"total_pages":%d}`,
+		strings.Join(rows, ","), page, size, total, (total+size-1)/size)
 }
 
 // A row holds a copy of every related task, so a page can be too large although each row can be read.
