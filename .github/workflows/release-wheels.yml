@@ -1,12 +1,16 @@
 name: release wheels
 
-# Shows before a release that the wheels still build. This is not a required check:
+# Shows before a release that the wheels and the image still build. This is not a required check:
 # with a path filter, a required check would never start for other changes.
 on:
   pull_request:
     paths:
       - scripts/build_wheels.py
+      - scripts/registry_entry.sh
       - go.mod
+      - Dockerfile
+      - .dockerignore
+      - server.json
       - .github/workflows/release.yml
       - .github/workflows/release-wheels.yml
       - .github/workflows/release-please.yml
@@ -49,6 +53,40 @@ jobs:
             "$RUNNER_TEMP"/dist/*-manylinux_*_x86_64.whl
           printed="$("$RUNNER_TEMP/venv/bin/vikunja-agent-mcp" --version)"
           test "$printed" = "vikunja-agent-mcp 0.0.1"
+      - name: Build the image for linux/amd64 and use it over stdio
+        env:
+          IMAGE: vikunja-agent-mcp:check
+          # No call reaches this address.
+          VIKUNJA_URL: http://vikunja.invalid
+          VIKUNJA_TOKEN: invented
+        run: |
+          mkdir dist
+          cp "$RUNNER_TEMP"/dist/*-manylinux_*.whl dist/
+          docker build --platform linux/amd64 --tag "$IMAGE" .
+          run=(docker run -i --rm --network none --read-only --cap-drop=ALL)
+          printed="$("${run[@]}" "$IMAGE" --version)"
+          test "$printed" = "vikunja-agent-mcp 0.0.1"
+
+          answers="$RUNNER_TEMP/answers"
+          touch "$answers"
+          # shellcheck disable=SC2094  # The loop reads the answers while the server writes them.
+          {
+            echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"check","version":"1"}}}'
+            echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+            echo '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+            # The end of the input stops the server, so wait for the last answer.
+            for _ in $(seq 60); do
+              if grep -q '"id":2' "$answers"; then break; fi
+              sleep 0.5
+            done
+          } | "${run[@]}" -e VIKUNJA_URL -e VIKUNJA_TOKEN "$IMAGE" > "$answers"
+          jq -se '.[0].result.serverInfo.version == "0.0.1"' "$answers"
+          jq -se 'any(.[1].result.tools[]; .name == "vikunja_file_bug")' "$answers"
+      - name: Check the entry for the MCP registry
+        run: |
+          scripts/registry_entry.sh 0.0.1 "$RUNNER_TEMP/entry"
+          label="$(docker inspect --format '{{index .Config.Labels "io.modelcontextprotocol.server.name"}}' vikunja-agent-mcp:check)"
+          test "$label" = "$(jq -r .name server.json)"
 
   # The last step runs the same script as the job `platforms` in release.yml, so that a
   # fault in it on Windows shows before a release. Change both together.
