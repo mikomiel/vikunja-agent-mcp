@@ -552,6 +552,79 @@
       "steps": [{"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "the upload stops with a timeout", "severity": "P2", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo"},
         "expect": {"lane_move": {"title": "P2"}, "possible_duplicates": {"status": "ok", "candidates": [{"identifier": "DEMO-1", "lane": "To-Do"}]}, "task": {"identifier": "DEMO-2", "lane": "P2"}}}],
       "max_requests": 9
+    },
+    {
+      "name": "an assessment is not ready until somebody has confirmed it",
+      "difference": 57,
+      "steps": [
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "may lose rows", "severity": "P2", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo", "assessment": true},
+         "expect": {"labels_attached": {"$exact": [{"title": "assessment", "created": true}, {"title": "bug", "created": true}]}}},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "save": "filed"},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo"}, "expect": {
+          "count": 0, "skipped_total": 1, "skipped_blocked": [{"identifier": "DEMO-1", "reason": {"$contains": ["ASSESSMENT", "remove the label \"assessment\""]}}]
+        }},
+        {"tool": "vikunja_list_tasks", "args": {"project": "Demo", "ready_only": true}, "expect": {"count": 0, "skipped_blocked": [{"identifier": "DEMO-1", "reason": {"$contains": "ASSESSMENT"}}]}},
+        {"tool": "vikunja_list_tasks", "args": {"project": "Demo", "ready_only": true, "label": "Assessment"}, "expect": {"count": 1, "skipped_blocked": []}},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "remove_labels": ["assessment"]}},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "include_description": true}, "expect": {
+          "count": 1, "skipped_total": 0, "bugs": [{"identifier": "DEMO-1", "labels": {"$exact": ["bug"]}, "description": "${filed.task.description}"}]
+        }}
+      ]
+    },
+    {
+      "name": "naming the label of an assessment files an assessment",
+      "difference": 57,
+      "steps": [
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "may lose rows", "severity": "P2", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo", "labels": ["Assessment"]},
+         "expect": {"labels_attached": {"$exact": [{"title": "assessment", "created": true}, {"title": "bug", "created": true}]}}},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo"}, "expect": {"count": 0, "skipped_total": 1}}
+      ]
+    },
+    {
+      "name": "a label of an assessment on a task that is no bug keeps it ready",
+      "difference": 57,
+      "board": {"tasks": [{"title": "Assessment of the offer", "labels": ["Assessment"]}, {"title": "importer: a guess", "labels": ["bug", "Assessment"]}]},
+      "steps": [{"tool": "vikunja_list_tasks", "args": {"project": "Demo", "ready_only": true}, "expect": {
+        "tasks": {"$exact": [{"identifier": "DEMO-1"}]}, "skipped_blocked": {"$exact": [{"identifier": "DEMO-2"}]}
+      }}],
+      "after": "unchanged"
+    },
+    {
+      "name": "the config file names the label of an assessment",
+      "difference": 57,
+      "config": ["[labels]", "assessment = 'unconfirmed'"],
+      "board": {"tasks": [{"title": "importer: kept", "labels": ["bug", "assessment"]}]},
+      "steps": [
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "may lose rows", "severity": "P2", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo", "assessment": true}, "expect": {"labels_attached": [{"title": "unconfirmed", "created": true}, {"title": "bug"}]}},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo"}, "expect": {
+          "bugs": {"$exact": [{"identifier": "DEMO-1"}]}, "skipped_blocked": {"$exact": [{"identifier": "DEMO-2", "reason": {"$contains": "unconfirmed"}}]}
+        }}
+      ]
+    },
+    {
+      "name": "an assessment needs its label in the allowed list",
+      "difference": 57,
+      "config": ["project = 'Demo'", "[labels]", "allowed = ['bug']"],
+      "board": {"labels": ["bug"]},
+      "steps": [{"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "may lose rows", "severity": "P2", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo", "assessment": true}, "error": ["LABEL_NOT_IN_VOCABULARY", "assessment"], "expect": {"code": "refused"}}],
+      "after": "unchanged"
+    },
+    {
+      "name": "an assessment that is only half filed has its label first",
+      "difference": 57,
+      "board": {"labels": ["bug", "assessment"]},
+      "faults": [{"method": "POST", "path": "/tasks/\\d+/labels", "skip": 1, "status": 500, "body": {"title": "Broken", "status": 500, "detail": "database is locked"}}],
+      "steps": [{"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "may lose rows", "severity": "P2", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo", "assessment": true}, "error": ["DEMO-1", "label assessment", "database is locked"], "expect": {"failed_step": "labels"}}],
+      "after": {"tasks": {"DEMO-1": {"labels": {"$exact": ["assessment"]}}}}
+    },
+    {
+      "name": "an assessment takes the oldest of two labels of its title",
+      "difference": 57,
+      "steps": [
+        {"api": ["POST", "/labels", {"title": "assessment"}], "save": "oldest"},
+        {"api": ["POST", "/labels", {"title": "assessment"}]},
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "may lose rows", "severity": "P2", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo", "assessment": true}, "expect": {"labels_attached": [{"id": "${oldest.id}", "title": "assessment", "created": false}]}}
+      ]
     }
   ]
 }

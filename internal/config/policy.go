@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/mikomiel/vikunja-agent-mcp/internal/values"
 )
 
 // Policy is the rules of an issue board. Labels.Allowed and Lanes.SeverityNeedsBug bind the writes in
@@ -30,6 +32,8 @@ type Labels struct {
 	Bug      string `toml:"bug"`      // Marks a defect.
 	Epic     string `toml:"epic"`     // Marks a container of other tasks, which is never ready work itself.
 	Deferred string `toml:"deferred"` // Marks work that someone decided to defer.
+	// Assessment marks, together with Bug, a finding that nobody has confirmed, which is not ready work.
+	Assessment string `toml:"assessment"`
 	// Allowed is the closed vocabulary of the board. Empty allows any label.
 	Allowed []string `toml:"allowed"`
 	// Immutable labels keep the description of a task, so its checklist is read-only. Such a label can
@@ -57,7 +61,7 @@ type PullRequests struct {
 // LoadPolicy reads the TOML file at path. Without a path, it returns the defaults.
 func LoadPolicy(path string) (Policy, error) {
 	policy := Policy{
-		Labels: Labels{Bug: "bug", Epic: "epic", Deferred: "backlog"},
+		Labels: Labels{Bug: "bug", Epic: "epic", Deferred: "backlog", Assessment: "assessment"},
 		Lanes:  Lanes{InProgress: "Doing"},
 	}
 	if path == "" {
@@ -137,6 +141,12 @@ func (p *Policy) finish() error {
 		named[strings.ToUpper(name)] = severity
 	}
 	p.Severities = named
+	// With the title of one of these, ready_only would leave out every bug, or list every assessment.
+	for _, one := range []struct{ key, title string }{{"labels.bug", p.Labels.Bug}, {"labels.epic", p.Labels.Epic}} {
+		if values.FoldLabel(one.title) == values.FoldLabel(p.Labels.Assessment) {
+			return fmt.Errorf("labels.assessment and %s must not have the same title, %q", one.key, one.title)
+		}
+	}
 	return nil
 }
 

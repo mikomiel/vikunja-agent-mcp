@@ -91,8 +91,8 @@ func FindLabel(known []vikunja.Label, title string) (vikunja.Label, error) {
 	return vikunja.Label{}, severalLabels(title, found)
 }
 
-// oldestLabel is for the bug label of the policy when several labels have its title. The lists of bugs
-// read them all, and a caller who files a bug cannot name another one.
+// oldestLabel is for the bug label and the assessment label of the policy when several labels have the
+// title. The lists of bugs read them all, and a caller who files a bug cannot name another one.
 func oldestLabel(known []vikunja.Label, title string) (vikunja.Label, error) {
 	found := LabelsLike(known, title)
 	oldest := slices.MinFunc(found, func(a, b vikunja.Label) int { return cmp.Compare(a.ID, b.ID) })

@@ -57,11 +57,11 @@ type skipped struct {
 
 var listTasks = tool[listTasksArgs, listTasksResult]{
 	name: "vikunja_list_tasks",
-	description: `List tasks, in all projects or in one. Rows leave out empty fields. blocked_by names open blockers; the description, lane, other relations and checklist are in vikunja_get_task.
+	description: `List tasks, in all projects or in one. blocked_by names open blockers; the description, lane, other relations and checklist are in vikunja_get_task.
 
 filter takes the syntax of Vikunja, such as "priority >= 3", and is combined with the other arguments. parent lists the subtasks of a task, also those in other projects.
 
-ready_only leaves out what nobody can take now: blocked tasks, tasks in progress, and epics unless label asks for them. skipped_blocked says why. Without project, parent or a pinned project, lane is refused and ready_only keeps tasks in progress. With parent, both see only its project.`,
+ready_only leaves out what nobody can take now: blocked tasks, tasks in progress, and epics and assessments unless label asks for them. skipped_blocked says why. Without project, parent or a pinned project, lane is refused and ready_only keeps tasks in progress. With parent, both see only its project.`,
 	readOnly: true,
 	defaults: listTasksArgs{SortBy: "due_date", Page: 1, Limit: vikunja.PerPage},
 	run:      runListTasks,
@@ -218,11 +218,15 @@ func notReady(s *board.Session, task vikunja.Task, lane, asked string, pinned *v
 		name = fmt.Sprint(task.ID)
 	}
 	why := skipped{Identifier: name, Title: task.Title, Lane: lane, BlockedBy: append([]string{}, blockers...)}
-	epic := s.Policy.Labels.Epic
+	titles, rules := board.Titles(task.Labels), s.Policy.Labels
+	epic, assessment := rules.Epic, rules.Assessment
 	switch {
 	case len(why.BlockedBy) > 0 || s.NotReady(lane):
-	case board.HasLabel(board.Titles(task.Labels), epic) && values.FoldLabel(asked) != values.FoldLabel(epic):
+	case board.HasLabel(titles, epic) && values.FoldLabel(asked) != values.FoldLabel(epic):
 		why.Reason = fmt.Sprintf("EPIC_CONTAINER: the label %q marks a container of other tasks; list them with parent", epic)
+	// Only a bug is an assessment: a board may use a label with this title for other work.
+	case board.HasLabel(titles, assessment) && board.HasLabel(titles, rules.Bug) && values.FoldLabel(asked) != values.FoldLabel(assessment):
+		why.Reason = fmt.Sprintf("ASSESSMENT: nobody has confirmed it. Once you have, say how in a comment and remove the label %q", assessment)
 	default:
 		return nil
 	}

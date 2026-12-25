@@ -71,7 +71,7 @@ type bug struct {
 
 var listBugs = tool[listBugsArgs, listBugsResult]{
 	name: "vikunja_list_bugs",
-	description: `List the open bugs that can be worked on now, worst first. Blocked ones and those in progress are left out: skipped_blocked names the worst 10, skipped_total counts them. ready_only=false lists them too.
+	description: `List the open bugs that can be worked on now, worst first. Blocked ones, those in progress and assessments are left out: skipped_blocked names the worst 10, skipped_total counts them. ready_only=false lists them too.
 
 severity, component and search (a text in the title) narrow the list. by_severity counts every bug that was read; by_severity_partial says that the board has more.`,
 	readOnly: true,

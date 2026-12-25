@@ -399,7 +399,8 @@
         "duplicate_of": {"types": ["integer", "null", "string"], "default": null},
         "project": {"types": ["integer", "null", "string"], "default": null},
         "done_when": {"types": ["array", "null", "string"], "default": null},
-        "parent": {"types": ["integer", "null", "string"], "default": null}
+        "parent": {"types": ["integer", "null", "string"], "default": null},
+        "assessment": {"types": ["boolean"], "default": false}
       },
       "result": {
         "actor": "string",
