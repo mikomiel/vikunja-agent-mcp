@@ -33,17 +33,17 @@ func TestBest(t *testing.T) {
 		{"no word at all", "?!", nil},
 	} {
 		t.Run(one.name, func(t *testing.T) {
-			index := search.New(texts, []string{"another query", one.query})
+			index := search.New(slices.Values(texts), []string{"another query", one.query})
 			if got := search.Best(index.Scores(one.query), 3); !slices.Equal(got, one.want) {
 				t.Errorf("got %v, want %v", got, one.want)
 			}
 		})
 	}
-	index := search.New(texts, []string{"last row"})
+	index := search.New(slices.Values(texts), []string{"last row"})
 	if once, twice := index.Scores("last row"), index.Scores("last row last row"); !slices.Equal(once, twice) {
 		t.Errorf("a repeated word changes %v to %v", once, twice)
 	}
-	index = search.New(texts, []string{"last importer", "?!"})
+	index = search.New(slices.Values(texts), []string{"last importer", "?!"})
 	if got := index.Shares("last importer"); got[0] != 1 || got[1] != 0 || got[2] <= 0 || got[2] >= 0.5 {
 		t.Errorf("the shares are %v", got)
 	}
@@ -53,7 +53,7 @@ func TestBest(t *testing.T) {
 	if got := search.Best([]float64{1, 3, 1, 2}, 3); !slices.Equal(got, []int{1, 3, 0}) {
 		t.Errorf("got %v", got)
 	}
-	if got := search.New(nil, []string{"a"}).Scores("a"); len(got) != 0 {
+	if got := search.New(slices.Values([]string{}), []string{"a"}).Scores("a"); len(got) != 0 {
 		t.Errorf("no texts have the scores %v", got)
 	}
 }

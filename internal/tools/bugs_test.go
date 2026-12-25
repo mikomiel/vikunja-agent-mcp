@@ -180,7 +180,7 @@ func TestFilingDoesNotDependOnTheSearch(t *testing.T) {
 		{"slow", `"possible_duplicates":{"status":"unavailable","duplicates_partial":true}`, func(_ http.ResponseWriter, r *http.Request) {
 			<-r.Context().Done()
 		}},
-		{"slow on a later page", `"possible_duplicates":{"status":"unavailable","duplicates_partial":true}`, func(w http.ResponseWriter, r *http.Request) {
+		{"slow on a later page", `"identifier":"DEMO-1","title":"importer: fails","score":`, func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Query().Get("page") == "2" {
 				<-r.Context().Done()
 				return
@@ -228,7 +228,9 @@ func TestFilingDoesNotDependOnTheSearch(t *testing.T) {
 				t.Fatal(err)
 			}
 			text := result.Content[0].(*mcp.TextContent).Text
-			if result.IsError || !strings.Contains(text, one.want) || !strings.Contains(text, `"identifier":"DEMO-9"`) {
+			// Not one of these searches has read all bugs.
+			if result.IsError || !strings.Contains(text, one.want) || !strings.Contains(text, `"duplicates_partial":true`) ||
+				!strings.Contains(text, `"identifier":"DEMO-9"`) {
 				t.Errorf("got %s, want %s", text, one.want)
 			}
 		})

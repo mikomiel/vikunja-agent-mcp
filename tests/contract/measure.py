@@ -117,6 +117,7 @@ def arguments(tool: str, number: int) -> dict[str, Any]:
         "list_tasks": {"project": "DEMO"},
         "list_bugs": {"project": "DEMO"},
         "find_duplicates": {"project": "DEMO", "title": title},
+        "find_pairs": {"project": "DEMO"},
         "file_bug": {
             "project": "DEMO",
             "component": "importer",
@@ -131,7 +132,10 @@ def arguments(tool: str, number: int) -> dict[str, Any]:
     }[tool]
 
 
-TOOLS = "get_task list_comments list_tasks list_bugs find_duplicates file_bug comment".split()
+TOOLS = (
+    "get_task list_comments list_tasks list_bugs "
+    "find_duplicates find_pairs file_bug comment"
+).split()
 
 
 def cpu_seconds(pid: int) -> float:
@@ -142,7 +146,8 @@ def cpu_seconds(pid: int) -> float:
 def calls(server: run.Server, tool: str, count: int) -> list[Any]:
     """Send `count` calls at once and return their results."""
     for number in range(count):
-        params = {"name": f"vikunja_{tool}", "arguments": arguments(tool, number)}
+        name = "vikunja_" + tool.replace("find_pairs", "find_duplicates")  # Without a title.
+        params = {"name": name, "arguments": arguments(tool, number)}
         message = {"jsonrpc": "2.0", "id": 100 + number, "method": "tools/call", "params": params}
         server.write(message)
     results: list[Any] = []
