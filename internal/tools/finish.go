@@ -172,7 +172,7 @@ type assignResult struct {
 var assign = tool[assignArgs, assignResult]{
 	name:        "vikunja_assign",
 	description: `Change the people of a task. mode is add, remove or set; set replaces all, and with an empty list removes all. A new person needs access to the project first.`,
-	effect:      replacesOnce,
+	effect:      replaces, // A repeated remove can take a person whose username is spelled in another case.
 	defaults:    assignArgs{Mode: "add"},
 	run:         runAssign,
 }

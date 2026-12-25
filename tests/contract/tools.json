@@ -297,7 +297,7 @@
     "vikunja_assign": {
       "read_only": false,
       "destructive": true,
-      "idempotent": true,
+      "idempotent": false,
       "arguments": {
         "actor": {"types": ["null", "string"], "default": null},
         "task_id": {"types": ["integer", "string"], "required": true},

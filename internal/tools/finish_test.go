@@ -6,6 +6,8 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"path"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -240,6 +242,35 @@ func TestATickSaysWhatIsWritten(t *testing.T) {
 				t.Errorf("nothing was written, but the error is %s", text)
 			}
 		})
+	}
+}
+
+// Only the person with the other spelling can still see the project, so the search finds nobody else once
+// the first call has removed the one that is meant. That is why the tool is not marked idempotent.
+func TestARepeatedRemoveCanTakeAnotherSpelling(t *testing.T) {
+	people := []string{`{"id":1,"username":"alex"}`, `{"id":2,"username":"Alex"}`}
+	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "DELETE":
+			people = slices.DeleteFunc(people, func(one string) bool {
+				return strings.HasPrefix(one, `{"id":`+path.Base(r.URL.Path)+`,`)
+			})
+			w.WriteHeader(http.StatusNoContent)
+		case strings.HasSuffix(r.URL.Path, "/users/search"):
+			fmt.Fprint(w, `{"items":[{"id":2,"username":"Alex"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+		default:
+			fmt.Fprintf(w, `{"id":7,"identifier":"DEMO-1","project_id":1,"assignees":[%s]}`, strings.Join(people, ","))
+		}
+	})
+	for left := 1; left >= 0; left-- {
+		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_assign",
+			Arguments: map[string]any{"task_id": 7, "usernames": []string{"alex"}, "mode": "remove"}})
+		if err != nil || result.IsError {
+			t.Fatalf("got %+v and %v", result, err)
+		}
+		if len(people) != left {
+			t.Fatalf("%v have the task, want %d", people, left)
+		}
 	}
 }
 

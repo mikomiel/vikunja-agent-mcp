@@ -81,7 +81,7 @@ func runCreateProject(ctx context.Context, s *board.Session, in createProjectArg
 	shared, err := shareWithTeam(ctx, s, made.ID, *with, "admin")
 	if err != nil {
 		state := "it is not shared"
-		if failed, ok := errors.AsType[*vikunja.Error](err); ok && failed.Unsure() {
+		if share, _ := s.Outcome(); share == vikunja.MaybeMade {
 			state = "it may or may not be shared"
 		}
 		return result, &partialError{
