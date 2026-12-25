@@ -45,7 +45,7 @@ HERE = Path(__file__).parent
 DEMO = {"title": "Demo", "identifier": "DEMO"}
 START_SECONDS = 30
 CALL_SECONDS = 90
-FAKE_ONLY = ("faults", "max_requests", "not_requested")
+FAKE_ONLY = ("faults", "max_requests", "more_labels", "more_projects", "not_requested")
 #: The tokens in use. `hide` keeps them out of everything that the driver prints.
 SECRETS: set[str] = set()
 
@@ -638,7 +638,7 @@ class Runner:
             path.write_text(token + "\n")
             settings["VIKUNJA_TOKEN_FILE"] = str(path)
         settings |= dict(one.split("=", 1) for one in self.options.env)
-        settings |= fill(case.get("env", {}), names)
+        settings |= {name: str(value) for name, value in fill(case.get("env", {}), names).items()}
         http = case.get("transport", "http" if self.options.http else "stdio") == "http"
         return Server(self.options.command, settings, http)
 
@@ -648,6 +648,9 @@ class Runner:
             raise Failure('"start": "refused" needs "transport": "http" in the case')
         self.vikunja.clear()
         names = self.vikunja.seed(case.get("board", {}))
+        if self.vikunja.fake:
+            self.vikunja.control("POST", "projects", {"count": case.get("more_projects", 0)})
+            self.vikunja.control("POST", "labels", {"count": case.get("more_labels", 0)})
         before = self.vikunja.state() if case.get("after") == "unchanged" else None
         if self.vikunja.fake:
             self.vikunja.control("POST", "faults", fill(case.get("faults", []), names))

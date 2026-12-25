@@ -142,7 +142,8 @@ type askedLabel struct {
 // letter: a repeated delete of `docs` must not reach `Docs` or `docs `.
 func resolveLabels(ctx context.Context, s *board.Session, titles []string, first []vikunja.Label, forDelete bool,
 ) ([]askedLabel, error) {
-	known, err := knownLabels(ctx, s)
+	missing := slices.DeleteFunc(slices.Clone(titles), func(title string) bool { return len(board.LabelsLike(first, title)) > 0 })
+	known, err := s.KnownLabels(ctx, missing...)
 	if err != nil {
 		return nil, err
 	}

@@ -271,6 +271,8 @@ func TestAMoveWaitsForTheLaneOfANewBug(t *testing.T) {
 			fmt.Fprintf(w, list, `{"id":5,"title":"bug"}`)
 		case route == "/projects":
 			fmt.Fprintf(w, list, `{"id":3,"title":"Demo","identifier":"DEMO"}`)
+		case route == "/projects/3":
+			fmt.Fprint(w, `{"id":3,"title":"Demo","identifier":"DEMO"}`)
 		case route == "/projects/3/views":
 			fmt.Fprintf(w, list, `{"id":8,"view_kind":"kanban"}`)
 		case route == "/projects/3/views/8/buckets/tasks":

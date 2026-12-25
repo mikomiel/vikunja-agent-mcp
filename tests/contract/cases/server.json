@@ -380,6 +380,79 @@
         {"tool": "vikunja_list_bugs", "args": {"project": "Demo"}, "expect": {"bugs": [{"identifier": "DEMO-1", "severity": "HIGH"}]}},
         {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "priority": "low"}, "expect": {"task": {"priority": 1}}}
       ]
+    },
+    {
+      "name": "a project given by id is not looked for in a list that is too long to read",
+      "config": ["project = 'Demo'", "[labels]", "allowed = ['docs']"],
+      "board": {"tasks": [{"title": "One"}]},
+      "more_projects": 1001,
+      "steps": [
+        {"tool": "vikunja_list_tasks", "args": {"project": "${Demo}"}, "expect": {"count": 1}},
+        {"tool": "vikunja_create_task", "args": {"title": "Two", "project": "${Demo}"}, "expect": {"task": {"identifier": "DEMO-2"}}},
+        {"tool": "vikunja_create_task", "args": {"title": "Three", "project": "${Demo}", "labels": ["other"]}, "error": ["LABEL_NOT_IN_VOCABULARY"]}
+      ],
+      "not_requested": ["/projects"]
+    },
+    {
+      "name": "on a list that is too long to read, a name asks for the id",
+      "account": "user",
+      "config": ["project = 'Demo'"],
+      "board": {"tasks": [{"title": "One"}]},
+      "more_projects": 1001,
+      "steps": [
+        {"tool": "vikunja_list_tasks", "args": {"project": "Demo"}, "error": ["id"], "expect": {"code": "incomplete"}},
+        {"tool": "vikunja_list_tasks", "args": {"project": "999999"}, "error": ["999999"], "expect": {"code": "incomplete"}},
+        {"tool": "vikunja_create_task", "args": {"title": "Two", "project": "Demo"}, "error": ["id"], "expect": {"code": "incomplete"}},
+        {"tool": "vikunja_create_task", "args": {"title": "Two", "project": "Sheds", "create_project_if_missing": true}, "error": ["id"], "expect": {"code": "incomplete"}},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "error": ["numeric id"], "expect": {"code": "incomplete"}},
+        {"tool": "vikunja_whoami", "expect": {"projects_visible": 1003, "board": {"visible": null, "problem": {"$contains": "cannot read all projects"}}}}
+      ],
+      "not_requested": ["/projects/${Demo}/tasks"]
+    },
+    {
+      "name": "a project that cannot be read by its id is still the board when the list names it",
+      "config": ["project = 'Demo'", "[labels]", "allowed = ['docs']"],
+      "board": {"tasks": [{"title": "One"}]},
+      "faults": [{"method": "GET", "path": "/projects/${Demo}", "times": 9, "status": 403}],
+      "steps": [
+        {"tool": "vikunja_manage_labels", "args": {"action": "attach", "task_id": "${DEMO-1}", "labels": ["other"]}, "error": ["LABEL_NOT_IN_VOCABULARY"]}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "a write fails when a list too long to read cannot say whether the project is the board",
+      "config": ["project = 'Demo'", "[labels]", "allowed = ['docs']"],
+      "board": {"tasks": [{"title": "One"}]},
+      "more_projects": 1001,
+      "faults": [{"method": "GET", "path": "/projects/${Demo}", "times": 9, "status": 403}],
+      "steps": [
+        {"tool": "vikunja_manage_labels", "args": {"action": "attach", "task_id": "${DEMO-1}", "labels": ["other"]}, "error": ["id"], "expect": {"code": "incomplete"}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"labels": []}}}
+    },
+    {
+      "name": "on a label list too long to read, a label that the search does not find is not taken as missing",
+      "board": {"tasks": [{"title": "One"}]},
+      "more_labels": 1001,
+      "steps": [
+        {"tool": "vikunja_find_duplicates", "args": {"title": "One", "project": "Demo"}, "error": ["bug"], "expect": {"code": "incomplete"}},
+        {"tool": "vikunja_manage_labels", "args": {"action": "attach", "task_id": "DEMO-1", "labels": ["2026"]}, "error": ["2026"], "expect": {"code": "incomplete"}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"labels": []}}}
+    },
+    {
+      "name": "a pinned project given by id is read without the list, and no other one is",
+      "env": {"VIKUNJA_MCP_PINNED_PROJECT": "${Demo}"},
+      "board": {"tasks": [{"title": "One"}]},
+      "more_projects": 1001,
+      "steps": [
+        {"tool": "vikunja_create_task", "args": {"title": "Two"}, "expect": {"task": {"identifier": "DEMO-2"}}},
+        {"tool": "vikunja_list_tasks", "args": {"project": "Demo"}, "expect": {"count": 2}},
+        {"tool": "vikunja_list_tasks", "args": {"project": "${Inbox}"}, "error": ["PROJECT_OUT_OF_SCOPE"]},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"task": {"title": "One"}}},
+        {"tool": "vikunja_whoami", "expect": {"projects_visible": 1}}
+      ],
+      "not_requested": ["/projects", "/projects/${Inbox}", "/projects/${Inbox}/tasks"]
     }
   ]
 }

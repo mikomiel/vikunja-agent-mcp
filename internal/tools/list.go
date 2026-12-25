@@ -147,7 +147,7 @@ func filters(ctx context.Context, s *board.Session, in listTasksArgs, project, p
 		clauses = append(clauses, fmt.Sprintf("due_date < '%s'", values.FormatDateTime(bound)))
 	}
 	if title := strings.TrimSpace(text(in.Label)); title != "" {
-		known, err := vikunja.ReadAll[vikunja.Label](ctx, s.Call, vikunja.ListLabels, nil)
+		known, err := s.KnownLabels(ctx, title)
 		if err != nil {
 			return nil, err
 		}

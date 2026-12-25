@@ -1535,6 +1535,16 @@
           "expect": {"failed_step": "assignees"}
         }
       ]
+    },
+    {
+      "name": "an exact username wins over the display name of an actor",
+      "account": "user",
+      "config": ["[actors.first]", "username = \"${me}\"", "display_name = \"${other}\"", "token_env = \"VIKUNJA_TOKEN\""],
+      "board": {"tasks": [{"title": "Work", "assignees": ["${me}"]}]},
+      "steps": [
+        {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${other}"]}, "expect": {"changed": {"$exact": ["${other}"]}}},
+        {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${other}"], "mode": "remove"}, "expect": {"changed": {"$exact": ["${other}"]}, "task": {"assignees": {"$exact": [{"username": "${me}"}]}}}}
+      ]
     }
   ]
 }

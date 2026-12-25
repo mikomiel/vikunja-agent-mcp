@@ -92,6 +92,8 @@ Every case gets its own server process, so no case depends on what another one l
 | `after` | The board after the last step, or `"unchanged"` |
 | `faults` | What the fake does wrong; the fields are those of `Fault` in `fake_vikunja.py` |
 | `max_requests`, `not_requested` | Limits on the requests that reach the fake |
+| `more_projects` | How many more projects the fake has, for a list that is too long to read |
+| `more_labels` | The same for labels |
 
 The board always has the project Demo with the identifier `DEMO`, shared with the second person and
 with the bot. In `after`, `inbox` lists the titles in the Inbox, and `users` leaves out the bot.

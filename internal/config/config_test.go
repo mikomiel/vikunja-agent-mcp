@@ -3,6 +3,7 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -140,7 +141,7 @@ func TestActors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := actors.Username("ALEX"); got != "alex" {
+	if got := actors.Usernames("ALEX", nil); !slices.Equal(got, []string{"alex"}) {
 		t.Errorf("a display name gave %q", got)
 	}
 	second, err := actors.Choose("second")
@@ -160,5 +161,39 @@ func TestActors(t *testing.T) {
 	}
 	if _, err := config.NewActors(nil, "nobody", from(nil).Get); err == nil {
 		t.Error("a pin to nobody was accepted")
+	}
+}
+
+func TestUsernames(t *testing.T) {
+	actors, err := config.NewActors(map[string]config.Actor{
+		"first":  {Username: "alex", DisplayName: "sam", TokenEnv: "FIRST"},
+		"second": {Username: "kim", DisplayName: "first", TokenEnv: "SECOND"},
+	}, "", func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, one := range []struct {
+		person   string
+		accounts []string
+		want     []string
+	}{
+		{"sam", []string{"sam"}, []string{"sam"}}, // An account before a display name.
+		{"sam", nil, []string{"alex"}},
+		{"alex", []string{"Alex", "alex"}, []string{"alex"}},
+		{"alex", []string{"Alex"}, []string{"Alex"}}, // The only account of another case.
+		{"alex", []string{"ALEX", "Alex"}, []string{"ALEX", "Alex"}},
+		{"sam", []string{"ALEX"}, []string{"ALEX"}}, // Also for a display name.
+		{"ALEX", []string{"Alex", "alex"}, []string{"Alex", "alex"}},
+		{"first", []string{"First"}, []string{"alex"}},    // The name of an actor before a display name.
+		{"SAM", []string{"sam"}, []string{"alex", "sam"}}, // Another case of two.
+		{"Dana", []string{"dana", "DANA"}, []string{"DANA", "dana"}},
+		{"dana", []string{"Dana", "dana"}, []string{"dana"}},
+		{"Dana", []string{"dana", "bo"}, []string{"dana"}},
+		{"ALEX", []string{"alex"}, []string{"alex"}},
+		{"nobody", nil, []string{"nobody"}},
+	} {
+		if got := actors.Usernames(one.person, one.accounts); !slices.Equal(got, one.want) {
+			t.Errorf("%s among %q: got %q, want %q", one.person, one.accounts, got, one.want)
+		}
 	}
 }

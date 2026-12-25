@@ -187,12 +187,11 @@ func runAssign(ctx context.Context, s *board.Session, in assignArgs) (result ass
 	defer leave()
 	var people []vikunja.User
 	if in.Mode == "remove" { // Somebody can have the task and not see its project any more.
-		for _, one := range current.Assignees {
-			if slices.ContainsFunc(in.Usernames, func(name string) bool { return strings.EqualFold(s.Actors.Username(name), one.Username) }) {
-				people = append(people, one)
-			}
-		}
-	} else if people, err = s.People(ctx, current.ProjectID, in.Usernames); err != nil {
+		people, err = s.Assigned(ctx, current, in.Usernames)
+	} else {
+		people, err = s.People(ctx, current.ProjectID, in.Usernames)
+	}
+	if err != nil {
 		return result, err
 	}
 	var made []string
