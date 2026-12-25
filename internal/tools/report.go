@@ -35,6 +35,7 @@ type fileBugArgs struct {
 	Project     *args.Ref       `json:"project"`
 	DoneWhen    *args.Sentences `json:"done_when"`
 	Parent      *args.Ref       `json:"parent"`
+	Assessment  args.Bool       `json:"assessment"`
 }
 
 type fileBugResult struct {
@@ -59,7 +60,7 @@ var fileBug = tool[fileBugArgs, fileBugResult]{
 	name: "vikunja_file_bug",
 	description: `File one defect that you found and do not fix now.
 
-The title becomes "component: summary", with at most 120 characters. component is the thing that is broken, as a short lowercase name. In Markdown, evidence is what you saw and where, impact is what breaks, fix is what you would do, and found_while is what you were doing. done_when adds 2 to 12 steps to tick off. severity, such as P1, sets the priority and the lane. possible_duplicates names similar open bugs to check.`,
+The title becomes "component: summary", with at most 120 characters. component is the thing that is broken, as a short lowercase name. In Markdown, evidence is what you saw and where, impact is what breaks and fix is what you would do. done_when adds 2 to 12 steps to tick off. assessment=true: nobody has confirmed it. severity, such as P1, sets the priority and the lane.`,
 	run: runFileBug,
 }
 
@@ -92,7 +93,7 @@ func runFileBug(ctx context.Context, s *board.Session, in fileBugArgs) (fileBugR
 	if err != nil {
 		return none, err
 	}
-	labels, err := bugLabels(ctx, s, project.ID, list(in.Labels))
+	labels, err := bugLabels(ctx, s, project.ID, list(in.Labels), bool(in.Assessment))
 	if err != nil {
 		return none, err
 	}
@@ -174,10 +175,10 @@ func bugDescription(in fileBugArgs) (string, error) {
 	return b.String() + "<h3>Done when</h3>" + checklist, err
 }
 
-// bugLabels finds the labels of a new bug. Only the bug label and, on the board, the labels of its
-// allowed list are made when they are not there, so a name that a caller invents does not become a
-// label.
-func bugLabels(ctx context.Context, s *board.Session, projectID int64, extra []string) ([]vikunja.Label, error) {
+// bugLabels finds the labels of a new bug. Only the labels of the server, which are the bug label and
+// that of an assessment, and, on the board, the labels of its allowed list are made when they are not
+// there, so a name that a caller invents does not become a label.
+func bugLabels(ctx context.Context, s *board.Session, projectID int64, extra []string, assessment bool) ([]vikunja.Label, error) {
 	rules := s.Policy.Labels
 	for _, title := range extra {
 		switch values.FoldLabel(title) {
@@ -187,7 +188,15 @@ func bugLabels(ctx context.Context, s *board.Session, projectID int64, extra []s
 			return nil, board.Fail(board.Refused, "the label %q is for a container of other tasks. File the bug without it, and pass parent", title)
 		}
 	}
-	labels, err := s.Labels(ctx, projectID, append([]string{rules.Bug}, extra...))
+	own := []string{rules.Bug}
+	// Naming the label in extra says the same as assessment=true. It is attached before the bug label,
+	// so that no list of bugs shows the bug as confirmed meanwhile, and once: a second label that differs
+	// only in spelling would stay when somebody confirms the bug and removes the first.
+	if assessment || board.HasLabel(extra, rules.Assessment) {
+		own = []string{rules.Assessment, rules.Bug}
+		extra = slices.DeleteFunc(slices.Clone(extra), func(title string) bool { return board.HasLabel(own[:1], title) })
+	}
+	labels, err := s.Labels(ctx, projectID, append(own, extra...))
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +206,7 @@ func bugLabels(ctx context.Context, s *board.Session, projectID int64, extra []s
 	}
 	for _, one := range labels {
 		known := one.ID != 0 || onBoard && len(rules.Allowed) > 0
-		if !known && values.FoldLabel(one.Title) != values.FoldLabel(rules.Bug) {
+		if !known && !board.HasLabel(own, one.Title) {
 			return nil, board.Fail(board.NotFound, "no label %q, and a bug report makes no new ones. Leave it out, or add it afterwards", one.Title)
 		}
 	}
