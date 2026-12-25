@@ -1,11 +1,23 @@
 name: Request a feature
-description: Describe a use case the project could support.
+description: Describe a situation the project could help with.
 labels: [enhancement]
 body:
   - type: textarea
-    id: use_case
+    id: situation
     attributes:
-      label: Use case
-      description: Explain what the agent should be able to do and how to verify it.
+      label: Situation
+      description: What were you or your agent trying to do, and what got in the way?
     validations:
       required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Wanted result
+      description: What should be true afterwards, and how can we check it?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea for a solution
+      description: Optional.
