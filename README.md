@@ -115,6 +115,10 @@ The HTTP transport has two routes for a monitor:
 - The body of a failed `/readyz` is only the code, such as `token` (an actor has no token), `http_401`, `network` or `timeout`. The [log](docs/configuration.md#log) names the setting of the token.
 - The rule about the `Host` header above applies to both routes. A probe of `http://127.0.0.1:8000/healthz` or `http://localhost:8000/healthz` passes it.
 
+## Skill
+
+The server holds a skill: a short text that tells an agent how to file, triage, pick up and close issues with these tools. An MCP client reads it as the resource `skill://vikunja-issues/SKILL.md`, and the server instructions name it. For a client that loads skills from a directory, put [SKILL.md](internal/plugin/skills/vikunja-issues/SKILL.md) into a directory `vikunja-issues` in its skills directory. Take the file of your version: on GitHub, choose the tag that `vikunja-agent-mcp --version` names.
+
 ## Security
 
 - The token decides what the agent can do. Give it only the [permissions the tools need](docs/configuration.md#token-permissions).

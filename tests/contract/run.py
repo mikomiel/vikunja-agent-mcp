@@ -684,6 +684,9 @@ class Runner:
             status = request("POST", server.url, headers, HELLO)[0]
             if status not in step["status"]:
                 raise Failure(f"{at}: answered {status}, expected one of {step['status']}")
+        elif "mcp" in step:
+            answer = server.send(step["mcp"], step.get("params", {}))
+            check(fill(step["expect"], names), answer, f"{at}: {step['mcp']}")
         elif "tools" in step:
             self.snapshot.check_tools(server.tools(), step["tools"] == "with admin")
         else:

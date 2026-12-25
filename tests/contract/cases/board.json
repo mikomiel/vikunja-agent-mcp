@@ -81,6 +81,16 @@
       "after": {"tasks": {"DEMO-1": {"lane": "P1", "priority": 3}}}
     },
     {
+      "name": "a lane that severities share sets the worst priority, and update_task corrects it there",
+      "config": ["[severities.P1]", "priority = 3", "lane = 'Urgent'", "[severities.P2]", "priority = 2", "lane = 'Urgent'"],
+      "board": {"lanes": ["Urgent"], "tasks": [{"title": "Crash", "labels": ["bug"]}]},
+      "steps": [
+        {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "Urgent", "project": "Demo"}, "expect": {"lane": "Urgent", "priority": 3}},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "priority": "P2"}, "expect": {"task": {"priority": 2}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Urgent", "priority": 2}}}
+    },
+    {
       "name": "the policy can keep the lanes of severities for bugs",
       "config": ["project = 'Demo'", "[lanes]", "severity_needs_bug = true", "[severities.P1]", "priority = 3", "lane = 'P1'"],
       "board": {"lanes": ["P1"], "tasks": [{"title": "Idea"}]},
