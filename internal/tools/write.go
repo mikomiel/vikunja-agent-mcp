@@ -36,7 +36,7 @@ type createTaskResult struct {
 	Assignees      *assigneeChange       `json:"assignees,omitempty"`
 	Lane           *stated               `json:"lane,omitzero"`
 	Relations      []relation            `json:"relations,omitempty"`
-	Task           task                  `json:"task"`
+	Task           taskRow               `json:"task"`
 }
 
 // newTask is the body that creates a task. The lane and the people are part of it, so a task is
@@ -166,7 +166,7 @@ func runCreateTask(ctx context.Context, s *board.Session, in createTaskArgs) (cr
 	if err != nil {
 		return result, err
 	}
-	result.Labels, result.Relations, result.Task = finished.labels, wanted, showTask(s, finished.task)
+	result.Labels, result.Relations, result.Task = finished.labels, wanted, confirm(s, finished.task)
 	if lane != nil {
 		result.Lane = cmp.Or(result.Task.Lane, new(stated)) // Vikunja decides where a task that repeats goes.
 	}
@@ -327,7 +327,7 @@ type updateTaskResult struct {
 	Detached  *[]string             `json:"detached,omitzero"`
 	Labels    []board.AttachedLabel `json:"labels,omitzero"`
 	Lane      *stated               `json:"lane,omitzero"`
-	Task      task                  `json:"task"`
+	Task      taskRow               `json:"task"`
 }
 
 var updateTask = tool[updateTaskArgs, updateTaskResult]{
@@ -454,7 +454,7 @@ func runUpdateTask(ctx context.Context, s *board.Session, in updateTaskArgs) (re
 	}
 	step = "read"
 	changed, err := s.TaskByID(ctx, current.ID)
-	result.Task = showTask(s, changed)
+	result.Task = confirm(s, changed)
 	if lane != nil {
 		result.Lane = cmp.Or(result.Task.Lane, new(stated))
 	}

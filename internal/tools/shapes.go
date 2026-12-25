@@ -12,7 +12,8 @@ import (
 	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
 )
 
-// task is one task in full. It states every field, so that a caller sees what is not set.
+// task is one task in full, for vikunja_get_task. It states every field, so that a caller sees what
+// is not set.
 type task struct {
 	ID          int64            `json:"id"`
 	Identifier  string           `json:"identifier"`
@@ -32,8 +33,8 @@ type task struct {
 	Lane        *stated          `json:"lane,omitzero"`
 }
 
-// taskRow is a task in a list. It leaves out what is empty: a list is read for its titles, and
-// what each row repeats fills the context of the caller.
+// taskRow is a task in a list and in the answer to a write. It leaves out what is empty, because what
+// each answer repeats fills the context of the caller.
 type taskRow struct {
 	ID          int64            `json:"id"`
 	Identifier  string           `json:"identifier"`
@@ -98,6 +99,9 @@ func showTask(s *board.Session, from vikunja.Task) task {
 	}
 	return shown
 }
+
+// confirm is the task in the answer to a write: what it has now, as in a list, without its description.
+func confirm(s *board.Session, from vikunja.Task) taskRow { return taskRow(showTask(s, from)) }
 
 func date(stored string) *string {
 	if stored = values.RenderDate(stored); stored == "" {

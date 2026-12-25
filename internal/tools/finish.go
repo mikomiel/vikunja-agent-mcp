@@ -21,9 +21,9 @@ type completeTaskArgs struct {
 }
 
 type completeTaskResult struct {
-	CommentID int64  `json:"comment_id,omitzero"`
-	PR        string `json:"pr,omitempty"`
-	Task      task   `json:"task"`
+	CommentID int64   `json:"comment_id,omitzero"`
+	PR        string  `json:"pr,omitempty"`
+	Task      taskRow `json:"task"`
 }
 
 var completeTask = tool[completeTaskArgs, completeTaskResult]{
@@ -65,23 +65,23 @@ func runCompleteTask(ctx context.Context, s *board.Session, in completeTaskArgs)
 // setDone closes a task or opens it again, after it wrote the reason as a comment. The caller has the
 // turn of the task. An error also names what the call has made before.
 func setDone(ctx context.Context, s *board.Session, current vikunja.Task, done bool, reason string, made ...string,
-) (commentID int64, shown task, err error) {
+) (commentID int64, shown taskRow, err error) {
 	step := "comment"
 	defer func() { err = withComment(commentID, stopped(current, step, made, err)) }()
 	if reason != "" {
 		if commentID, err = s.Comment(ctx, current.ID, reason); err != nil {
-			return 0, task{}, err
+			return 0, taskRow{}, err
 		}
 		made = append(made, step)
 	}
 	step = "done"
 	if err := s.Write(ctx, vikunja.PatchTask.With(current.ID), changes{Done: &done}, nil); err != nil {
-		return commentID, task{}, err
+		return commentID, taskRow{}, err
 	}
 	made = append(made, fmt.Sprintf("done=%t", done))
 	step = "read"
 	changed, err := s.TaskByID(ctx, current.ID)
-	return commentID, showTask(s, changed), err
+	return commentID, confirm(s, changed), err
 }
 
 // checkClosing refuses a lane that would close a task before the tasks below it.
@@ -161,7 +161,7 @@ type assignArgs struct {
 type assignResult struct {
 	RequestedMode string   `json:"requested_mode"`
 	Changed       []string `json:"changed"`
-	Task          task     `json:"task"`
+	Task          taskRow  `json:"task"`
 }
 
 var assign = tool[assignArgs, assignResult]{
@@ -219,6 +219,6 @@ func runAssign(ctx context.Context, s *board.Session, in assignArgs) (result ass
 	step = "read"
 	result.Changed = board.Usernames(people)
 	changed, err := s.TaskByID(ctx, current.ID)
-	result.Task = showTask(s, changed)
+	result.Task = confirm(s, changed)
 	return result, err
 }

@@ -66,10 +66,10 @@ type moveTaskArgs struct {
 }
 
 type moveTaskResult struct {
-	CommentID int64  `json:"comment_id,omitzero"`
-	Lane      stated `json:"lane"`
-	Priority  int    `json:"priority"`
-	Task      task   `json:"task"`
+	CommentID int64   `json:"comment_id,omitzero"`
+	Lane      stated  `json:"lane"`
+	Priority  int     `json:"priority"`
+	Task      taskRow `json:"task"`
 }
 
 var moveTask = tool[moveTaskArgs, moveTaskResult]{
@@ -128,7 +128,7 @@ func runMoveTask(ctx context.Context, s *board.Session, in moveTaskArgs) (moveTa
 	if err != nil {
 		return none, half("read", err)
 	}
-	result.Task = showTask(s, moved)
+	result.Task = confirm(s, moved)
 	result.Lane, result.Priority = *cmp.Or(result.Task.Lane, new(stated)), result.Task.Priority
 	return result, nil
 }

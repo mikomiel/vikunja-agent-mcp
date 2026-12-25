@@ -14,9 +14,10 @@
     },
     {
       "name": "move changes the lane, and the done lane completes the task",
+      "difference": 55,
       "board": {"tasks": [{"title": "Work"}]},
       "steps": [
-        {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "doing", "project": "Demo", "comment": "Started"}, "expect": {"lane": "Doing", "comment_id": {"$any": true}, "priority": 0, "task": {"identifier": "DEMO-1", "done": false}}},
+        {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "doing", "project": "Demo", "comment": "Started"}, "expect": {"lane": "Doing", "comment_id": {"$any": true}, "priority": 0, "task": {"identifier": "DEMO-1", "done": false, "due_date": {"$absent": true}, "percent_done": {"$absent": true}}}},
         {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "Done", "project": "Demo"}, "expect": {"lane": "Done", "comment_id": {"$absent": true}, "task": {"done": true}}},
         {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "Nowhere", "project": "Demo"}, "error": ["Nowhere", "Doing"]}
       ],

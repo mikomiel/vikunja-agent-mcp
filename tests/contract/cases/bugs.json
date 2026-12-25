@@ -14,7 +14,7 @@
         }, "expect": {
           "severity": "P1", "priority": 3, "labels_attached": [{"title": "bug", "created": false}, {"title": "api"}], "lane_move": {"title": "P1"},
           "relations": [{"kind": "parenttask"}, {"kind": "related"}, {"kind": "duplicateof"}], "possible_duplicates": {"$exact": {"status": "no_candidates", "candidates": [], "duplicates_partial": false}},
-          "task": {"identifier": "DEMO-4", "title": "importer: drops the last row", "lane": "P1"}
+          "task": {"identifier": "DEMO-4", "title": "importer: drops the last row", "lane": "P1", "due_date": {"$absent": true}, "assignees": {"$absent": true}}
         }}
       ],
       "after": {"tasks": {"DEMO-4": {
@@ -458,9 +458,10 @@
     },
     {
       "name": "resolve records the reason and closes the bug, and reopens it",
+      "difference": 55,
       "board": {"tasks": [{"title": "importer: crash", "labels": ["bug"]}]},
       "steps": [
-        {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "Buffer flushed"}, "expect": {"resolution_kind": "fixed", "comment_id": {"$any": true}, "relations": [], "task": {"done": true}}},
+        {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "Buffer flushed"}, "expect": {"resolution_kind": "fixed", "comment_id": {"$any": true}, "relations": [], "task": {"done": true, "due_date": {"$absent": true}, "assignees": {"$absent": true}}}},
         {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "Still happens", "reopen": true}, "expect": {"pr": null, "task": {"done": false}}},
         {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "x", "resolution_kind": "forgotten"}, "error": ["forgotten"]},
         {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "x", "resolution_kind": "duplicate"}, "error": ["duplicate_of"]}
