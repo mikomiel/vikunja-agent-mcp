@@ -27,12 +27,60 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Build the linux/amd64 wheel and run the program from it
+      - name: Build the wheels for Linux and Windows
         run: |
           # The tag exists only on this runner. Go reads the program version from it.
           git tag v0.0.1
-          python3 scripts/build_wheels.py --only linux/amd64 0.0.1 "$RUNNER_TEMP/dist"
+          for platform in linux/amd64 windows/amd64 windows/arm64; do
+            python3 scripts/build_wheels.py --only "$platform" 0.0.1 "$RUNNER_TEMP/dist"
+          done
+      # Not `release-*`: that is the name of the files of a release.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: checked-windows-wheels
+          path: ${{ runner.temp }}/dist/*-win_*.whl
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+      - name: Run the program from the linux/amd64 wheel
+        run: |
           python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check --no-index "$RUNNER_TEMP"/dist/*.whl
+          "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check --no-index \
+            "$RUNNER_TEMP"/dist/*-manylinux_*_x86_64.whl
           printed="$("$RUNNER_TEMP/venv/bin/vikunja-agent-mcp" --version)"
           test "$printed" = "vikunja-agent-mcp 0.0.1"
+
+  # The last step runs the same script as the job `platforms` in release.yml, so that a
+  # fault in it on Windows shows before a release. Change both together.
+  windows:
+    needs: wheel
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            arch: amd64
+          - runner: windows-11-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: checked-windows-wheels
+          path: dist/
+      - name: Install the wheel in a clean environment and run it
+        shell: bash
+        env:
+          VERSION: 0.0.1
+          WHEEL_OS: win
+          ARCH: ${{ matrix.arch }}
+        run: |
+          python=python3 programs="$RUNNER_TEMP/venv/bin"
+          if [ "$RUNNER_OS" = Windows ]; then python=python programs="$RUNNER_TEMP/venv/Scripts"; fi
+          "$python" -m venv "$RUNNER_TEMP/venv"
+          "$programs/pip" install --disable-pip-version-check --no-index \
+            dist/*-"$WHEEL_OS"_*"$ARCH".whl
+          printed="$("$programs/vikunja-agent-mcp" --version)"
+          test "$printed" = "vikunja-agent-mcp $VERSION"
