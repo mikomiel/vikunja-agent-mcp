@@ -405,7 +405,7 @@
         {"tool": "vikunja_create_task", "args": {"title": "Two", "project": "Demo"}, "error": ["id"], "expect": {"code": "incomplete"}},
         {"tool": "vikunja_create_task", "args": {"title": "Two", "project": "Sheds", "create_project_if_missing": true}, "error": ["id"], "expect": {"code": "incomplete"}},
         {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "error": ["numeric id"], "expect": {"code": "incomplete"}},
-        {"tool": "vikunja_whoami", "expect": {"projects_visible": 1003, "board": {"visible": false}}}
+        {"tool": "vikunja_whoami", "expect": {"projects_visible": 1003, "board": {"visible": null, "problem": {"$contains": "cannot read all projects"}}}}
       ],
       "not_requested": ["/projects/${Demo}/tasks"]
     },
