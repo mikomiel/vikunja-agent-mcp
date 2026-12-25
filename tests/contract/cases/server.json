@@ -4,6 +4,15 @@
     {"name": "the tools are those of tools.json", "account": "user", "steps": [{"tools": "without admin"}]},
     {"name": "the admin tools are there when they are enabled", "account": "user", "admin": true, "steps": [{"tools": "with admin"}]},
     {
+      "name": "the skill is a resource",
+      "difference": 59,
+      "account": "user",
+      "steps": [
+        {"mcp": "resources/list", "expect": {"resources": {"$exact": [{"uri": "skill://vikunja-issues/SKILL.md", "name": "vikunja-issues", "mimeType": "text/markdown", "size": {"$any": true}, "description": {"$contains": "Vikunja"}}]}}},
+        {"mcp": "resources/read", "params": {"uri": "skill://vikunja-issues/SKILL.md"}, "expect": {"contents": {"$exact": [{"uri": "skill://vikunja-issues/SKILL.md", "mimeType": "text/markdown", "text": {"$contains": "vikunja_file_bug"}}]}}}
+      ]
+    },
+    {
       "name": "whoami names the account and never shows the token",
       "steps": [{"tool": "vikunja_whoami", "expect": {"actor": {"$any": true}, "vikunja_username": "${me}", "display_name": {"$any": true}, "secret_key": "VIKUNJA_TOKEN", "token_source": "environment", "token_length": {"$any": true}, "projects_visible": {"$any": true}, "vikunja_url": "${vikunja}"}}]
     },

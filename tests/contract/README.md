@@ -109,6 +109,7 @@ Its tasks are `DEMO-1`, `DEMO-2` and so on, in the order of the list. Descriptio
   looks at the other fields of the error, such as `code`. The texts are codes, identifiers and names from the call,
   so that a server can choose its own wording.
 - `within` limits the seconds that the call may take.
+- `mcp` with a method and `params` sends another MCP request, which must succeed; `expect` looks at its result.
 - `api` with a method, a path and a body changes the board directly, as another client would.
 - `http` sends an `initialize` request with these headers changed (`null` removes one); `status`
   lists the accepted answers.
