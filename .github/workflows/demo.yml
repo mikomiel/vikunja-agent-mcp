@@ -1,0 +1,86 @@
+# Runs the demo of examples/demo on a normal Docker host, as its README says.
+name: demo
+
+on:
+  pull_request:
+    paths:
+      - examples/demo/**
+      - scripts/seed_vikunja.py
+      - cmd/**
+      - internal/**
+      - go.mod
+      - go.sum
+      - .github/workflows/demo.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  demo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Build the server
+        env:
+          GOTOOLCHAIN: local
+          GOFLAGS: -mod=readonly
+          CGO_ENABLED: "0"
+        run: go build -o "$RUNNER_TEMP/vikunja-agent-mcp" ./cmd/vikunja-agent-mcp
+      - name: Start the demo
+        run: docker compose -f examples/demo/compose.yaml up -d
+      - name: Seed it
+        run: python3 examples/demo/seed.py --server "$RUNNER_TEMP/vikunja-agent-mcp"
+      - name: Call the server as the generated client config says
+        run: |
+          python3 - <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, "tests/contract")
+          import run  # The stdio client of the contract cases.
+
+          generated = Path("examples/demo/.generated")
+          run.SECRETS.add((generated / "token").read_text().strip())
+          config = json.loads((generated / "mcp.json").read_text())
+          entry = config["mcpServers"]["vikunja-demo"]
+          with run.Server([entry["command"]], entry["env"], http=False) as server:
+              server.initialize()
+              who, failed = server.call("vikunja_whoami", {})
+              account = who.get("account", {})
+              assert not failed, run.hide(json.dumps(who))
+              assert (account.get("username"), account.get("kind")) == ("bot-demo", "bot"), account
+              bugs, failed = server.call("vikunja_list_bugs", {})
+              assert not failed, run.hide(json.dumps(bugs))
+              # Seven bugs: one is in progress and one is blocked, so five are ready.
+              counts = bugs.get("total"), bugs.get("skipped_total")
+              assert counts == (5, 2), counts
+          print("PASS: the bot account and the bugs are as expected")
+          PY
+      - name: Seed again and expect a refusal
+        run: |
+          if out=$(python3 examples/demo/seed.py --server "$RUNNER_TEMP/vikunja-agent-mcp" 2>&1); then
+            echo "the second seed did not refuse"; exit 1
+          fi
+          echo "$out"
+          grep -q "it was seeded before" <<< "$out"
+      - name: Show the logs of the containers
+        if: failure()
+        run: docker compose -f examples/demo/compose.yaml logs --no-color
+      - name: Clean up
+        if: always()
+        run: |
+          docker compose -f examples/demo/compose.yaml down
+          rm -rf examples/demo/.generated

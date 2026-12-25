@@ -1,0 +1,28 @@
+# Board rules of the demo. docs/configuration.md explains each key.
+project = "Demo"
+instructions = "This is a demo board with invented data. File a defect that you find and do not fix now."
+
+[labels]
+bug = "bug"
+epic = "epic"
+deferred = "backlog"
+assessment = "assessment"
+allowed = ["bug", "epic", "backlog", "assessment", "docs", "feature"]
+
+[lanes]
+in_progress = "Doing"
+blocking = ["On hold"]
+
+# A table of severities replaces the default one, so it names all four.
+[severities.P0]
+priority = 4
+lane = "Urgent"
+
+[severities.P1]
+priority = 3
+
+[severities.P2]
+priority = 2
+
+[severities.P3]
+priority = 1
