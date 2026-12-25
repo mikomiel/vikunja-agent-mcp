@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.0](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.1.0...v0.2.0) (2026-12-25)
+
+
+### Features
+
+* add health and readiness routes and log failures by who has to act ([#58](https://github.com/mikomiel/vikunja-agent-mcp/issues/58)) ([af79dee](https://github.com/mikomiel/vikunja-agent-mcp/commit/af79dee6b812e81eda1e81016574e94f4f540a68)), closes [#43](https://github.com/mikomiel/vikunja-agent-mcp/issues/43) [#44](https://github.com/mikomiel/vikunja-agent-mcp/issues/44)
+* refuse a task update when the task changed since it was read ([#59](https://github.com/mikomiel/vikunja-agent-mcp/issues/59)) ([27656fe](https://github.com/mikomiel/vikunja-agent-mcp/commit/27656feab6ca91b6b74ca7e36a89b54d729e69eb))
+
+
+### Bug Fixes
+
+* take no other account, and find a project by id on long lists ([#63](https://github.com/mikomiel/vikunja-agent-mcp/issues/63)) ([e638fd5](https://github.com/mikomiel/vikunja-agent-mcp/commit/e638fd52dc11f7d3841cc4d4af7e66a8631269ad)), closes [#36](https://github.com/mikomiel/vikunja-agent-mcp/issues/36) [#47](https://github.com/mikomiel/vikunja-agent-mcp/issues/47)
+
 ## 0.1.0 (2026-12-24)
 
 

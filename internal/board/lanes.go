@@ -23,12 +23,16 @@ type Lane struct {
 
 // Kanban returns the kanban view of a project.
 func (s *Session) Kanban(ctx context.Context, projectID int64) (vikunja.View, error) {
+	if s.kanbanOf == projectID && s.kanban.ID != 0 {
+		return s.kanban, nil
+	}
 	views, err := vikunja.ReadAll[vikunja.View](ctx, s.Call, vikunja.ListViews.With(projectID), nil)
 	if err != nil {
 		return vikunja.View{}, err
 	}
 	for _, one := range views {
 		if one.ViewKind == "kanban" {
+			s.kanban, s.kanbanOf = one, projectID
 			return one, nil
 		}
 	}

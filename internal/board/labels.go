@@ -17,11 +17,15 @@ import (
 // search of Vikunja finds when they are too many to read. What that search does not find is not known
 // to be missing, and it may leave out a label in another spelling, so only an exact title counts then.
 func (s *Session) KnownLabels(ctx context.Context, titles ...string) ([]vikunja.Label, error) {
+	if s.labels != nil {
+		return s.labels, nil
+	}
 	all, whole, err := vikunja.ReadMost[vikunja.Label](ctx, s.Call, vikunja.ListLabels, nil)
 	if err != nil {
 		return nil, err
 	}
 	if whole {
+		s.labels = all
 		return all, nil
 	}
 	var known []vikunja.Label

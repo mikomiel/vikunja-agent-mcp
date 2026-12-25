@@ -514,6 +514,13 @@
       "board": {"tasks": [{"title": "importer: crash", "labels": ["bug"], "relations": {"subtask": ["Part"]}}, {"title": "Part"}]},
       "steps": [{"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-1", "resolution": "Done"}, "error": ["EPIC_OPEN_SUBTASKS", "DEMO-2"]}],
       "after": "unchanged"
+    },
+    {
+      "name": "filing a bug reads the labels and the views once",
+      "board": {"lanes": ["P2"], "tasks": [{"title": "importer: the upload stops", "labels": ["bug"]}]},
+      "steps": [{"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "the upload stops with a timeout", "severity": "P2", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo"},
+        "expect": {"lane_move": {"title": "P2"}, "possible_duplicates": {"status": "ok", "candidates": [{"identifier": "DEMO-1", "lane": "To-Do"}]}, "task": {"identifier": "DEMO-2", "lane": "P2"}}}],
+      "max_requests": 9
     }
   ]
 }
