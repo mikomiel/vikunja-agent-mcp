@@ -88,6 +88,7 @@
     },
     {
       "name": "ready work leaves out blocked tasks, tasks in progress and epics",
+      "difference": 54,
       "config": ["[lanes]", "in_progress = 'In Progress'"],
       "board": {"lanes": ["In Progress"], "tasks": [
         {"title": "Free"},
@@ -99,11 +100,15 @@
         {"tool": "vikunja_list_tasks", "args": {"project": "Demo", "ready_only": true}, "expect": {
           "count": 1, "tasks": [{"identifier": "DEMO-1"}],
           "skipped_blocked": [
-            {"identifier": "DEMO-2", "lane": "To-Do", "blocked_by": ["DEMO-1"]},
-            {"identifier": "DEMO-3", "lane": "In Progress", "blocked_by": []},
-            {"identifier": "DEMO-4", "reason": {"$contains": "EPIC_CONTAINER"}}
+            {"identifier": "DEMO-2", "title": "Waits", "lane": "To-Do", "blocked_by": ["DEMO-1"]},
+            {"identifier": "DEMO-3", "title": "Taken", "lane": "In Progress", "blocked_by": []},
+            {"identifier": "DEMO-4", "title": "Container", "reason": {"$contains": "EPIC_CONTAINER"}}
           ]
-        }}
+        }},
+        {"tool": "vikunja_list_tasks", "args": {"project": "Demo"}, "expect": {"tasks": [
+          {"identifier": "DEMO-1", "blocked_by": {"$absent": true}},
+          {"identifier": "DEMO-2", "blocked_by": {"$exact": ["DEMO-1"]}}
+        ]}}
       ]
     },
     {
@@ -174,7 +179,7 @@
       "difference": 33,
       "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
       "board": {
-        "tasks": [{"title": "Waits"}],
+        "tasks": [{"title": "Waits", "labels": ["bug"]}],
         "projects": [
           {
             "title": "Garden",
@@ -195,6 +200,8 @@
             "skipped_blocked": {"$exact": [{"identifier": "DEMO-1", "blocked_by": {"$exact": [{"$contains": "1 outside"}]}}]}
           }
         },
+        {"tool": "vikunja_list_tasks", "expect": {"tasks": {"$exact": [{"identifier": "DEMO-1", "blocked_by": {"$exact": [{"$contains": "1 outside"}]}}]}}},
+        {"tool": "vikunja_list_bugs", "args": {"ready_only": false}, "expect": {"bugs": {"$exact": [{"identifier": "DEMO-1", "blocked_by": {"$exact": [{"$contains": "1 outside"}]}}]}}},
         {
           "tool": "vikunja_get_task",
           "args": {"task_id": "DEMO-1"},

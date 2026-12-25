@@ -142,7 +142,7 @@
         "total_pages": "integer",
         "truncated": "boolean",
         "filter": "string",
-        "tasks": "Task[]",
+        "tasks": "TaskRow[]",
         "skipped_blocked": "Skipped[]"
       }
     },
@@ -423,7 +423,7 @@
         "project": {"types": ["integer", "null", "string"], "default": null},
         "page": {"types": ["integer"], "default": 1},
         "limit": {"types": ["integer"], "default": 50},
-        "ready_only": {"types": ["boolean"], "default": false},
+        "ready_only": {"types": ["boolean"], "default": true},
         "search": {"types": ["null", "string"], "default": null}
       },
       "result": {
@@ -439,7 +439,8 @@
         "by_severity_partial": "boolean",
         "stale_in_progress": "integer",
         "bugs": "Bug[]",
-        "skipped_blocked": "Skipped[]"
+        "skipped_blocked": "Skipped[]",
+        "skipped_total": "integer"
       }
     },
     "vikunja_resolve_bug": {
@@ -467,6 +468,7 @@
     "Account": ["id", "username", "kind", "owner_id"],
     "PolicyBoard": ["name", "visible", "problem"],
     "Task": ["id", "title", "done", "project_id", "due_date", "start_date", "priority", "percent_done", "repeat_after", "labels", "assignees", "reminders", "identifier", "url", "description", "lane"],
+    "TaskRow": ["id", "title", "done", "project_id", "due_date", "start_date", "priority", "percent_done", "repeat_after", "labels", "assignees", "reminders", "identifier", "url", "description", "lane", "blocked_by"],
     "TaskRef": ["id", "identifier", "title"],
     "TeamRef": ["id", "name"],
     "Project": ["id", "title", "identifier", "description", "owner", "parent_project_id", "is_archived", "is_favorite"],
@@ -478,13 +480,13 @@
     "AttachedLabel": ["id", "title", "created"],
     "AssigneeChange": ["mode", "usernames"],
     "Relation": ["task_id", "other_task_id", "kind", "inverse_on_other_task"],
-    "Skipped": ["identifier", "lane", "blocked_by", "reason"],
+    "Skipped": ["identifier", "title", "lane", "blocked_by", "reason"],
     "ChecklistItem": ["index", "text", "checked"],
     "Comment": ["id", "author", "comment", "created", "updated"],
     "LaneMove": ["title", "bucket_id", "error"],
     "PossibleDuplicates": ["status", "candidates", "duplicates_partial"],
     "SimilarTask": ["id", "identifier", "title", "lane", "score"],
     "SimilarPair": ["a", "b", "score"],
-    "Bug": ["id", "identifier", "title", "component", "severity", "done", "labels", "url", "lane", "age_days", "last_activity_days", "description"]
+    "Bug": ["id", "identifier", "title", "component", "severity", "done", "labels", "url", "lane", "blocked_by", "age_days", "last_activity_days", "description"]
   }
 }

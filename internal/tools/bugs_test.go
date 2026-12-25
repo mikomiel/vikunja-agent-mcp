@@ -38,14 +38,33 @@ func TestListBugsSaysThatTheBoardIsLonger(t *testing.T) {
 			page(`{"id":3,"title":"Demo","identifier":"DEMO"}`, 1)
 		}
 	})
-	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_list_bugs", Arguments: map[string]any{"project": 3, "limit": 5, "page": 4}})
-	if err != nil || result.IsError {
-		t.Fatalf("%v: %+v", err, result)
+	list := func(arguments map[string]any) string {
+		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_list_bugs", Arguments: arguments})
+		if err != nil || result.IsError {
+			t.Fatalf("%v: %+v", err, result)
+		}
+		return result.Content[0].(*mcp.TextContent).Text
 	}
-	text := result.Content[0].(*mcp.TextContent).Text
+	text := list(map[string]any{"project": 3, "limit": 5, "page": 4, "ready_only": false})
 	for _, part := range []string{`"count":5`, `"total":1000`, `"truncated":true`, `"by_severity_partial":true`, `"P1":1000`, `"stale_in_progress":1000`} {
 		if !strings.Contains(text, part) {
 			t.Errorf("%s is missing in %s", part, text)
+		}
+	}
+	// Every bug of this board is in progress, so none is ready. The answer names only some of them.
+	text = list(map[string]any{"project": 3})
+	for _, part := range []string{`"count":0`, `"total":0`, `"skipped_total":1000`} {
+		if !strings.Contains(text, part) {
+			t.Errorf("%s is missing in %s", part, text)
+		}
+	}
+	if named := strings.Count(text, `"reason"`) + strings.Count(text, `"blocked_by"`); named != 10 {
+		t.Errorf("%d skipped bugs are named, want 10", named)
+	}
+	// All have the same priority, so the worst are the first ones that Vikunja gives.
+	for _, part := range []string{`"identifier":"DEMO-1"`, `"identifier":"DEMO-10"`} {
+		if !strings.Contains(text, part) {
+			t.Errorf("%s is not named in %s", part, text)
 		}
 	}
 }

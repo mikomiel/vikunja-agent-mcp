@@ -35,14 +35,21 @@ type listTasksArgs struct {
 type listTasksResult struct {
 	Count int `json:"count"`
 	vikunja.Meta
-	Filter string    `json:"filter,omitempty"`
-	Tasks  []taskRow `json:"tasks"`
+	Filter string       `json:"filter,omitempty"`
+	Tasks  []listedTask `json:"tasks"`
 	// SkippedBlocked is only there for ready_only.
 	SkippedBlocked *[]skipped `json:"skipped_blocked,omitzero"`
 }
 
+// listedTask is a row of the list, with the open tasks that block it.
+type listedTask struct {
+	taskRow
+	BlockedBy []string `json:"blocked_by,omitempty"`
+}
+
 type skipped struct {
 	Identifier string   `json:"identifier"`
+	Title      string   `json:"title"`
 	Lane       string   `json:"lane,omitempty"`
 	BlockedBy  []string `json:"blocked_by"`
 	Reason     string   `json:"reason,omitempty"`
@@ -50,7 +57,7 @@ type skipped struct {
 
 var listTasks = tool[listTasksArgs, listTasksResult]{
 	name: "vikunja_list_tasks",
-	description: `List tasks, in all projects or in one. Rows leave out empty fields, and never have the description, lane, relations or checklist: vikunja_get_task has them.
+	description: `List tasks, in all projects or in one. Rows leave out empty fields. blocked_by names open blockers; the description, lane, other relations and checklist are in vikunja_get_task.
 
 filter takes the syntax of Vikunja, such as "priority >= 3", and is combined with the other arguments. parent lists the subtasks of a task, also those in other projects.
 
@@ -61,7 +68,7 @@ ready_only leaves out what nobody can take now: blocked tasks, tasks in progress
 }
 
 func runListTasks(ctx context.Context, s *board.Session, in listTasksArgs) (listTasksResult, error) {
-	none := listTasksResult{Tasks: []taskRow{}}
+	none := listTasksResult{Tasks: []listedTask{}}
 	page, limit, err := limits(in.Page, in.Limit)
 	if err != nil {
 		return none, err
@@ -114,17 +121,19 @@ func runListTasks(ctx context.Context, s *board.Session, in listTasksArgs) (list
 	if err != nil {
 		return none, orFewer(err, limit)
 	}
-	result := listTasksResult{Meta: found.Meta, Filter: query.Get("filter"), Tasks: []taskRow{}}
+	result := listTasksResult{Meta: found.Meta, Filter: query.Get("filter"), Tasks: []listedTask{}}
 	left := []skipped{}
 	for _, one := range found.Rows {
-		if in.ReadyOnly {
+		if bool(in.ReadyOnly) && !one.Done {
 			if why := notReady(s, one, laneOf(one, kanban.ID), text(in.Label), pinned); why != nil {
 				left = append(left, *why)
 				continue
 			}
 		}
 		one.Buckets = nil
-		result.Tasks = append(result.Tasks, taskRow(showTask(s, one)))
+		row := listedTask{taskRow: taskRow(showTask(s, one))}
+		row.BlockedBy, _ = openTasks(one, "blocked", pinned)
+		result.Tasks = append(result.Tasks, row)
 	}
 	if in.ReadyOnly {
 		result.SkippedBlocked = &left
@@ -208,7 +217,7 @@ func notReady(s *board.Session, task vikunja.Task, lane, asked string, pinned *v
 	if strings.HasPrefix(name, "#") { // Of a project without an identifier: another one has the same, and no tool takes it.
 		name = fmt.Sprint(task.ID)
 	}
-	why := skipped{Identifier: name, Lane: lane, BlockedBy: append([]string{}, blockers...)}
+	why := skipped{Identifier: name, Title: task.Title, Lane: lane, BlockedBy: append([]string{}, blockers...)}
 	epic := s.Policy.Labels.Epic
 	switch {
 	case len(why.BlockedBy) > 0 || s.NotReady(lane):

@@ -312,7 +312,8 @@ func TestInstructionsKeepTheSharedRules(t *testing.T) {
 }
 
 // Every request of a client can carry all definitions, so they have a recorded limit. Raise a
-// limit only with the reason in the pull request.
+// limit only with the reason in the pull request. The goal of 15,000 is for the default set; with
+// two actors, every definition also states actor as required.
 func TestDefinitionsStaySmall(t *testing.T) {
 	two := map[string]config.Actor{"alex": {TokenEnv: "A"}, "sam": {TokenEnv: "B"}}
 	for name, one := range map[string]struct {
@@ -321,7 +322,7 @@ func TestDefinitionsStaySmall(t *testing.T) {
 		limit  int
 	}{
 		"default":    {limit: 15_000},
-		"two actors": {actors: two, limit: 15_000},
+		"two actors": {actors: two, limit: 15_250},
 		"with admin": {admin: true, limit: 17_000},
 	} {
 		session := logged(t, one.actors, slog.DiscardHandler, http.NotFound,
