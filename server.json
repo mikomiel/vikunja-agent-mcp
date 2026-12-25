@@ -1,0 +1,36 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.mikomiel/vikunja-agent-mcp",
+  "title": "Vikunja Agent",
+  "description": "Issue workflow for coding agents on Vikunja: ready queue, bug filing, closing with evidence",
+  "repository": {
+    "url": "https://github.com/mikomiel/vikunja-agent-mcp",
+    "source": "github"
+  },
+  "version": "@VERSION@",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "vikunja-agent-mcp",
+      "version": "@VERSION@",
+      "runtimeHint": "uvx",
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        { "name": "VIKUNJA_URL", "description": "Address of your Vikunja", "isRequired": true },
+        { "name": "VIKUNJA_TOKEN", "description": "Vikunja API token", "isRequired": true, "isSecret": true },
+        { "name": "VIKUNJA_USERNAME", "description": "Vikunja username of the person the agent works for" }
+      ]
+    },
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/mikomiel/vikunja-agent-mcp:@VERSION@",
+      "runtimeHint": "docker",
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        { "name": "VIKUNJA_URL", "description": "Address of your Vikunja, not localhost", "isRequired": true },
+        { "name": "VIKUNJA_TOKEN", "description": "Vikunja API token", "isRequired": true, "isSecret": true },
+        { "name": "VIKUNJA_USERNAME", "description": "Vikunja username of the person the agent works for" }
+      ]
+    }
+  ]
+}
