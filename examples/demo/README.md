@@ -6,7 +6,7 @@ The demo is for your own machine only. Vikunja listens on `127.0.0.1`, its datab
 
 ## You need
 
-- Linux or macOS, on x86-64 or arm64: the PyPI package holds the program for these only (for other platforms see [Other ways to install](../../README.md#other-ways-to-install))
+- Linux or macOS, on x86-64 or arm64. We have not tried the demo on Windows
 - Docker with `docker compose`, or Podman with `podman compose` (which needs `docker-compose` or `podman-compose` installed)
 - Python 3.12 or later, for the seed script (standard library only)
 - git and [uv](https://docs.astral.sh/uv/) (or pipx)
