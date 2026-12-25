@@ -1,0 +1,11 @@
+name: Ask a question
+description: Ask about using or changing the project.
+labels: [question]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: This issue is public. Remove tokens, host names and private task text.
+    validations:
+      required: true
