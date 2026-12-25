@@ -109,6 +109,8 @@ username = "sam"
 token_file = "/run/secrets/vikunja_sam"
 ```
 
+`instructions` is what an agent has to know about this board, such as which `actor` to use. The server puts it after three short sentences of its own and before its other rules for every tool. Some clients read only the first 512 characters of the instructions, so keep the text within 400 characters. The server does not cut a longer one.
+
 In `[severities.<name>]`, `priority` is required and `lane` is optional. Without a `[severities]` table the severities are `P0` to `P3` with priorities 4 to 1. A table of your own replaces all of them, and each severity needs its own priority from 1 to 5. The name of a severity cannot be a number. In `priority`, a severity named `high` wins over the `high` of Vikunja.
 
 A lane whose title is the name of a severity, or its `lane`, is the lane of that severity, and a task that a call puts there gets its priority. With `lanes.severity_needs_bug`, a call cannot put a task without the bug label into such a lane of the board. Vikunja puts each new task into the default lane of its board, so this rule cannot protect a severity that has the default lane.
