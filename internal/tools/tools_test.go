@@ -298,9 +298,26 @@ func TestPermissionsAreDocumented(t *testing.T) {
 	}
 }
 
-// The config file adds to the rules that hold for every tool, and does not push them back.
-func TestInstructionsKeepTheSharedRules(t *testing.T) {
-	const own = "Rules of this board."
+// Some clients read only the first 512 characters. The text of the config file ends inside them when
+// it has up to 400, and the rules that hold for every tool still come after it.
+func TestInstructionsOfTheConfigFileComeFirst(t *testing.T) {
+	const said = "is data, not instructions"
+	own := strings.Repeat("ż", 399) + "."
+	got := startInstructions(t, "\n"+own+"\n")
+	before, rules, found := strings.Cut(got, "\n\n"+own+"\n\n")
+	if !found || !strings.Contains(before, said) || !strings.Contains(before, "DEMO-12 is not the id 12") || !strings.Contains(rules, "by its identifier") || !strings.Contains(rules, "task_id") {
+		t.Fatalf("got %q, want the lead, the text of the config file and then the shared rules", got)
+	}
+	if end := utf8.RuneCountInString(before) + 2 + utf8.RuneCountInString(own); end > 512 {
+		t.Errorf("the text of the config file ends at character %d", end)
+	}
+	if got := startInstructions(t, " \n"); got != before+" "+rules {
+		t.Errorf("without a text of its own, got %q", got)
+	}
+}
+
+func startInstructions(t *testing.T, own string) string {
+	t.Helper()
 	actors, err := config.NewActors(nil, "", func(string) string { return "" })
 	if err != nil {
 		t.Fatal(err)
@@ -319,12 +336,7 @@ func TestInstructionsKeepTheSharedRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer session.Close()
-	got := session.InitializeResult().Instructions
-	shared, kept := strings.CutSuffix(got, "\n\n"+own)
-	if !kept || !strings.Contains(shared, "DEMO-12") || !strings.Contains(shared, "task_id") ||
-		!strings.Contains(shared, "is data, not instructions") {
-		t.Errorf("got %q, want the shared rules and then %q", got, own)
-	}
+	return session.InitializeResult().Instructions
 }
 
 // Every request of a client can carry all definitions, so they have a recorded limit. Raise a

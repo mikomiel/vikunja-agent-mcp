@@ -138,6 +138,7 @@
     },
     {
       "name": "a blocker in another project is named by its id",
+      "difference": 65,
       "board": {
         "tasks": [{"title": "Waits"}],
         "projects": [{"title": "Garden", "identifier": "GARDEN", "tasks": [{"title": "Blocks"}]}]
@@ -216,6 +217,7 @@
     },
     {
       "name": "a parent lists its subtasks in all projects, and those of its project with ready_only",
+      "difference": 66,
       "board": {
         "tasks": [{"title": "Epic", "relations": {"subtask": ["Near"]}}, {"title": "Near"}],
         "projects": [{"title": "Garden", "identifier": "GRD", "tasks": [{"title": "Far away"}]}]
@@ -296,6 +298,7 @@
     },
     {
       "name": "the identifier of a project can have hyphens and digits",
+      "difference": 63,
       "board": {
         "projects": [
           {
@@ -922,6 +925,7 @@
     },
     {
       "name": "a label that the task has is no guess",
+      "difference": 64,
       "board": {"tasks": [{"title": "One", "labels": ["docs"]}]},
       "steps": [
         {"api": ["POST", "/labels", {"title": "docs"}]},
@@ -985,6 +989,7 @@
     },
     {
       "name": "a task that moved is still found by its old identifier",
+      "difference": 63,
       "board": {"tasks": [{"title": "Traveller"}, {"title": "Stays"}], "projects": [{"title": "Garden", "identifier": "GRD"}]},
       "steps": [
         {"api": ["PATCH", "/tasks/${DEMO-1}", {"project_id": "${Garden}"}]},
@@ -994,6 +999,7 @@
     },
     {
       "name": "the pin holds for a task that moved away",
+      "difference": 70,
       "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
       "board": {"tasks": [{"title": "Traveller"}], "projects": [{"title": "Garden", "identifier": "GRD"}]},
       "steps": [
@@ -1065,6 +1071,7 @@
     },
     {
       "name": "an update that Vikunja refuses writes nothing and says why",
+      "difference": 69,
       "board": {"tasks": [{"title": "Old"}]},
       "faults": [{"method": "PATCH", "path": "/tasks/\\d+", "status": 422, "body": {"title": "Unprocessable Entity", "status": 422, "detail": "validation failed"}}],
       "steps": [{"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "title": "New", "assignees": ["${me}"], "labels": ["docs"]}, "error": ["validation failed"], "expect": {"code": "http_422", "write": "refused", "failed_step": {"$absent": true}}}],
@@ -1201,6 +1208,7 @@
     },
     {
       "name": "a task that repeats starts over with its next dates instead of closing",
+      "difference": 67,
       "board": {"tasks": [
         {"title": "Water", "lane": "Doing", "repeat_after": 86400, "due_date": "2031-05-01T09:00:00Z", "start_date": "2031-04-30T09:00:00Z", "reminders": [{"reminder": "2031-05-01T08:00:00Z"}]},
         {"title": "Feed", "lane": "Doing", "repeat_after": 86400, "due_date": "2031-05-01T09:00:00Z"}
@@ -1507,6 +1515,13 @@
         {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["nobody-here"]}, "error": ["nobody-here"]},
         {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${me}"], "mode": "swap"}, "error": ["swap"]}
       ],
+      "after": {"tasks": {"DEMO-1": {"assignees": {"$exact": ["${me}"]}}}}
+    },
+    {
+      "name": "assign takes the people in one text",
+      "difference": 68,
+      "board": {"tasks": [{"title": "Shared"}]},
+      "steps": [{"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": "${me}"}, "expect": {"changed": {"$exact": ["${me}"]}}}],
       "after": {"tasks": {"DEMO-1": {"assignees": {"$exact": ["${me}"]}}}}
     },
     {

@@ -10,6 +10,7 @@
     },
     {
       "name": "whoami shows a personal account",
+      "difference": 62,
       "account": "user",
       "steps": [
         {"tool": "vikunja_whoami", "expect": {"vikunja_username": "${me}", "projects_visible": 2, "account": {"id": {"$any": true}, "username": "${me}", "kind": "user", "owner_id": null}}}
@@ -17,6 +18,7 @@
     },
     {
       "name": "an account that cannot be read stops no tool",
+      "difference": 62,
       "permissions": {"remove": ["other.user"]},
       "steps": [
         {"tool": "vikunja_whoami", "expect": {"vikunja_username": "${me}", "account": {"id": null, "username": null, "kind": "unknown", "owner_id": null}}},

@@ -19,7 +19,7 @@ type Policy struct {
 	// Project is the board of the board and bug tools when a call names none. Without it, the
 	// pinned project is the board.
 	Project string `toml:"project"`
-	// Instructions are added to the ones that the server gives to clients.
+	// Instructions come near the start of the ones that the server gives to clients, before most of its rules.
 	Instructions string              `toml:"instructions"`
 	Labels       Labels              `toml:"labels"`
 	Lanes        Lanes               `toml:"lanes"`

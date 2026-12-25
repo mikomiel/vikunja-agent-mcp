@@ -1,7 +1,7 @@
 {
   "about": "The tool list, the account, projects, the project pin, failures of Vikunja and the HTTP transport.",
   "cases": [
-    {"name": "the tools are those of tools.json", "account": "user", "steps": [{"tools": "without admin"}]},
+    {"name": "the tools are those of tools.json", "difference": 60, "account": "user", "steps": [{"tools": "without admin"}]},
     {"name": "the admin tools are there when they are enabled", "account": "user", "admin": true, "steps": [{"tools": "with admin"}]},
     {
       "name": "the skill is a resource",
