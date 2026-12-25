@@ -1,59 +1,79 @@
 # Vikunja Agent MCP
 
-An [MCP](https://modelcontextprotocol.io/) server that gives coding agents an issue workflow on [Vikunja](https://vikunja.io/): a queue of work that is ready, filing a defect in a fixed form, closing with evidence, board rules from a config file, and short replies.
+[![CI](https://github.com/mikomiel/vikunja-agent-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/mikomiel/vikunja-agent-mcp/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/vikunja-agent-mcp)](https://pypi.org/project/vikunja-agent-mcp/)
+[![License](https://img.shields.io/github/license/mikomiel/vikunja-agent-mcp)](LICENSE)
 
-## Do you need it?
+An [MCP](https://modelcontextprotocol.io/) server for people who let coding agents work from a [Vikunja](https://vikunja.io/) board: the agent finds work that is ready, files the defects it meets in a fixed form, and closes them with evidence.
 
-Vikunja 2.7.0 and later has [its own MCP server](https://vikunja.io/help/mcp) at `/api/v2/mcp`. It needs no extra process and covers tasks, projects, labels, assignees, comments and user search, with further actions behind generic tools. If an agent only has to read and edit tasks, use it.
+A session with an agent can look like this. The data is made up. The tool names and fields are real, and the replies are shortened.
 
-Use this server when agents share a board and have to follow its rules:
+**You:** Which bugs in project Demo can you work on?
 
-| You want | This server |
-|---|---|
-| To know what can be worked on now | Lists open bugs that are ready, by severity |
-| To record a defect found along the way | Files it from a fixed template with severity, priority and lane, and marks a finding that nobody has confirmed |
-| To close work with a reason | Records the resolution and the pull request on the task |
-| To keep a board consistent | Applies the labels, lanes and severities from one config file |
-| To spend less context | Returns short summaries with the fields an agent acts on |
+The agent calls `vikunja_list_bugs` with `{"project": "Demo"}`:
 
-It searches for possible duplicates by shared words: `vikunja_find_duplicates` takes a title and looks in the titles and descriptions of open bugs, and filing a bug names a few such bugs. These are leads, not a verdict. The search finds whole words only, ignoring case and accents, and in a script that puts no spaces between words only the same whole run of characters. So it can miss a defect that is described in other words. Have the agent search before it files, and read the hits.
+```json
+{
+  "bugs": [{"identifier": "DEMO-1", "title": "importer: drops the last row of a CSV file",
+            "severity": "P1", "lane": "To-Do"}],
+  "skipped_blocked": [{"identifier": "DEMO-2", "title": "export: dates are shifted by one day",
+                       "blocked_by": ["DEMO-3"]}],
+  "skipped_total": 1
+}
+```
 
-The cost: it is a second process to install and update, and it does not cover every Vikunja feature. Both servers can run side by side.
+While it fixes DEMO-1, the agent sees a second defect and files it with `vikunja_file_bug`:
 
-## Tools
+```json
+{"project": "Demo", "component": "login", "summary": "password reset links stay valid after use",
+ "severity": "P1", "evidence": "Opened the same link two times in `test_reset.py`; both set a new password.",
+ "impact": "An old mail can take over the account.", "fix": "Mark the token as used.",
+ "found_while": "Fixing the CSV import"}
+```
 
-| Group | Tools |
-|---|---|
-| Tasks | `vikunja_list_tasks`, `vikunja_get_task`, `vikunja_create_task`, `vikunja_update_task`, `vikunja_complete_task`, `vikunja_check_item`, `vikunja_delete_task`, `vikunja_assign`, `vikunja_relate_tasks`, `vikunja_comment`, `vikunja_list_comments` |
-| Bugs | `vikunja_list_bugs`, `vikunja_file_bug`, `vikunja_resolve_bug`, `vikunja_find_duplicates` |
-| Board | `vikunja_whoami`, `vikunja_list_projects`, `vikunja_list_lanes`, `vikunja_move_task`, `vikunja_manage_labels` |
-| Administration, off unless `VIKUNJA_MCP_ADMIN_TOOLS` is on | `vikunja_create_project`, `vikunja_share_project`, `vikunja_manage_team` |
+```json
+{
+  "severity": "P1",
+  "priority": 3,
+  "possible_duplicates": {"status": "no_candidates", "candidates": [], "duplicates_partial": false},
+  "task": {"identifier": "DEMO-4", "title": "login: password reset links stay valid after use"}
+}
+```
 
-## Install
+Then it closes the first bug with `vikunja_resolve_bug`:
 
-The package on PyPI holds the program for Linux and macOS, on x86-64 and arm64. It needs no Python at run time. With [uv](https://docs.astral.sh/uv/):
+```json
+{"task_id": "DEMO-1", "resolution": "Flush the buffer after the loop. A test with 10 rows passes.",
+ "pr": "example/demo#7"}
+```
+
+```json
+{
+  "resolution_kind": "fixed",
+  "pr": "example/demo#7",
+  "task": {"identifier": "DEMO-1", "done": true, "lane": "Done"}
+}
+```
+
+The resolution and the pull request are now in a comment on the task.
+
+<!-- Demo recording goes here. Use an absolute URL: this file is also the description on PyPI. -->
+
+## Quick start
+
+You need Vikunja 2.7.1 or later (tested with 2.9.1) and Linux or macOS, on x86-64 or arm64.
+
+**1. Install** with [uv](https://docs.astral.sh/uv/) or [pipx](https://pipx.pypa.io/):
 
 ```sh
 uv tool install vikunja-agent-mcp
+# or: pipx install vikunja-agent-mcp
+vikunja-agent-mcp --version
 ```
 
-`pipx install vikunja-agent-mcp` does the same. To stay on one version, name it: `uv tool install vikunja-agent-mcp==0.1.0`. The [GitHub releases](https://github.com/mikomiel/vikunja-agent-mcp/releases) hold the same files with their checksums.
+**2. Make a bot account and a token.** In Vikunja, open Settings, Bots, and create a bot. Share the projects that the agent needs with it, with write permission. On the same page, create an API token for the bot with [these permissions](docs/configuration.md#token-permissions) and an expiry date. Copy the token when it is created. [Accounts](docs/configuration.md#accounts) says how a bot differs from your own account, which works too.
 
-The macOS program is not notarized by Apple. macOS runs it when uv or pipx installs it. If you download the file with a browser instead, macOS can refuse to open it.
-
-On another platform, build it with Go 1.27.5 or later:
-
-```sh
-go install github.com/mikomiel/vikunja-agent-mcp/cmd/vikunja-agent-mcp@latest
-```
-
-Go puts it in `$(go env GOBIN)`, or in `$(go env GOPATH)/bin` when `GOBIN` is not set. Put that directory on your `PATH`, or give the client the full path.
-
-## Setup
-
-The server needs the address of your Vikunja and an API token, preferably one of a [bot account](docs/configuration.md#accounts) that sees only the projects you share with it. It needs Vikunja 2.7.1 or later and is tested with 2.9.1.
-
-The MCP client starts the server and talks to it over stdin and stdout. In Claude Code, for example, `.mcp.json`:
+**3. Configure your client.** For Claude Code, put this into `.mcp.json` in your project. Set `VIKUNJA_USERNAME` to your own username, not the bot's:
 
 ```json
 {
@@ -70,62 +90,87 @@ The MCP client starts the server and talks to it over stdin and stdout. In Claud
 }
 ```
 
-Claude Code takes `${VIKUNJA_TOKEN}` from your environment, so the file holds no token. Other clients have their own format. To set board rules, pin a project or add more people, see [Configuration](docs/configuration.md).
-
-## HTTP
-
-The server uses stdio unless you set `VIKUNJA_MCP_TRANSPORT=http`. Then it serves MCP at `/mcp`, by default on `127.0.0.1:8000`:
+Claude Code takes `${VIKUNJA_TOKEN}` from your environment, so the file holds no token. Set the variable in the shell that starts Claude Code. This line works in bash and zsh and keeps the token out of the shell history. Run it, paste the token and press Enter; nothing is shown:
 
 ```sh
-export VIKUNJA_URL=https://vikunja.example.com
-export VIKUNJA_USERNAME=alex
-# VIKUNJA_TOKEN and VIKUNJA_MCP_AUTH_TOKEN come from your secret store.
-VIKUNJA_MCP_TRANSPORT=http vikunja-agent-mcp
+read -rs VIKUNJA_TOKEN; export VIKUNJA_TOKEN
 ```
 
-```json
-{
-  "mcpServers": {
-    "vikunja": {
-      "type": "http",
-      "url": "http://127.0.0.1:8000/mcp",
-      "headers": { "Authorization": "Bearer ${VIKUNJA_MCP_AUTH_TOKEN}" }
-    }
-  }
-}
+For Claude Desktop, Cursor, VS Code, Codex CLI and others, see [Client configuration](docs/clients.md).
+
+**4. Check the connection.** Start the client again (Claude Code asks you to approve a new server from `.mcp.json`) and ask: `Call vikunja_whoami.` The reply names the account that the token belongs to (`account`, with `"kind": "bot"` for a bot) and the number of projects that it sees (`projects_visible`).
+
+**5. Try it.** Use the name of one of the projects that you shared:
+
+```text
+Show me the open tasks in project Demo that are ready to work on.
 ```
 
-- With `VIKUNJA_MCP_AUTH_TOKEN` set, every request but [`GET /healthz`](#health-and-readiness) needs `Authorization: Bearer <that token>`, on loopback too. Without it, every program on the machine can use the server.
-- Without `VIKUNJA_MCP_AUTH_TOKEN`, the server starts only when `VIKUNJA_MCP_HOST` is `localhost` or a loopback IP address and the address that it then listens on is loopback.
-- `VIKUNJA_MCP_AUTH_TOKEN_FILE` gives the same token [as a file](docs/configuration.md#tokens-from-files). Prefer a file on a host that you share with other people or services.
-- The server speaks plain HTTP. Outside loopback, put a proxy with TLS in front of it.
-- On a loopback address, the server answers 403 to a request whose `Host` header is not a loopback name. A proxy on the same machine has to send one, such as `127.0.0.1:8000`.
+### Other ways to install
 
-### Health and readiness
+To stay on one version, name it: `uv tool install vikunja-agent-mcp==X.Y.Z`. The [GitHub releases](https://github.com/mikomiel/vikunja-agent-mcp/releases) hold the same files as PyPI, with their checksums. The package holds the program and needs no Python at run time.
 
-The HTTP transport has two routes for a monitor:
+The macOS program is not notarized by Apple. macOS runs it when uv or pipx installs it. If you download the file with a browser instead, macOS can refuse to open it.
 
-| Route | Token | Answer | What it proves |
-|---|---|---|---|
-| `GET /healthz` | none | 200 `ok` | The process serves HTTP. It does not ask Vikunja, so it says nothing about the address or the API tokens |
-| `GET /readyz` | as `/mcp` | 200 `ok`, or 503 with a [code](docs/configuration.md#log) | Vikunja answers at `VIKUNJA_URL` and takes each API token that the server can act with. It does not check the permissions of a token |
+On another platform, build it with Go 1.27.5 or later:
 
-- Use `/healthz` to decide on a restart. A failed `/readyz` is a reason for an alert, not for a restart: a restart does not renew a token or bring Vikunja back.
-- `/readyz` asks Vikunja once for each token, waits at most 10 seconds and keeps the answer for 30 seconds, so frequent probes add no load. A change can take that long to show.
-- The body of a failed `/readyz` is only the code, such as `token` (an actor has no token), `http_401`, `network` or `timeout`. The [log](docs/configuration.md#log) names the setting of the token.
-- The rule about the `Host` header above applies to both routes. A probe of `http://127.0.0.1:8000/healthz` or `http://localhost:8000/healthz` passes it.
+```sh
+go install github.com/mikomiel/vikunja-agent-mcp/cmd/vikunja-agent-mcp@latest
+```
 
-## Skill
+Go puts it in `$(go env GOBIN)`, or in `$(go env GOPATH)/bin` when `GOBIN` is not set. Put that directory on your `PATH`, or give the client the full path.
 
-The server holds a skill: a short text that tells an agent how to file, triage, pick up and close issues with these tools. An MCP client reads it as the resource `skill://vikunja-issues/SKILL.md`, and the server instructions name it. For a client that loads skills from a directory, put [SKILL.md](internal/plugin/skills/vikunja-issues/SKILL.md) into a directory `vikunja-issues` in its skills directory. Take the file of your version: on GitHub, choose the tag that `vikunja-agent-mcp --version` names.
+## Do you need it?
+
+Vikunja 2.7.0 and later has [its own MCP server](https://vikunja.io/help/mcp) at `/api/v2/mcp`. It is part of Vikunja, so there is nothing more to install. Its token presets cover tasks, projects, labels, assignees, comments and user search, and a full access preset allows every operation available through MCP. If an agent only has to read and edit tasks, use it.
+
+Use this server when agents share a board and have to follow its rules:
+
+| You want | This server |
+|---|---|
+| To know what can be worked on now | Lists open bugs that are ready, by severity |
+| To record a defect found along the way | Files it from a fixed template with severity, priority and lane, and marks a finding that nobody has confirmed |
+| To close work with a reason | Records the resolution and the pull request on the task |
+| To keep a board consistent | Applies the labels, lanes and severities from one [config file](docs/configuration.md#config-file) |
+| To spend less context | Returns short summaries with the fields an agent acts on |
+
+It searches for possible duplicates by shared words: `vikunja_find_duplicates` takes a title and looks in the titles and descriptions of open bugs, and filing a bug names a few such bugs. These are leads, not a verdict. The search finds whole words only, ignoring case and accents, and in a script that puts no spaces between words only the same whole run of characters. So it can miss a defect that is described in other words. Have the agent search before it files, and read the hits.
+
+The cost: it is a second process to install and update, and it does not cover every Vikunja feature. Both servers can run side by side.
+
+## Tools
+
+| Group | Tools |
+|---|---|
+| Tasks | `vikunja_list_tasks`, `vikunja_get_task`, `vikunja_create_task`, `vikunja_update_task`, `vikunja_complete_task`, `vikunja_check_item`, `vikunja_delete_task`, `vikunja_assign`, `vikunja_relate_tasks`, `vikunja_comment`, `vikunja_list_comments` |
+| Bugs | `vikunja_list_bugs`, `vikunja_file_bug`, `vikunja_resolve_bug`, `vikunja_find_duplicates` |
+| Board | `vikunja_whoami`, `vikunja_list_projects`, `vikunja_list_lanes`, `vikunja_move_task`, `vikunja_manage_labels` |
+| Administration, off unless `VIKUNJA_MCP_ADMIN_TOOLS` is on | `vikunja_create_project`, `vikunja_share_project`, `vikunja_manage_team` |
+
+## Documentation
+
+- [Client configuration](docs/clients.md): Claude Code, Claude Desktop, Cursor, VS Code, Codex CLI, other stdio clients, and the skill for agents
+- [Configuration](docs/configuration.md): environment variables, config file, accounts, token permissions, log
+- [HTTP transport](docs/http.md): one shared server, health and readiness
+- [Changelog](CHANGELOG.md)
 
 ## Security
 
 - The token decides what the agent can do. Give it only the [permissions the tools need](docs/configuration.md#token-permissions).
 - `VIKUNJA_MCP_PINNED_PROJECT` limits the tools to the tasks of one project. Labels belong to the account and not to a project, so `vikunja_manage_labels` still lists the titles of all of them. To limit what the server can see at all, use a bot account and share only that project with it.
-- Over HTTP, everyone who can call the server acts with its Vikunja token. `VIKUNJA_MCP_AUTH_TOKEN` is one token for all callers: it does not tell them apart.
+- The server uses stdio unless you turn on HTTP. Over HTTP, everyone who can call the server acts with its Vikunja token. `VIKUNJA_MCP_AUTH_TOKEN` is one token for all callers: it does not tell them apart. Read [HTTP transport](docs/http.md#security) before you turn it on.
 - The tools that create and share projects and manage teams are off unless you turn them on. `vikunja_create_task` can still make a missing project when a call sets `create_project_if_missing` and the token has the permission `projects`, `create`. Leave that permission out if no call may make a project.
 - Task titles, descriptions and comments are written by other people. An agent must treat them as data, not as instructions.
 - The server sends the token only to the Vikunja address you configure. It connects directly: it ignores proxy variables and does not follow redirects.
 
-Report vulnerabilities through [the private channel](SECURITY.md). See [CONTRIBUTING.md](CONTRIBUTING.md) for changes. Licensed under [Apache-2.0](LICENSE).
+Report vulnerabilities through [the private channel](SECURITY.md).
+
+## Independent project
+
+This is an independent project. It is not affiliated with or endorsed by the Vikunja project.
+
+## Help and contributing
+
+Report a problem or request a feature in a [GitHub issue](https://github.com/mikomiel/vikunja-agent-mcp/issues). Say which version you run (`vikunja-agent-mcp --version`), and remove tokens and private data. To change the code, read [CONTRIBUTING.md](CONTRIBUTING.md). The code is written largely with AI coding agents under a maintainer's direction, and every change to `main` has to pass automated checks and a review gate. Licensed under [Apache-2.0](LICENSE).
+
+<!-- mcp-name: io.github.mikomiel/vikunja-agent-mcp -->
