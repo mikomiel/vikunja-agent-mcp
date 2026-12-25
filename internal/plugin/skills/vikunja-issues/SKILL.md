@@ -75,7 +75,7 @@ Change a task only when somebody asked you to sort the board. Otherwise report w
 4. Then do what fits:
    - It is fixed or gone: close it, as below.
    - It is the same as another one: keep the one with the better evidence, add to it what is missing, and close the other as `duplicate`.
-   - It has the label `assessment` and it holds: say how you confirmed it in a comment, and remove the label with `remove_labels` of `vikunja_update_task`. If it does not hold, close it as `notabug`.
+   - Nobody has confirmed it: `vikunja_list_bugs` with `ready_only` set to true names such a bug in `skipped_blocked`, with the reason `ASSESSMENT` and the label that says so. That label can have any title, and a label `assessment` can mean something else. If the bug holds, say how you confirmed it in a comment, and remove the label that the reason names with `remove_labels` of `vikunja_update_task`. If it does not hold, close it as `notabug`. If you do not see the reason, because only the worst 10 are named or the bug is also blocked or in progress, leave its labels.
    - It waits for another task: `vikunja_relate_tasks` with `kind` set to `blocked`. `task_id` is the one that waits.
    - Its severity is wrong: if the board has a lane for the right one, and the bug is not in a lane for work in progress or on hold, move it there with `vikunja_move_task`, which also sets a priority. Severities can share a lane, and then it sets that of the worst one. So compare `priority` in the answer. When it is not right, or there is no move, pass the severity as `priority` to `vikunja_update_task`. Say why in a comment.
    - It is too vague to work on: ask one precise question in a comment.
