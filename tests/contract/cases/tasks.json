@@ -758,6 +758,7 @@
     },
     {
       "name": "update changes the named fields and keeps the others",
+      "difference": 55,
       "board": {"tasks": [
         {"title": "Old title", "description": "<p>Keep me</p>", "priority": 2, "due_date": "2031-05-01T09:00:00Z", "labels": ["docs", "old"], "assignees": ["${me}"], "comments": ["<p>Hello</p>"]}
       ]},
@@ -767,7 +768,7 @@
           "assignees": ["${other}"], "labels": ["fresh"], "remove_labels": ["old"], "lane": "Doing"
         }, "expect": {
           "assignees": {"mode": "set", "usernames": ["${other}"]}, "labels": [{"title": "fresh", "created": true}], "detached": ["old"], "lane": "Doing",
-          "task": {"title": "New title", "due_date": null, "priority": 2, "lane": "Doing"}
+          "task": {"title": "New title", "due_date": {"$absent": true}, "start_date": {"$any": true}, "percent_done": 0.5, "priority": 2, "lane": "Doing"}
         }}
       ],
       "after": {"tasks": {"DEMO-1": {
@@ -972,7 +973,7 @@
         {
           "tool": "vikunja_create_task",
           "args": {"title": "One", "project": "Demo", "lane": "", "priority": 3},
-          "expect": {"task": {"priority": 3}}
+          "expect": {"task": {"priority": 3, "due_date": {"$absent": true}, "assignees": {"$absent": true}}}
         }
       ]
     },
@@ -1106,9 +1107,10 @@
     },
     {
       "name": "complete closes a task and records the evidence",
+      "difference": 55,
       "board": {"tasks": [{"title": "Work", "lane": "Doing"}]},
       "steps": [
-        {"tool": "vikunja_complete_task", "args": {"task_id": "DEMO-1", "comment": "Shipped"}, "expect": {"comment_id": {"$any": true}, "pr": {"$absent": true}, "task": {"identifier": "DEMO-1", "done": true}}}
+        {"tool": "vikunja_complete_task", "args": {"task_id": "DEMO-1", "comment": "Shipped"}, "expect": {"comment_id": {"$any": true}, "pr": {"$absent": true}, "task": {"identifier": "DEMO-1", "done": true, "due_date": {"$absent": true}, "labels": {"$absent": true}}}}
       ],
       "after": {"tasks": {"DEMO-1": {"done": true, "lane": "Done", "comments": {"$exact": ["<p>Shipped</p>"]}}}}
     },
@@ -1204,7 +1206,7 @@
         {"title": "Feed", "lane": "Doing", "repeat_after": 86400, "due_date": "2031-05-01T09:00:00Z"}
       ]},
       "steps": [
-        {"tool": "vikunja_complete_task", "args": {"task_id": "DEMO-1"}, "expect": {"task": {"done": false, "due_date": "2031-05-02T09:00:00Z", "lane": "To-Do"}}},
+        {"tool": "vikunja_complete_task", "args": {"task_id": "DEMO-1"}, "expect": {"task": {"done": false, "due_date": "2031-05-02T09:00:00Z", "lane": "To-Do", "repeat_after": 86400, "reminders": {"$length": 1}}}},
         {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-2", "lane": "Done"}, "expect": {"lane": "To-Do", "task": {"done": false, "due_date": "2031-05-02T09:00:00Z"}}}
       ],
       "after": {"tasks": {
@@ -1494,12 +1496,13 @@
     },
     {
       "name": "assign adds, replaces and removes people, and changed repeats the request",
+      "difference": 55,
       "board": {"tasks": [{"title": "Work", "assignees": ["${me}"]}]},
       "steps": [
         {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${me}", "${other}"]}, "expect": {"requested_mode": "add", "changed": ["${me}", "${other}"], "task": {"assignees": {"$length": 2}}}},
         {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${me}"], "mode": "remove"}, "expect": {"task": {"assignees": {"$exact": [{"username": "${other}"}]}}}},
         {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${me}"], "mode": "set"}, "expect": {"task": {"assignees": {"$exact": [{"username": "${me}"}]}}}},
-        {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": [], "mode": "set"}, "expect": {"changed": [], "task": {"assignees": {"$exact": []}}}},
+        {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": [], "mode": "set"}, "expect": {"changed": [], "task": {"assignees": {"$absent": true}}}},
         {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${me}"]}},
         {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["nobody-here"]}, "error": ["nobody-here"]},
         {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${me}"], "mode": "swap"}, "error": ["swap"]}
@@ -1527,7 +1530,7 @@
       "steps": [
         {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "project": "Garden"}, "expect": {"task": {"assignees": [{"username": "${other}"}]}}, "save": "moved"},
         {"tool": "vikunja_assign", "args": {"task_id": "${moved.task.id}", "usernames": ["${other}"], "mode": "remove"}, "expect": {"changed": {"$exact": ["${other}"]}, "task": {"assignees": {"$exact": [{"username": "${me}"}]}}}},
-        {"tool": "vikunja_assign", "args": {"task_id": "${moved.task.id}", "usernames": ["${other}", "${me}"], "mode": "remove"}, "expect": {"changed": {"$exact": ["${me}"]}, "task": {"assignees": {"$exact": []}}}},
+        {"tool": "vikunja_assign", "args": {"task_id": "${moved.task.id}", "usernames": ["${other}", "${me}"], "mode": "remove"}, "expect": {"changed": {"$exact": ["${me}"]}, "task": {"assignees": {"$absent": true}}}},
         {"tool": "vikunja_assign", "args": {"task_id": "${moved.task.id}", "usernames": ["${me}"], "mode": "remove"}, "expect": {"changed": {"$exact": []}}}
       ]
     },

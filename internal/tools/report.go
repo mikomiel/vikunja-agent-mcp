@@ -45,7 +45,7 @@ type fileBugResult struct {
 	LaneMove           *laneMove  `json:"lane_move"`
 	Relations          []relation `json:"relations"`
 	PossibleDuplicates duplicates `json:"possible_duplicates"`
-	Task               task       `json:"task"`
+	Task               taskRow    `json:"task"`
 }
 
 type laneMove struct {
@@ -125,7 +125,7 @@ func runFileBug(ctx context.Context, s *board.Session, in fileBugArgs) (fileBugR
 	if finished.noLane != nil {
 		result.LaneMove = &laneMove{Error: finished.noLane.Error()}
 	}
-	result.Labels, result.Task = finished.labels, showTask(s, finished.task)
+	result.Labels, result.Task = finished.labels, confirm(s, finished.task)
 	return result, nil
 }
 
@@ -220,7 +220,7 @@ type resolveBugResult struct {
 	CommentID      int64      `json:"comment_id"`
 	Relations      []relation `json:"relations"`
 	PR             stated     `json:"pr"`
-	Task           task       `json:"task"`
+	Task           taskRow    `json:"task"`
 }
 
 var resolveBug = tool[resolveBugArgs, resolveBugResult]{
