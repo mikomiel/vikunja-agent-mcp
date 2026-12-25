@@ -172,7 +172,8 @@ jobs:
           if digest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}' 2>errors)"; then
             echo "$IMAGE:$VERSION exists: $digest"
             echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          # GHCR answers `denied` for a package that does not exist yet.
+          # GHCR answers `denied` for a package that does not exist yet. That does not prove a
+          # free tag, so the last step looks again.
           elif ! grep -qiE 'not found|name unknown|manifest unknown|denied|403 forbidden' errors; then
             cat errors
             echo "::error::the registry cannot say whether $IMAGE:$VERSION exists"
@@ -220,6 +221,15 @@ jobs:
         run: |
           printed="$(docker run --rm --network none --read-only --cap-drop=ALL "$IMAGE@$DIGEST" --version)"
           test "$printed" = "vikunja-agent-mcp $VERSION"
+          # The package exists now, so only `not found` proves that the version has no image.
+          if docker buildx imagetools inspect "$IMAGE:$VERSION" 2>errors; then
+            echo "::error::$IMAGE:$VERSION exists already, and a published version must not move"
+            exit 1
+          elif ! grep -qiE 'not found|manifest unknown' errors; then
+            cat errors
+            echo "::error::the registry cannot say whether $IMAGE:$VERSION exists"
+            exit 1
+          fi
           # GitHub names the highest version, so a late run of an older release leaves `latest` alone.
           latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
           if [ "$latest" = "v$VERSION" ]; then

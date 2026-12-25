@@ -69,19 +69,24 @@ jobs:
 
           answers="$RUNNER_TEMP/answers"
           touch "$answers"
+          wait_for() {
+            for _ in $(seq 60); do
+              if grep -q "\"id\":$1[,}]" "$answers"; then return; fi
+              sleep 0.5
+            done
+            echo "no answer to request $1" >&2
+          }
           # shellcheck disable=SC2094  # The loop reads the answers while the server writes them.
           {
             echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"check","version":"1"}}}'
+            wait_for 1
             echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
             echo '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
             # The end of the input stops the server, so wait for the last answer.
-            for _ in $(seq 60); do
-              if grep -q '"id":2' "$answers"; then break; fi
-              sleep 0.5
-            done
+            wait_for 2
           } | "${run[@]}" -e VIKUNJA_URL -e VIKUNJA_TOKEN "$IMAGE" > "$answers"
-          jq -se '.[0].result.serverInfo.version == "0.0.1"' "$answers"
-          jq -se 'any(.[1].result.tools[]; .name == "vikunja_file_bug")' "$answers"
+          jq -se 'any(.[]; .id == 1 and .result.serverInfo.version == "0.0.1")' "$answers"
+          jq -se 'any(.[] | select(.id == 2) | .result.tools[]; .name == "vikunja_file_bug")' "$answers"
       - name: Check the entry for the MCP registry
         run: |
           scripts/registry_entry.sh 0.0.1 "$RUNNER_TEMP/entry"
