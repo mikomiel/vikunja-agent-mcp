@@ -231,6 +231,7 @@
     },
     {
       "name": "list bugs worst first, and count the whole board",
+      "difference": 54,
       "config": ["[lanes]", "in_progress = 'In Progress'"],
       "board": {"lanes": ["In Progress"], "tasks": [
         {"title": "importer: minor", "labels": ["bug"], "priority": 1},
@@ -241,6 +242,11 @@
       ]},
       "steps": [
         {"tool": "vikunja_list_bugs", "args": {"project": "Demo"}, "expect": {
+          "count": 2, "total": 2, "skipped_total": 1, "skipped_blocked": [{"identifier": "DEMO-3", "title": "importer: taken", "lane": "In Progress"}],
+          "by_severity": {"P0": 1, "P1": 1, "P3": 1}
+        }},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "ready_only": false}, "expect": {
+          "skipped_blocked": {"$absent": true}, "skipped_total": {"$absent": true},
           "project_id": "${Demo}", "count": 3, "page": 1, "per_page": 50, "total": 3, "total_pages": 1, "truncated": false,
           "by_severity": {"P0": 1, "P1": 1, "P2": 0, "P3": 1, "untriaged": 0}, "by_severity_partial": false, "stale_in_progress": 0,
           "bugs": {"$exact": [
@@ -250,11 +256,35 @@
           ]}
         }},
         {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "severity": "P0", "include_description": true}, "expect": {"count": 1, "by_severity": {"P1": 1}, "bugs": [{"description": "Details"}]}},
-        {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "component": "importer"}, "expect": {"count": 2}},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "component": "importer", "ready_only": false}, "expect": {"count": 2}},
         {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "search": "MAJOR"}, "expect": {"count": 1}},
-        {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "include_done": true}, "expect": {"count": 4}},
-        {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "limit": 1, "page": 2}, "expect": {"count": 1, "total": 3, "truncated": true, "bugs": [{"identifier": "DEMO-3"}]}},
-        {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "ready_only": true}, "expect": {"count": 2, "skipped_blocked": [{"identifier": "DEMO-3", "lane": "In Progress"}]}}
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "include_done": true, "ready_only": false}, "expect": {"count": 4}},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "limit": 1, "page": 2, "ready_only": false}, "expect": {"count": 1, "total": 3, "truncated": true, "bugs": [{"identifier": "DEMO-3"}]}}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "a row names its open blockers, and ready_only keeps the closed bugs",
+      "difference": 54,
+      "board": {"tasks": [
+        {"title": "importer: first", "labels": ["bug"], "priority": 1},
+        {"title": "Closed before", "done": true},
+        {"title": "importer: waits", "labels": ["bug"], "priority": 4, "relations": {"blocked": ["importer: first", "Closed before"]}},
+        {"title": "importer: fixed early", "labels": ["bug"], "done": true, "relations": {"blocked": ["importer: first"]}}
+      ]},
+      "steps": [
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "ready_only": false}, "expect": {"bugs": {"$exact": [
+          {"identifier": "DEMO-3", "blocked_by": {"$exact": ["DEMO-1"]}},
+          {"identifier": "DEMO-1", "blocked_by": {"$absent": true}}
+        ]}}},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "include_done": true}, "expect": {
+          "bugs": {"$exact": [{"identifier": "DEMO-1"}, {"identifier": "DEMO-4", "done": true, "blocked_by": {"$exact": ["DEMO-1"]}}]},
+          "skipped_total": 1, "skipped_blocked": {"$exact": [{"identifier": "DEMO-3", "blocked_by": {"$exact": ["DEMO-1"]}}]}
+        }},
+        {"tool": "vikunja_list_tasks", "args": {"project": "Demo", "include_done": true, "ready_only": true}, "expect": {
+          "count": 3, "tasks": [{"identifier": "DEMO-4", "blocked_by": {"$exact": ["DEMO-1"]}}],
+          "skipped_blocked": {"$exact": [{"identifier": "DEMO-3"}]}
+        }}
       ],
       "after": "unchanged"
     },

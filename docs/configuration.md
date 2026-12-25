@@ -114,6 +114,8 @@ A lane whose title is the name of a severity, or its `lane`, is the lane of that
 
 `ready_only` leaves out a task that an open task blocks and a task in `lanes.in_progress` or in one of `lanes.blocking`. `vikunja_list_tasks` also leaves out a task with the label `labels.epic`, unless `label` asks for it, and it looks at lanes only with a project, a pinned project or a parent. These rules are the same in every project.
 
+`vikunja_list_bugs` has `ready_only` on unless a call passes `ready_only: false`; `vikunja_list_tasks` has it off unless a call passes `ready_only: true`. `skipped_blocked` of `vikunja_list_bugs` names at most 10 bugs, those with the highest priority, and `skipped_total` counts every bug that it leaves out. `ready_only` never leaves out a closed task that `include_done` asked for. In both lists, `blocked_by` of a row names the open tasks that block it.
+
 ### More than one person
 
 With an `[actors]` table, each entry names that person's token: in `token_env` the name of the environment variable that holds it, or in `token_file` the [file](#tokens-from-files) that holds it. `username` and `display_name` are optional. The config file holds no token. Two entries may name the same variable or file, for example when one bot serves several people. A call names the person in `actor`; with one entry, `actor` can be left out.

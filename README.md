@@ -10,7 +10,7 @@ Use this server when agents share a board and have to follow its rules:
 
 | You want | This server |
 |---|---|
-| To know what can be worked on now | Lists open bugs by severity and, on request, leaves out blocked ones and ones already in progress |
+| To know what can be worked on now | Lists open bugs that are ready, by severity |
 | To record a defect found along the way | Files it from a fixed template with severity, priority and lane |
 | To close work with a reason | Records the resolution and the pull request on the task |
 | To keep a board consistent | Applies the labels, lanes and severities from one config file |

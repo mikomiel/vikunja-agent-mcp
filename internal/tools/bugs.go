@@ -23,6 +23,8 @@ const (
 	// staleDays is how long a bug can be in progress without a change before it counts as forgotten.
 	staleDays = 14
 	untriaged = "untriaged"
+	// shownSkipped keeps the bugs that are not ready from filling the answer.
+	shownSkipped = 10
 )
 
 type listBugsArgs struct {
@@ -45,8 +47,9 @@ type listBugsResult struct {
 	BySeverityPartial bool           `json:"by_severity_partial"`
 	StaleInProgress   int            `json:"stale_in_progress"`
 	Bugs              []bug          `json:"bugs"`
-	// SkippedBlocked is only there for ready_only.
+	// These two are only there for ready_only.
 	SkippedBlocked *[]skipped `json:"skipped_blocked,omitzero"`
+	SkippedTotal   *int       `json:"skipped_total,omitzero"`
 }
 
 // bug is a row of the list. Like taskRow, it leaves out what is empty.
@@ -60,6 +63,7 @@ type bug struct {
 	Labels           []string `json:"labels"`
 	URL              string   `json:"url"`
 	Lane             string   `json:"lane,omitempty"`
+	BlockedBy        []string `json:"blocked_by,omitempty"`
 	AgeDays          int      `json:"age_days"`
 	LastActivityDays int      `json:"last_activity_days"`
 	Description      string   `json:"description,omitempty"`
@@ -67,11 +71,11 @@ type bug struct {
 
 var listBugs = tool[listBugsArgs, listBugsResult]{
 	name: "vikunja_list_bugs",
-	description: `List the bugs of a board, worst first.
+	description: `List the open bugs that can be worked on now, worst first. Blocked ones and those in progress are left out: skipped_blocked names the worst 10, skipped_total counts them. ready_only=false lists them too.
 
-severity, component and search (a text in the title) narrow the list. by_severity counts every bug that was read, not only the narrowed list; by_severity_partial says that the board has more. ready_only leaves out bugs that are blocked or in progress, and skipped_blocked says why.`,
+severity, component and search (a text in the title) narrow the list. by_severity counts every bug that was read; by_severity_partial says that the board has more.`,
 	readOnly: true,
-	defaults: listBugsArgs{Page: 1, Limit: vikunja.PerPage},
+	defaults: listBugsArgs{Page: 1, Limit: vikunja.PerPage, ReadyOnly: true},
 	run:      runListBugs,
 }
 
@@ -123,7 +127,7 @@ func runListBugs(ctx context.Context, s *board.Session, in listBugsArgs) (listBu
 			!strings.Contains(strings.ToLower(row.Title), search) {
 			return
 		}
-		if in.ReadyOnly {
+		if bool(in.ReadyOnly) && !row.Done {
 			// Only the lane and the blockers count here: a bug that is also an epic stays in the list.
 			if why := notReady(s, one, row.Lane, s.Policy.Labels.Epic, pinned); why != nil {
 				left = append(left, *why)
@@ -133,6 +137,7 @@ func runListBugs(ctx context.Context, s *board.Session, in listBugsArgs) (listBu
 		if in.IncludeDescription && len(found) >= start && len(found) < start+limit { // No other one is shown.
 			row.Description = richtext.ToMarkdown(one.Description)
 		}
+		row.BlockedBy, _ = openTasks(one, "blocked", pinned)
 		found = append(found, row)
 	})
 	if err != nil {
@@ -140,7 +145,9 @@ func runListBugs(ctx context.Context, s *board.Session, in listBugsArgs) (listBu
 	}
 	result.BySeverityPartial = !whole
 	if in.ReadyOnly {
-		result.SkippedBlocked = &left
+		skippedTotal := len(left)
+		left = left[:min(shownSkipped, skippedTotal)]
+		result.SkippedBlocked, result.SkippedTotal = &left, &skippedTotal
 	}
 	total := len(found)
 	pages := max(1, (total+limit-1)/limit)
