@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -278,6 +279,68 @@ func TestPermissionsAreDocumented(t *testing.T) {
 		group, name, _ := strings.Cut(route.Permission, ".")
 		if !slices.Contains(workflow[group], name) && !slices.Contains(administration[group], name) {
 			t.Errorf("%s needs %s, which is not in permissions.json", route, route.Permission)
+		}
+	}
+}
+
+// The config file adds to the rules that hold for every tool, and does not push them back.
+func TestInstructionsKeepTheSharedRules(t *testing.T) {
+	const own = "Rules of this board."
+	actors, err := config.NewActors(nil, "", func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := tools.NewServer(&mcp.Implementation{Name: "test", Version: "0"},
+		tools.Backend{Policy: config.Policy{Instructions: own}, Actors: actors})
+	if err != nil {
+		t.Fatal(err)
+	}
+	here, there := mcp.NewInMemoryTransports()
+	if _, err := server.Connect(t.Context(), there, nil); err != nil {
+		t.Fatal(err)
+	}
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), here, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	got := session.InitializeResult().Instructions
+	shared, kept := strings.CutSuffix(got, "\n\n"+own)
+	if !kept || !strings.Contains(shared, "DEMO-12") || !strings.Contains(shared, "task_id") {
+		t.Errorf("got %q, want the shared rules and then %q", got, own)
+	}
+}
+
+// Every request of a client can carry all definitions, so they have a recorded limit. Raise a
+// limit only with the reason in the pull request.
+func TestDefinitionsStaySmall(t *testing.T) {
+	two := map[string]config.Actor{"alex": {TokenEnv: "A"}, "sam": {TokenEnv: "B"}}
+	for name, one := range map[string]struct {
+		actors map[string]config.Actor
+		admin  bool
+		limit  int
+	}{
+		"default":    {limit: 15_000},
+		"two actors": {actors: two, limit: 15_000},
+		"with admin": {admin: true, limit: 17_000},
+	} {
+		session := logged(t, one.actors, slog.DiscardHandler, http.NotFound,
+			func(s *config.Settings) { s.AdminTools = one.admin })
+		listed, err := session.ListTools(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, err := json.Marshal(listed.Tools)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if size := utf8.RuneCount(content); size > one.limit {
+			t.Errorf("%s: the definitions have %d characters, the limit is %d", name, size, one.limit)
+		} else {
+			t.Logf("%s: %d characters", name, size)
+		}
+		if size := len(session.InitializeResult().Instructions); size > 1_000 {
+			t.Errorf("the instructions have %d bytes", size)
 		}
 	}
 }

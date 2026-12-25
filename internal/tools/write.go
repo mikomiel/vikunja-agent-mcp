@@ -82,11 +82,9 @@ func relate(ctx context.Context, s *board.Session, link relation) error {
 
 var createTask = tool[createTaskArgs, createTaskResult]{
 	name: "vikunja_create_task",
-	description: `Create a task, with its dates, people, labels, lane and relations in one call. The description is Markdown: "- [ ] step" makes an item that vikunja_check_item can tick.
+	description: `Create a task, with its people, labels, lane and relations. description is Markdown, and checklist adds open items to it.
 
-Without project, the task goes to the pinned project or to the Inbox of the person. due_date takes a date, today, tomorrow or +3d; "none" means no date. remind_before_due and repeat_every take a duration such as 30m or 1d. priority is 0 to 5, a name such as high, or a severity such as P1. Several labels or assignees go in an array, or in one text with commas. checklist adds open items. parent makes it a subtask. create_project_if_missing needs the full name of the project, and makes it when there is none.
-
-An error with task_id means that the task exists: do not create it again, but read the task and do only what is missing.`,
+Without project, the task goes to the pinned project or to the Inbox of the person. due_date is a date, today, tomorrow or +3d; remind_before_due and repeat_every are durations such as 30m or 1d. priority is 0 to 5 (most urgent), high, or P1. parent makes it a subtask. create_project_if_missing needs the full name of the project.`,
 	run: runCreateTask,
 }
 
@@ -334,9 +332,9 @@ type updateTaskResult struct {
 
 var updateTask = tool[updateTaskArgs, updateTaskResult]{
 	name: "vikunja_update_task",
-	description: `Change fields, people, labels and lane of a task in one call. What you do not pass stays as it is. The description is Markdown: "- [ ] step" makes an item that vikunja_check_item can tick.
+	description: `Change a task in one call. What you do not pass stays as it is. description is Markdown and replaces the old one; for a task with a checklist this needs replace_checklist=true.
 
-"none" clears due_date, start_date or repeat_every. project moves the task and keeps its id, comments and relations. assignees replaces the people, and an empty list changes nobody: vikunja_assign with mode set and an empty list removes all. reminders and remind_before_due together replace all reminders. labels adds and remove_labels removes; several names go in an array, or in one text with commas. priority is 0 to 5, a name such as high, or a severity such as P1. A new description for a task with a checklist is refused unless replace_checklist is true. if_unchanged_since takes updated and refuses a changed task; a lane move can go unnoticed. To finish a task, use vikunja_complete_task.`,
+"none" clears due_date, start_date or repeat_every. project moves the task. assignees replaces the people, and an empty list changes nobody: vikunja_assign removes them. reminders and remind_before_due together replace all reminders. labels adds and remove_labels removes. priority is 0 to 5 (most urgent), high, or P1. if_unchanged_since is the updated that you read: a task that changed since then is refused; a lane move can go unnoticed. To finish a task, use vikunja_complete_task.`,
 	run: runUpdateTask,
 }
 
