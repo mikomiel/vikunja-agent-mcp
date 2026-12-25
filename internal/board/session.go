@@ -30,6 +30,9 @@ type Session struct {
 	projects []vikunja.Project         // Those this call may see, once they are read.
 	byID     map[int64]vikunja.Project // Those that were read by their id.
 	unread   int64                     // The last id that this account could read no project with.
+	labels   []vikunja.Label           // All of them, once the list was read whole.
+	kanban   vikunja.View              // The last kanban view that was found, and
+	kanbanOf int64                     // the id of its project.
 }
 
 // ErrTooManyProjects is for a list of projects that cannot be read whole. A search of Vikunja cannot

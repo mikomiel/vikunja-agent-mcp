@@ -218,6 +218,7 @@ func (s *Session) attach(ctx context.Context, taskID int64, label vikunja.Label)
 // newLabel makes a label, unless another call made it a moment ago: two labels with one title are
 // hard to tell apart. The caller has the turn for that.
 func (s *Session) newLabel(ctx context.Context, title string) (label vikunja.Label, created bool, err error) {
+	s.labels = nil // Another call can have made it since this one read them.
 	known, err := s.KnownLabels(ctx, title)
 	if err != nil {
 		return label, false, err
