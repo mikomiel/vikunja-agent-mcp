@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.3.0](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.2.0...v0.3.0) (2026-12-25)
+
+
+### Features
+
+* answer a write without empty fields ([#70](https://github.com/mikomiel/vikunja-agent-mcp/issues/70)) ([7ea09f9](https://github.com/mikomiel/vikunja-agent-mcp/commit/7ea09f9cc4863ace6437e7d93e8425f7466d9126))
+* file a finding that nobody has confirmed as an assessment ([#72](https://github.com/mikomiel/vikunja-agent-mcp/issues/72)) ([4b0ad3f](https://github.com/mikomiel/vikunja-agent-mcp/commit/4b0ad3fe0227e7523b10b0eb8a2325ae91fd4ac1))
+* keep the tool definitions below 15,000 characters ([#66](https://github.com/mikomiel/vikunja-agent-mcp/issues/66)) ([0021e4b](https://github.com/mikomiel/vikunja-agent-mcp/commit/0021e4b507f7c5b81e5a7563ef046bd2c5a5e7e3))
+* list the bugs that are ready by default, and show what blocks a row ([#69](https://github.com/mikomiel/vikunja-agent-mcp/issues/69)) ([2036d01](https://github.com/mikomiel/vikunja-agent-mcp/commit/2036d01428640231369fe1a414c3b7807aec21ca))
+* say in a field what became of a failed write ([#73](https://github.com/mikomiel/vikunja-agent-mcp/issues/73)) ([841b1e4](https://github.com/mikomiel/vikunja-agent-mcp/commit/841b1e45886f2cb5cb4942b0ded00631b5010982)), closes [#64](https://github.com/mikomiel/vikunja-agent-mcp/issues/64)
+* serve a skill for filing and triaging issues as an MCP resource ([#74](https://github.com/mikomiel/vikunja-agent-mcp/issues/74)) ([f2bbeee](https://github.com/mikomiel/vikunja-agent-mcp/commit/f2bbeee607a60bbce089042e05eeaa4b48854d71))
+
+
+### Performance Improvements
+
+* read labels and views once in a tool call ([#65](https://github.com/mikomiel/vikunja-agent-mcp/issues/65)) ([424c0bf](https://github.com/mikomiel/vikunja-agent-mcp/commit/424c0bf0d1f7a72397eed5434b310330fffae687))
+* read up to four pages of a list at the same time ([#67](https://github.com/mikomiel/vikunja-agent-mcp/issues/67)) ([4c5b195](https://github.com/mikomiel/vikunja-agent-mcp/commit/4c5b1950fdae77449a588a41c04271e48865b785))
+* stop the search for duplicates in time and answer with what it has ([#71](https://github.com/mikomiel/vikunja-agent-mcp/issues/71)) ([954f30b](https://github.com/mikomiel/vikunja-agent-mcp/commit/954f30b2ade560914560bba0cb12e96f31689fdf))
+
 ## [0.2.0](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.1.0...v0.2.0) (2026-12-25)
 
 
