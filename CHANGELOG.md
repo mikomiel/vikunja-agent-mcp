@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.3.0...v0.3.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* put the instructions of the config file where every client reads them ([#76](https://github.com/mikomiel/vikunja-agent-mcp/issues/76)) ([bbfeb5b](https://github.com/mikomiel/vikunja-agent-mcp/commit/bbfeb5b794ff97582ed74b8638ce7c705315925b)), closes [#75](https://github.com/mikomiel/vikunja-agent-mcp/issues/75)
+
 ## [0.3.0](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.2.0...v0.3.0) (2026-12-25)
 
 
