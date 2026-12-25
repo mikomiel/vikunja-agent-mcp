@@ -17,10 +17,10 @@ The server needs Vikunja 2.7.1 or later and is tested with 2.9.1. It reads envir
 | `VIKUNJA_MCP_PINNED_ACTOR` | none | Act as this actor in every call |
 | `VIKUNJA_MCP_ADMIN_TOOLS` | `false` | Offer the tools that create and share projects and manage teams. `create_project_if_missing` of `vikunja_create_task` does not depend on it, but on the [token](#token-permissions) |
 | `VIKUNJA_MCP_CONFIG` | none | Path to the config file |
-| `VIKUNJA_MCP_TRANSPORT` | `stdio` | `stdio` or [`http`](../README.md#http) |
+| `VIKUNJA_MCP_TRANSPORT` | `stdio` | `stdio` or [`http`](http.md) |
 | `VIKUNJA_MCP_HOST` | `127.0.0.1` | Address that the HTTP server listens on |
 | `VIKUNJA_MCP_PORT` | `8000` | Port that the HTTP server listens on |
-| `VIKUNJA_MCP_AUTH_TOKEN` | none | Token that every HTTP request must send; [required outside loopback](../README.md#http) |
+| `VIKUNJA_MCP_AUTH_TOKEN` | none | Token that every HTTP request must send; [required outside loopback](http.md) |
 | `VIKUNJA_MCP_AUTH_TOKEN_FILE` | none | [File with that token](#tokens-from-files), instead of `VIKUNJA_MCP_AUTH_TOKEN` |
 
 A variable that is set but blank counts as not set. The server does not start with a blank `VIKUNJA_MCP_PINNED_PROJECT`, `VIKUNJA_MCP_PINNED_ACTOR`, `VIKUNJA_MCP_AUTH_TOKEN` or `VIKUNJA_MCP_CONFIG`, so that a template without its value cannot switch off a limit or the rules of the board. The auth token may be blank next to `VIKUNJA_MCP_AUTH_TOKEN_FILE`, and the other way round.
@@ -36,7 +36,7 @@ A tool call reads the first page of a list alone. Then it asks Vikunja for up to
 - A change between the check and the write is not seen.
 - A change that does not move `updated` is not seen. In Vikunja 2.9.1, a move between lanes that does not change `done` is such a change, and so is a new list of assignees that only takes people away. A call with `lane` or `assignees` can then undo it.
 - Vikunja keeps `updated` to the second, so a change in the same second as the version that you read is not seen.
-- Calls that write one description wait for each other inside one server process, not between several processes on one board. With stdio, each client starts its own process. For several agents, run one shared [HTTP server](../README.md#http).
+- Calls that write one description wait for each other inside one server process, not between several processes on one board. With stdio, each client starts its own process. For several agents, run one shared [HTTP server](http.md).
 
 A task that repeats stays open after `vikunja_complete_task` and gets its next dates, so do not repeat a call that succeeded.
 
@@ -189,7 +189,7 @@ The level says who has to act:
 
 A code that is not in this table is logged as `ERROR`.
 
-A failed check of [`/readyz`](../README.md#health-and-readiness) writes a line with `msg="not ready"`, the `code`, the `setting` of the token and, for a 401, the `reason`. Its level is that of the code in the table, but at least `WARN`. Other lines with `level=ERROR` report a token file that gave no token at the start, a tool that crashed, or an error of the HTTP server.
+A failed check of [`/readyz`](http.md#health-and-readiness) writes a line with `msg="not ready"`, the `code`, the `setting` of the token and, for a 401, the `reason`. Its level is that of the code in the table, but at least `WARN`. Other lines with `level=ERROR` report a token file that gave no token at the start, a tool that crashed, or an error of the HTTP server.
 
 A sample alert, as a rule of the Loki ruler. Replace the label selector with the one of your logs:
 
@@ -236,3 +236,7 @@ With `VIKUNJA_MCP_ADMIN_TOOLS` turned on, add:
 The server reads a task reference such as `DEMO-12` with `projects`, `tasks_by_index`. The permissions of a token are fixed when it is created: to add one, make a new token.
 
 Vikunja answers 401 for a missing permission as well as for a bad token. The server then checks the token and says which of the two it is, and names the missing permission. When that check fails too, it names both reasons. It does not send the refused request again: replace the token, then restart the server.
+
+## Older server
+
+If you used the older server with the same tool names, read the [migration notes](migration-notes.md).

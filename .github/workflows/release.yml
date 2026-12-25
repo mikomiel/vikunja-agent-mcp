@@ -81,6 +81,12 @@ jobs:
           - runner: macos-15
             os: macosx
             arch: arm64
+          - runner: windows-2025
+            os: win
+            arch: amd64
+          - runner: windows-11-arm
+            os: win
+            arch: arm64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     permissions: {}
@@ -90,15 +96,18 @@ jobs:
           name: release-wheels
           path: dist/
       - name: Install the wheel in a clean environment and run it
+        shell: bash
         env:
           VERSION: ${{ needs.verify.outputs.version }}
-          OS: ${{ matrix.os }}
+          WHEEL_OS: ${{ matrix.os }}
           ARCH: ${{ matrix.arch }}
         run: |
-          python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check --no-index \
-            dist/*-"$OS"_*_"$ARCH".whl
-          printed="$("$RUNNER_TEMP/venv/bin/vikunja-agent-mcp" --version)"
+          python=python3 programs="$RUNNER_TEMP/venv/bin"
+          if [ "$RUNNER_OS" = Windows ]; then python=python programs="$RUNNER_TEMP/venv/Scripts"; fi
+          "$python" -m venv "$RUNNER_TEMP/venv"
+          "$programs/pip" install --disable-pip-version-check --no-index \
+            dist/*-"$WHEEL_OS"_*"$ARCH".whl
+          printed="$("$programs/vikunja-agent-mcp" --version)"
           test "$printed" = "vikunja-agent-mcp $VERSION"
 
   # PyPI trusts this file name, so this job cannot move to a shared workflow or

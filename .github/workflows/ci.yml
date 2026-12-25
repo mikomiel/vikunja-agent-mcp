@@ -47,7 +47,10 @@ jobs:
           go vet ./...
           go test -race -shuffle=on -timeout 120s ./...
           go build ./...
-          GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/vikunja-agent-mcp
+          for arch in amd64 arm64; do
+            GOOS=windows GOARCH=$arch go vet ./...
+            GOOS=windows GOARCH=$arch go build -o /dev/null ./cmd/vikunja-agent-mcp
+          done
           CGO_ENABLED=0 go build -o "$RUNNER_TEMP/vikunja-agent-mcp" ./cmd/vikunja-agent-mcp
           "$RUNNER_TEMP/vikunja-agent-mcp" --version
       - name: Check the contract kit and the scripts
@@ -59,6 +62,25 @@ jobs:
         run: |
           python tests/contract/run.py -- "$RUNNER_TEMP/vikunja-agent-mcp"
           python tests/contract/run.py --http -- "$RUNNER_TEMP/vikunja-agent-mcp"
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Test the program
+        shell: bash
+        env:
+          GOTOOLCHAIN: local
+          GOFLAGS: -mod=readonly
+        run: go test -shuffle=on -timeout 120s ./...
 
   # The scan of the tree, the whole history and the commit messages.
   shared-scan:
