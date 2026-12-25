@@ -87,6 +87,8 @@ func TestMoveReadsTheTaskInItsTurn(t *testing.T) {
 		case r.Method == "PUT":
 			movedIn.Store(parts[1])
 			fmt.Fprint(w, `{}`)
+		case r.URL.Path == "/api/v2/projects/3":
+			fmt.Fprint(w, `{"id":3,"title":"Other"}`)
 		case r.URL.Path == "/api/v2/projects":
 			fmt.Fprint(w, `{"items":[{"id":2,"title":"Demo"},{"id":3,"title":"Other"}],"page":1,"per_page":50,"total":2,"total_pages":1}`)
 		case strings.HasSuffix(r.URL.Path, "/views"):

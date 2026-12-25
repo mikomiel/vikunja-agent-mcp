@@ -67,11 +67,9 @@ type bug struct {
 
 var listBugs = tool[listBugsArgs, listBugsResult]{
 	name: "vikunja_list_bugs",
-	description: `List the bugs of a board, worst first. Call it before you file one, to see whether it is already there.
+	description: `List the bugs of a board, worst first.
 
-severity, component and search narrow the list; search finds a text in the titles. by_severity counts every bug that was read, not only this page or the narrowed list; by_severity_partial says that the board has more. A field that a row does not have is empty.
-
-ready_only leaves out bugs that are blocked or in progress. skipped_blocked says why.`,
+severity, component and search (a text in the title) narrow the list. by_severity counts every bug that was read, not only the narrowed list; by_severity_partial says that the board has more. ready_only leaves out bugs that are blocked or in progress, and skipped_blocked says why.`,
 	readOnly: true,
 	defaults: listBugsArgs{Page: 1, Limit: vikunja.PerPage},
 	run:      runListBugs,
@@ -154,7 +152,7 @@ func runListBugs(ctx context.Context, s *board.Session, in listBugsArgs) (listBu
 
 // withLabel is the query for the tasks with a label, the highest priority first.
 func withLabel(ctx context.Context, s *board.Session, title string, done bool) (url.Values, error) {
-	known, err := vikunja.ReadAll[vikunja.Label](ctx, s.Call, vikunja.ListLabels, nil)
+	known, err := s.KnownLabels(ctx, title)
 	if err != nil {
 		return nil, err
 	}

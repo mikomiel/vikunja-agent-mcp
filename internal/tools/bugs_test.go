@@ -32,6 +32,8 @@ func TestListBugsSaysThatTheBoardIsLonger(t *testing.T) {
 		case strings.HasSuffix(path, "/tasks"):
 			page(`{"id":$id,"identifier":"DEMO-$id","title":"importer: fails","priority":3,"updated":"2020-01-01T00:00:00Z",`+
 				`"buckets":[{"id":2,"title":"Doing","project_view_id":8}]}`, 1001)
+		case strings.HasSuffix(path, "/projects/3"):
+			fmt.Fprint(w, `{"id":3,"title":"Demo","identifier":"DEMO"}`)
 		default:
 			page(`{"id":3,"title":"Demo","identifier":"DEMO"}`, 1)
 		}
@@ -61,8 +63,8 @@ func TestListBugsKeepsNoLongTexts(t *testing.T) {
 			fmt.Fprintf(w, list, `{"id":5,"title":"bug"}`)
 		case path == "/projects/3/views":
 			fmt.Fprintf(w, list, `{"id":8,"view_kind":"kanban"}`)
-		case path == "/projects":
-			fmt.Fprintf(w, list, `{"id":3,"title":"Demo","identifier":"DEMO"}`)
+		case path == "/projects/3":
+			fmt.Fprint(w, `{"id":3,"title":"Demo","identifier":"DEMO"}`)
 		case r.URL.Query().Get("per_page") != "1":
 			fmt.Fprint(w, strings.Repeat(" ", 5*mib+1))
 		case pages.Load() == 40: // This must be over long before, and it must not fill the memory of the computer.
@@ -194,6 +196,8 @@ func TestFilingDoesNotDependOnTheSearch(t *testing.T) {
 					one.tasks(w, r)
 				case strings.HasSuffix(path, "/tasks/9"):
 					fmt.Fprint(w, `{"id":9,"identifier":"DEMO-9","title":"importer: fails","labels":[{"id":5,"title":"bug"}]}`)
+				case strings.HasSuffix(path, "/projects/3"):
+					fmt.Fprint(w, `{"id":3,"title":"Demo","identifier":"DEMO"}`)
 				default:
 					fmt.Fprintf(w, list, `{"id":3,"title":"Demo","identifier":"DEMO"}`)
 				}

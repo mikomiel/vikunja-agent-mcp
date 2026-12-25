@@ -2,13 +2,65 @@ package board
 
 import (
 	"cmp"
+	"context"
 	"fmt"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/mikomiel/vikunja-agent-mcp/internal/values"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
 )
+
+// KnownLabels returns the labels among which these titles are looked for: all of them, or what the
+// search of Vikunja finds when they are too many to read. What that search does not find is not known
+// to be missing, and it may leave out a label in another spelling, so only an exact title counts then.
+func (s *Session) KnownLabels(ctx context.Context, titles ...string) ([]vikunja.Label, error) {
+	if s.labels != nil {
+		return s.labels, nil
+	}
+	all, whole, err := vikunja.ReadMost[vikunja.Label](ctx, s.Call, vikunja.ListLabels, nil)
+	if err != nil {
+		return nil, err
+	}
+	if whole {
+		s.labels = all
+		return all, nil
+	}
+	var known []vikunja.Label
+	for _, title := range titles {
+		// Vikunja returns the labels with those ids, and one with this title would look like the only one.
+		if readAsIDs(title) {
+			return nil, Fail(string(vikunja.Incomplete), "this account has too many labels to read them all, so nothing was done "+
+				"with the label %q, which only the search of Vikunja could find. That search takes a number, also one between "+
+				"commas, for a label id, so it cannot find this title", title)
+		}
+		found, err := vikunja.ReadAll[vikunja.Label](ctx, s.Call, vikunja.ListLabels, url.Values{"q": {strings.TrimSpace(title)}})
+		if err != nil {
+			return nil, err
+		}
+		found = slices.DeleteFunc(found, func(one vikunja.Label) bool { return one.Title != title })
+		if len(found) == 0 {
+			return nil, Fail(string(vikunja.Incomplete), "this account has too many labels to read them all, and the search of "+
+				"Vikunja finds no label with exactly the title %q, so nothing was done with it. Give the title as it is stored, or make the label in Vikunja", title)
+		}
+		for _, one := range found {
+			if !slices.Contains(known, one) {
+				known = append(known, one)
+			}
+		}
+	}
+	return known, nil
+}
+
+// readAsIDs reports whether Vikunja 2.9.1 searches the ids of labels for this text, not their titles.
+func readAsIDs(text string) bool {
+	return slices.ContainsFunc(strings.Split(strings.TrimSpace(text), ","), func(part string) bool {
+		_, err := strconv.ParseInt(part, 10, 64)
+		return err == nil
+	})
+}
 
 // LabelsLike returns the labels with exactly this title, or else those with it in another spelling.
 func LabelsLike(known []vikunja.Label, title string) []vikunja.Label {

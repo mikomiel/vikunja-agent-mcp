@@ -57,11 +57,9 @@ type laneMove struct {
 
 var fileBug = tool[fileBugArgs, fileBugResult]{
 	name: "vikunja_file_bug",
-	description: `File a defect that you found and do not fix now. One defect per call.
+	description: `File one defect that you found and do not fix now.
 
-The title becomes "component: summary", with at most 120 characters. component is the thing that is broken, as a short lowercase name. In Markdown, evidence is what you saw and where, impact is what breaks, fix is what you would do, and found_while is what you were doing. done_when adds 2 to 12 steps to tick off. The severity sets the priority and the lane. Several labels go in an array, or in one text with commas. possible_duplicates names up to 3 open bugs that share words with this one: leads to check, no verdict.
-
-An error with task_id means that the bug is filed: do not file it again, but read the task and do only what is missing.`,
+The title becomes "component: summary", with at most 120 characters. component is the thing that is broken, as a short lowercase name. In Markdown, evidence is what you saw and where, impact is what breaks, fix is what you would do, and found_while is what you were doing. done_when adds 2 to 12 steps to tick off. severity, such as P1, sets the priority and the lane. possible_duplicates names similar open bugs to check.`,
 	run: runFileBug,
 }
 
@@ -229,7 +227,7 @@ var resolveBug = tool[resolveBugArgs, resolveBugResult]{
 	name: "vikunja_resolve_bug",
 	description: `Close a bug and record the reason, or open it again with reopen=true.
 
-resolution says what was done, or why nothing is done. resolution_kind is fixed, wontfix, duplicate, notabug or obsolete; duplicate needs duplicate_of. pr is owner/repository#7 or the address of the pull request. A bug with open subtasks is refused.`,
+resolution says what was done, or why nothing is done. resolution_kind is fixed, wontfix, duplicate (with duplicate_of), notabug or obsolete. pr is owner/repository#7 or its address. A bug with open subtasks is refused.`,
 	defaults: resolveBugArgs{ResolutionKind: "fixed"},
 	run:      runResolveBug,
 }

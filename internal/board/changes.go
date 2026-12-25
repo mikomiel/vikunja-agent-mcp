@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/mikomiel/vikunja-agent-mcp/internal/args"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/config"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/richtext"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/values"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
@@ -30,10 +32,21 @@ func (s *Session) HomeProject(ctx context.Context) (vikunja.Project, error) {
 	if s.Settings.PinnedProject != "" {
 		return projects[0], nil
 	}
+	inboxes := map[string]vikunja.Project{} // The first one of each owner.
 	for _, one := range projects {
-		if strings.EqualFold(one.Title, "Inbox") && one.Owner != nil && strings.EqualFold(one.Owner.Username, s.Actor.Username) {
-			return one, nil
+		if strings.EqualFold(one.Title, "Inbox") && one.Owner != nil {
+			if _, has := inboxes[one.Owner.Username]; !has {
+				inboxes[one.Owner.Username] = one
+			}
 		}
+	}
+	meant := config.Spelled(s.Actor.Username, slices.Collect(maps.Keys(inboxes)))
+	if len(meant) > 1 {
+		return vikunja.Project{}, Fail(Ambiguous, "project is required: the Inbox of %q can be that of several accounts: %s. "+
+			"Name a project, or write the username as Vikunja does", s.Actor.Username, strings.Join(meant, ", "))
+	}
+	if one, has := inboxes[meant[0]]; has {
+		return one, nil
 	}
 	if s.Actor.Username == "" {
 		return vikunja.Project{}, errors.New("project is required: name one, or set VIKUNJA_USERNAME to the person whose Inbox takes new tasks")
@@ -56,14 +69,13 @@ func (s *Session) Board(ctx context.Context) (vikunja.Project, error) {
 		}
 		return *pinned, nil
 	}
-	projects, err := s.Projects(ctx)
+	found, err := s.OfPolicy(ctx)
 	if err != nil {
 		return none, err
 	}
-	found := named(projects, s.Policy.Project)
-	if len(found) != 1 {
+	if len(found) != 1 { // Then the list was read.
 		return none, Fail(Misconfigured, "the project %q of the config file names %d projects that this account can see, and has to name one: %s",
-			s.Policy.Project, len(found), listed(projects))
+			s.Policy.Project, len(found), listed(s.projects))
 	}
 	return found[0], nil
 }
@@ -82,6 +94,15 @@ func (s *Session) IsBoard(ctx context.Context, id int64) (bool, error) {
 	if s.Policy.Project == "" {
 		pinned, err := s.Pinned(ctx)
 		return pinned != nil && pinned.ID == id, err
+	}
+	// A name is compared with the project itself, so the rules hold without the list. The id 0 is a
+	// project that is still to be made.
+	if _, numbered := args.Ref(s.Policy.Project).ID(); !numbered && s.Settings.PinnedProject == "" && id != 0 {
+		one, found, err := s.projectByID(ctx, id)
+		if err != nil || found {
+			return found && !one.IsArchived && len(named([]vikunja.Project{one}, s.Policy.Project)) > 0, err
+		}
+		// A project that cannot be read can still be the board, which then only the list can tell.
 	}
 	found, err := s.OfPolicy(ctx)
 	return slices.ContainsFunc(found, func(one vikunja.Project) bool { return one.ID == id }), err
@@ -102,7 +123,7 @@ func (s *Session) Labels(ctx context.Context, projectID int64, titles []string) 
 			return nil, err
 		}
 	}
-	known, err := vikunja.ReadAll[vikunja.Label](ctx, s.Call, vikunja.ListLabels, nil)
+	known, err := s.KnownLabels(ctx, titles...)
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +218,8 @@ func (s *Session) attach(ctx context.Context, taskID int64, label vikunja.Label)
 // newLabel makes a label, unless another call made it a moment ago: two labels with one title are
 // hard to tell apart. The caller has the turn for that.
 func (s *Session) newLabel(ctx context.Context, title string) (label vikunja.Label, created bool, err error) {
-	known, err := vikunja.ReadAll[vikunja.Label](ctx, s.Call, vikunja.ListLabels, nil)
+	s.labels = nil // Another call can have made it since this one read them.
+	known, err := s.KnownLabels(ctx, title)
 	if err != nil {
 		return label, false, err
 	}
@@ -284,20 +306,73 @@ func (s *Session) Comment(ctx context.Context, taskID int64, markdown string) (i
 func (s *Session) People(ctx context.Context, projectID int64, names []string) ([]vikunja.User, error) {
 	var people []vikunja.User
 	for _, name := range names {
-		username := s.Actors.Username(name)
-		found, err := vikunja.ReadAll[vikunja.User](ctx, s.Call, vikunja.SearchUsers.With(projectID), url.Values{"q": {username}})
+		one, err := s.person(ctx, projectID, name, nil)
 		if err != nil {
 			return nil, err
 		}
-		at := slices.IndexFunc(found, func(one vikunja.User) bool { return strings.EqualFold(one.Username, username) })
-		if at < 0 {
-			return nil, Fail(NotFound, "nobody with the username %q can see project %d. Share the project with them first", username, projectID)
+		if one.ID == 0 {
+			return nil, Fail(NotFound, "nobody with the username %q can see project %d. Share the project with them first",
+				one.Username, projectID)
 		}
-		if !slices.ContainsFunc(people, func(one vikunja.User) bool { return one.ID == found[at].ID }) {
-			people = append(people, found[at])
+		if !slices.ContainsFunc(people, func(other vikunja.User) bool { return other.ID == one.ID }) {
+			people = append(people, one)
 		}
 	}
 	return people, nil
+}
+
+// Assigned returns those of the people on a task that a caller means by these names. Somebody who can
+// see the project and is not on the task is not taken for somebody who is.
+func (s *Session) Assigned(ctx context.Context, task vikunja.Task, names []string) ([]vikunja.User, error) {
+	var named []int64
+	for _, name := range names {
+		one, err := s.person(ctx, task.ProjectID, name, task.Assignees)
+		if err != nil {
+			return nil, err
+		}
+		named = append(named, one.ID)
+	}
+	return slices.DeleteFunc(slices.Clone(task.Assignees), func(one vikunja.User) bool { return !slices.Contains(named, one.ID) }), nil
+}
+
+// person returns the account that a caller means by name, among known and those who can see a project.
+// When that account is none of them, it has no id, only the username that was looked for.
+func (s *Session) person(ctx context.Context, projectID int64, name string, known []vikunja.User) (vikunja.User, error) {
+	none := vikunja.User{}
+	seen := slices.Clone(known)
+	has := func(username string) int {
+		return slices.IndexFunc(seen, func(one vikunja.User) bool { return one.Username == username })
+	}
+	search := func(text string) error {
+		found, err := vikunja.ReadAll[vikunja.User](ctx, s.Call, vikunja.SearchUsers.With(projectID), url.Values{"q": {text}})
+		seen = append(seen, found...)
+		return err
+	}
+	if has(name) < 0 {
+		if err := search(name); err != nil {
+			return none, err
+		}
+	}
+	// The search for a name of an actor does not have to find the account of that actor, and an account
+	// in another case counts only when the username of the actor is not found.
+	if has(name) < 0 {
+		for _, username := range s.Actors.Usernames(name, nil) {
+			if username != name && has(username) < 0 {
+				if err := search(username); err != nil {
+					return none, err
+				}
+			}
+		}
+	}
+	meant := s.Actors.Usernames(name, Usernames(seen))
+	if len(meant) > 1 {
+		return none, Fail(Ambiguous, "%q can mean several accounts: %s. Give the username as it is written",
+			name, strings.Join(meant, ", "))
+	}
+	if at := has(meant[0]); at >= 0 {
+		return seen[at], nil
+	}
+	return vikunja.User{Username: meant[0]}, nil
 }
 
 // Usernames returns the usernames of people.

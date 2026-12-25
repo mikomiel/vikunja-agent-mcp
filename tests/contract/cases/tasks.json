@@ -63,6 +63,15 @@
       ]
     },
     {
+      "name": "a pinned server takes a lane without a project, and its rows do not name the lane",
+      "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
+      "board": {"tasks": [{"title": "Taken", "lane": "Doing", "description": "Steps"}, {"title": "Free"}]},
+      "steps": [
+        {"tool": "vikunja_list_tasks", "args": {"lane": "Doing"}, "expect": {"count": 1, "tasks": [{"title": "Taken", "lane": {"$absent": true}, "description": {"$absent": true}}]}},
+        {"tool": "vikunja_list_tasks", "args": {"ready_only": true}, "expect": {"count": 1, "tasks": [{"title": "Free", "lane": {"$absent": true}}], "skipped_blocked": [{"identifier": "DEMO-1", "lane": "Doing"}]}}
+      ]
+    },
+    {
       "name": "a filter with an alternative stays inside the other conditions",
       "board": {"tasks": [{"title": "Open"}, {"title": "Finished", "done": true, "priority": 5}]},
       "steps": [
@@ -1534,6 +1543,16 @@
           "error": ["DEMO-1", "${me}", "database is locked"],
           "expect": {"failed_step": "assignees"}
         }
+      ]
+    },
+    {
+      "name": "an exact username wins over the display name of an actor",
+      "account": "user",
+      "config": ["[actors.first]", "username = \"${me}\"", "display_name = \"${other}\"", "token_env = \"VIKUNJA_TOKEN\""],
+      "board": {"tasks": [{"title": "Work", "assignees": ["${me}"]}]},
+      "steps": [
+        {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${other}"]}, "expect": {"changed": {"$exact": ["${other}"]}}},
+        {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${other}"], "mode": "remove"}, "expect": {"changed": {"$exact": ["${other}"]}, "task": {"assignees": {"$exact": [{"username": "${me}"}]}}}}
       ]
     }
   ]

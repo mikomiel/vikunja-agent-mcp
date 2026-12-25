@@ -31,8 +31,8 @@ func longRows(t *testing.T) *mcp.ClientSession {
 			fmt.Fprintf(w, list, `{"id":8,"view_kind":"kanban"}`)
 		case strings.HasSuffix(path, "/buckets/tasks"):
 			fmt.Fprint(w, `{"items":[]}`)
-		case path == "/projects":
-			fmt.Fprintf(w, list, `{"id":3,"title":"Demo","identifier":"DEMO"}`)
+		case path == "/projects/3":
+			fmt.Fprint(w, `{"id":3,"title":"Demo","identifier":"DEMO"}`)
 		default:
 			fmt.Fprint(w, `{"id":7,"identifier":"DEMO-7","title":"importer: fails"}`)
 		}

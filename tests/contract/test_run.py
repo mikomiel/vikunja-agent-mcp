@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import fake_vikunja
 import pytest
 import run
 
@@ -197,3 +198,12 @@ def test_a_token_in_the_server_log_is_not_printed(kit: Path) -> None:
     assert done.returncode == 1
     assert "<token>" in done.stdout
     assert "alex_" not in done.stdout + done.stderr
+
+
+def test_the_fake_takes_a_number_between_commas_for_a_label_id() -> None:
+    vikunja = fake_vikunja.Vikunja()
+    alex = vikunja.users[0]
+    number = vikunja.create_label(alex, {}, {"title": "docs"})["id"]
+    vikunja.create_label(alex, {}, {"title": f"x,{number}"})  # The text that is searched for.
+    found = vikunja.list_labels(alex, {"q": [f"x,{number}"]}, {})
+    assert [one["title"] for one in found["items"]] == ["docs"]

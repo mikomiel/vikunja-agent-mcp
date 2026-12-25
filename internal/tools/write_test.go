@@ -109,6 +109,37 @@ func TestALabelThatIsNotAttachedIsNamed(t *testing.T) {
 	}
 }
 
+// The task is there when a later step fails, so a second call would make it twice. The error says so
+// when it matters, and the descriptions of the tools do not.
+func TestAFailedFinishSaysNotToRepeat(t *testing.T) {
+	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/labels"):
+			w.WriteHeader(http.StatusInternalServerError)
+		case r.URL.Path == "/api/v2/labels":
+			fmt.Fprint(w, `{"items":[{"id":5,"title":"bug"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+		case r.URL.Path == "/api/v2/projects/3":
+			fmt.Fprint(w, `{"id":3,"title":"Demo"}`)
+		case r.Method == "POST" || r.URL.Path == "/api/v2/tasks/7":
+			fmt.Fprint(w, `{"id":7,"project_id":3,"identifier":"DEMO-1"}`)
+		default:
+			fmt.Fprint(w, `{"items":[],"page":1,"per_page":50,"total":0,"total_pages":0}`)
+		}
+	})
+	for tool, arguments := range map[string]map[string]any{
+		"vikunja_create_task": {"project": 3, "title": "Water", "labels": []string{"bug"}},
+		"vikunja_file_bug": {"project": 3, "component": "pump", "summary": "it leaks", "severity": "P2",
+			"evidence": "A puddle.", "impact": "Wet floor.", "fix": "A new seal.", "found_while": "Watering."},
+	} {
+		text := refusal(t, session, tool, arguments)
+		for _, part := range []string{`"task_id":7`, "Do not create it again"} {
+			if !strings.Contains(text, part) {
+				t.Errorf("%s: %q is missing in %s", tool, part, text)
+			}
+		}
+	}
+}
+
 func TestAMissingProjectIsMadeOnce(t *testing.T) {
 	var made atomic.Int32
 	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
@@ -271,6 +302,8 @@ func TestAMoveWaitsForTheLaneOfANewBug(t *testing.T) {
 			fmt.Fprintf(w, list, `{"id":5,"title":"bug"}`)
 		case route == "/projects":
 			fmt.Fprintf(w, list, `{"id":3,"title":"Demo","identifier":"DEMO"}`)
+		case route == "/projects/3":
+			fmt.Fprint(w, `{"id":3,"title":"Demo","identifier":"DEMO"}`)
 		case route == "/projects/3/views":
 			fmt.Fprintf(w, list, `{"id":8,"view_kind":"kanban"}`)
 		case route == "/projects/3/views/8/buckets/tasks":
