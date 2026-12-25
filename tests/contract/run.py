@@ -563,8 +563,13 @@ class Snapshot:
         for name in sorted(want):
             arguments = describe_arguments(have[name]["inputSchema"])
             check({"$exact": self.tools[name]["arguments"]}, arguments, f"{name}.arguments")
-            read_only = bool((have[name].get("annotations") or {}).get("readOnlyHint"))
-            check(self.tools[name]["read_only"], read_only, f"{name}: readOnlyHint")
+            hints = have[name].get("annotations") or {}
+            wanted = [("read_only", "readOnlyHint", False)]
+            if not self.tools[name]["read_only"]:  # The others mean nothing for a tool that reads.
+                wanted += [("destructive", "destructiveHint", True)]
+                wanted += [("idempotent", "idempotentHint", False)]
+            for key, hint, default in wanted:
+                check(self.tools[name][key], hints.get(hint, default), f"{name}: {hint}")
 
     def check_result(self, tool: str, result: dict[str, Any]) -> None:
         fields = self.tools[tool]["result"]

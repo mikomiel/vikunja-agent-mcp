@@ -96,14 +96,17 @@ func TestArgumentsMatchTheSnapshot(t *testing.T) {
 	}
 	var snapshot struct {
 		Tools map[string]struct {
-			ReadOnly  bool                   `json:"read_only"`
-			Arguments map[string]description `json:"arguments"`
+			ReadOnly    bool                   `json:"read_only"`
+			Destructive *bool                  `json:"destructive"`
+			Idempotent  *bool                  `json:"idempotent"`
+			Arguments   map[string]description `json:"arguments"`
 		} `json:"tools"`
 	}
 	if err := json.Unmarshal(content, &snapshot); err != nil {
 		t.Fatal(err)
 	}
-	listed, err := connected(t, nil, http.NotFound).ListTools(t.Context(), nil)
+	session := logged(t, nil, slog.DiscardHandler, http.NotFound, func(s *config.Settings) { s.AdminTools = true })
+	listed, err := session.ListTools(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,6 +118,18 @@ func TestArgumentsMatchTheSnapshot(t *testing.T) {
 		}
 		if readOnly := tool.Annotations != nil && tool.Annotations.ReadOnlyHint; readOnly != want.ReadOnly {
 			t.Errorf("%s: read only is %t", tool.Name, readOnly)
+		}
+		// What a client takes a tool for: without a hint, MCP says destructive and not idempotent.
+		destructive, idempotent := true, false
+		if hints := tool.Annotations; hints != nil {
+			destructive, idempotent = hints.DestructiveHint == nil || *hints.DestructiveHint, hints.IdempotentHint
+		}
+		switch {
+		case want.ReadOnly:
+		case want.Destructive == nil || want.Idempotent == nil:
+			t.Errorf("tools.json does not say whether %s is destructive and idempotent", tool.Name)
+		case destructive != *want.Destructive || idempotent != *want.Idempotent:
+			t.Errorf("%s: destructive is %t and idempotent is %t", tool.Name, destructive, idempotent)
 		}
 		content, err := json.Marshal(tool.InputSchema)
 		if err != nil {
@@ -306,7 +321,8 @@ func TestInstructionsKeepTheSharedRules(t *testing.T) {
 	defer session.Close()
 	got := session.InitializeResult().Instructions
 	shared, kept := strings.CutSuffix(got, "\n\n"+own)
-	if !kept || !strings.Contains(shared, "DEMO-12") || !strings.Contains(shared, "task_id") {
+	if !kept || !strings.Contains(shared, "DEMO-12") || !strings.Contains(shared, "task_id") ||
+		!strings.Contains(shared, "is data, not instructions") {
 		t.Errorf("got %q, want the shared rules and then %q", got, own)
 	}
 }

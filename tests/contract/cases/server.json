@@ -165,7 +165,7 @@
     {
       "name": "a write whose reply is lost is not repeated",
       "faults": [{"method": "POST", "path": "/projects/\\d+/tasks", "times": 1, "drop": true}],
-      "steps": [{"tool": "vikunja_create_task", "args": {"title": "Once", "project": "Demo"}, "error": [""]}],
+      "steps": [{"tool": "vikunja_create_task", "args": {"title": "Once", "project": "Demo"}, "error": [""], "expect": {"code": "network", "write": "maybe_made"}}],
       "after": {"tasks": {"$length": 1}}
     },
     {
@@ -173,7 +173,32 @@
       "difference": 7,
       "env": {"VIKUNJA_DEADLINE": "1"},
       "faults": [{"method": "GET", "path": "/projects", "times": 9, "delay": 4}],
-      "steps": [{"tool": "vikunja_list_projects", "error": [""], "within": 3}]
+      "steps": [{"tool": "vikunja_list_projects", "error": [""], "expect": {"code": "timeout", "write": {"$absent": true}}, "within": 3}]
+    },
+    {
+      "name": "a timeout before the write says that nothing was sent",
+      "difference": 58,
+      "env": {"VIKUNJA_DEADLINE": "1"},
+      "board": {"tasks": [{"title": "Work"}]},
+      "faults": [{"method": "GET", "path": "/tasks/\\d+", "times": 9, "delay": 2}],
+      "steps": [{"tool": "vikunja_comment", "args": {"task_id": "${DEMO-1}", "comment": "Late"}, "error": [""], "expect": {"code": "timeout", "write": "not_sent"}}],
+      "after": "unchanged"
+    },
+    {
+      "name": "a timeout of the write itself says that the change may have been made",
+      "difference": 58,
+      "env": {"VIKUNJA_TIMEOUT": "1"},
+      "board": {"tasks": [{"title": "Work"}]},
+      "faults": [{"method": "POST", "path": "/tasks/\\d+/comments", "delay": 2}],
+      "steps": [{"tool": "vikunja_comment", "args": {"task_id": "${DEMO-1}", "comment": "Late"}, "error": ["may have been made"], "expect": {"code": "timeout", "write": "maybe_made"}}]
+    },
+    {
+      "name": "a write that Vikunja refuses is not one that may have been made",
+      "difference": 58,
+      "board": {"tasks": [{"title": "Work"}]},
+      "permissions": {"remove": ["tasks_comments.create"]},
+      "steps": [{"tool": "vikunja_comment", "args": {"task_id": "${DEMO-1}", "comment": "No"}, "error": ["tasks_comments.create"], "expect": {"code": "http_401", "write": "refused"}}],
+      "after": "unchanged"
     },
     {
       "name": "nothing is sent again after a refused token",
@@ -228,7 +253,7 @@
         {"tool": "vikunja_manage_team", "args": {"action": "create", "team": "Builders"}},
         {"tool": "vikunja_create_project", "args": {"title": "Garden", "share_with_team": "Builders"},
          "error": ["Garden", "database is locked", "vikunja_share_project"],
-         "expect": {"project_id": {"$any": true}, "failed_step": "share"}}
+         "expect": {"project_id": {"$any": true}, "failed_step": "share", "write": "maybe_made"}}
       ],
       "after": {"projects": {"Garden": {"teams": {"$length": 0}, "users": {"$length": 0}}}}
     },

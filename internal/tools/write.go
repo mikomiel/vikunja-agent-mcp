@@ -75,6 +75,7 @@ func relate(ctx context.Context, s *board.Session, link relation) error {
 		return err
 	}
 	if slices.ContainsFunc(task.Related[link.Kind], func(one vikunja.Task) bool { return one.ID == link.OtherTaskID }) {
+		s.Settled()
 		return nil
 	}
 	return refused
@@ -82,10 +83,11 @@ func relate(ctx context.Context, s *board.Session, link relation) error {
 
 var createTask = tool[createTaskArgs, createTaskResult]{
 	name: "vikunja_create_task",
-	description: `Create a task, with its people, labels, lane and relations. description is Markdown, and checklist adds open items to it.
+	description: `Create a task. checklist adds open items to its Markdown description.
 
-Without project, the task goes to the pinned project or to the Inbox of the person. due_date is a date, today, tomorrow or +3d; remind_before_due and repeat_every are durations such as 30m or 1d. priority is 0 to 5 (most urgent), high, or P1. parent makes it a subtask. create_project_if_missing needs the full name of the project.`,
-	run: runCreateTask,
+Without project, it goes to the pinned project or the Inbox of the person. priority is 0 to 5 (most urgent), high, or P1. parent makes it a subtask. create_project_if_missing needs the full project name.`,
+	effect: adds,
+	run:    runCreateTask,
 }
 
 func runCreateTask(ctx context.Context, s *board.Session, in createTaskArgs) (createTaskResult, error) {
@@ -132,6 +134,7 @@ func runCreateTask(ctx context.Context, s *board.Session, in createTaskArgs) (cr
 		if project, missing, err = s.NewProject(ctx, project.Title); err != nil {
 			return result, err
 		}
+		s.Step()
 	}
 	if missing { // Still true: this call made it.
 		created := showProject(project)
@@ -210,6 +213,7 @@ type finishedTask struct {
 // it. The task is there now, so an error names it, what it surely has and what is still to do.
 func finishTask(ctx context.Context, s *board.Session, made vikunja.Task, labels []vikunja.Label, lane *board.Lane, wanted []relation,
 ) (done finishedTask, err error) {
+	s.Step() // The task is there.
 	step, has, missing := "labels", []string{}, []string{}
 	for _, one := range labels {
 		missing = append(missing, "the label "+one.Title)
@@ -257,8 +261,10 @@ func finishTask(ctx context.Context, s *board.Session, made vikunja.Task, labels
 		if done.noLane = s.Move(ctx, made.ID, *lane); done.noLane == nil {
 			finish("the lane " + lane.Title)
 		}
+		s.Settled()
 	}
 	step = "relations"
+	s.Step()
 	for i := range wanted {
 		wanted[i].TaskID = made.ID
 		if err := relate(ctx, s, wanted[i]); err != nil {
@@ -267,6 +273,7 @@ func finishTask(ctx context.Context, s *board.Session, made vikunja.Task, labels
 		finish(fmt.Sprintf("%s %d", wanted[i].Kind, wanted[i].OtherTaskID))
 	}
 	step = "read"
+	s.Step()
 	done.task, err = s.TaskByID(ctx, made.ID)
 	return done, err
 }
@@ -332,10 +339,11 @@ type updateTaskResult struct {
 
 var updateTask = tool[updateTaskArgs, updateTaskResult]{
 	name: "vikunja_update_task",
-	description: `Change a task in one call. What you do not pass stays as it is. description is Markdown and replaces the old one; for a task with a checklist this needs replace_checklist=true.
+	description: `Change a task. What you do not pass stays as it is. description is Markdown and replaces the old one; if that has a checklist, this needs replace_checklist=true.
 
-"none" clears due_date, start_date or repeat_every. project moves the task. assignees replaces the people, and an empty list changes nobody: vikunja_assign removes them. reminders and remind_before_due together replace all reminders. labels adds and remove_labels removes. priority is 0 to 5 (most urgent), high, or P1. if_unchanged_since is the updated that you read: a task that changed since then is refused; a lane move can go unnoticed. To finish a task, use vikunja_complete_task.`,
-	run: runUpdateTask,
+"none" clears due_date, start_date or repeat_every. project moves the task. assignees replaces the people, and an empty list changes nobody: vikunja_assign removes them. reminders and remind_before_due together replace all reminders. labels only adds. priority is 0 to 5 (most urgent), high, or P1. if_unchanged_since, the updated that you read, refuses a task changed since then; a lane move can go unnoticed. To finish a task, use vikunja_complete_task.`,
+	effect: replaces,
+	run:    runUpdateTask,
 }
 
 func runUpdateTask(ctx context.Context, s *board.Session, in updateTaskArgs) (result updateTaskResult, err error) {
@@ -416,6 +424,7 @@ func runUpdateTask(ctx context.Context, s *board.Session, in updateTaskArgs) (re
 	}
 	if people != nil {
 		step = "assignees"
+		s.Step()
 		if err := s.Write(ctx, vikunja.SetAssignees.With(current.ID), map[string]any{"assignees": idsOf(people)}, nil); err != nil {
 			return result, err
 		}
@@ -424,12 +433,14 @@ func runUpdateTask(ctx context.Context, s *board.Session, in updateTaskArgs) (re
 	}
 	if lane != nil {
 		step = "lane"
+		s.Step()
 		if err := s.Move(ctx, current.ID, *lane); err != nil {
 			return result, err
 		}
 		made = append(made, step)
 	}
 	step = "labels"
+	s.Step()
 	if len(removed) > 0 {
 		result.Detached = &[]string{}
 	}
@@ -453,6 +464,7 @@ func runUpdateTask(ctx context.Context, s *board.Session, in updateTaskArgs) (re
 		}
 	}
 	step = "read"
+	s.Step()
 	changed, err := s.TaskByID(ctx, current.ID)
 	result.Task = confirm(s, changed)
 	if lane != nil {

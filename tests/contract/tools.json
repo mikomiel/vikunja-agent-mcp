@@ -38,6 +38,8 @@
     "vikunja_create_project": {
       "admin": true,
       "read_only": false,
+      "destructive": false,
+      "idempotent": false,
       "arguments": {
         "actor": {"types": ["null", "string"], "default": null},
         "title": {"types": ["string"], "required": true},
@@ -54,6 +56,8 @@
     "vikunja_share_project": {
       "admin": true,
       "read_only": false,
+      "destructive": false,
+      "idempotent": true,
       "arguments": {
         "actor": {"types": ["null", "string"], "default": null},
         "project": {"types": ["integer", "string"], "required": true},
@@ -70,6 +74,8 @@
     "vikunja_manage_team": {
       "admin": true,
       "read_only": false,
+      "destructive": true,
+      "idempotent": false,
       "arguments": {
         "actor": {"types": ["null", "string"], "default": null},
         "action": {"types": ["string"], "default": "list"},
@@ -101,6 +107,8 @@
     },
     "vikunja_move_task": {
       "read_only": false,
+      "destructive": true,
+      "idempotent": false,
       "arguments": {
         "actor": {"types": ["null", "string"], "default": null},
         "task_id": {"types": ["integer", "string"], "required": true},
@@ -164,6 +172,8 @@
     },
     "vikunja_create_task": {
       "read_only": false,
+      "destructive": false,
+      "idempotent": false,
       "arguments": {
         "actor": {"types": ["null", "string"], "default": null},
         "title": {"types": ["string"], "required": true},
@@ -196,6 +206,8 @@
     },
     "vikunja_update_task": {
       "read_only": false,
+      "destructive": true,
+      "idempotent": false,
       "arguments": {
         "actor": {"types": ["null", "string"], "default": null},
         "task_id": {"types": ["integer", "string"], "required": true},
@@ -229,6 +241,8 @@
     },
     "vikunja_complete_task": {
       "read_only": false,
+      "destructive": true,
+      "idempotent": false,
       "arguments": {
         "actor": {"types": ["null", "string"], "default": null},
         "task_id": {"types": ["integer", "string"], "required": true},
@@ -246,6 +260,8 @@
     },
     "vikunja_check_item": {
       "read_only": false,
+      "destructive": true,
+      "idempotent": true,
       "arguments": {
         "actor": {"types": ["null", "string"], "default": null},
         "task_id": {"types": ["integer", "string"], "required": true},
@@ -266,6 +282,8 @@
     },
     "vikunja_delete_task": {
       "read_only": false,
+      "destructive": true,
+      "idempotent": true,
       "arguments": {
         "actor": {"types": ["null", "string"], "default": null},
         "task_id": {"types": ["integer", "string"], "required": true},
@@ -278,6 +296,8 @@
     },
     "vikunja_assign": {
       "read_only": false,
+      "destructive": true,
+      "idempotent": true,
       "arguments": {
         "actor": {"types": ["null", "string"], "default": null},
         "task_id": {"types": ["integer", "string"], "required": true},
@@ -293,6 +313,8 @@
     },
     "vikunja_manage_labels": {
       "read_only": false,
+      "destructive": true,
+      "idempotent": false,
       "arguments": {
         "actor": {"types": ["null", "string"], "default": null},
         "action": {"types": ["string"], "default": "list"},
@@ -313,6 +335,8 @@
     },
     "vikunja_comment": {
       "read_only": false,
+      "destructive": false,
+      "idempotent": false,
       "arguments": {
         "actor": {"types": ["null", "string"], "default": null},
         "task_id": {"types": ["integer", "string"], "required": true},
@@ -348,6 +372,8 @@
     },
     "vikunja_relate_tasks": {
       "read_only": false,
+      "destructive": true,
+      "idempotent": true,
       "arguments": {
         "actor": {"types": ["null", "string"], "default": null},
         "task_id": {"types": ["integer", "string"], "required": true},
@@ -385,6 +411,8 @@
     },
     "vikunja_file_bug": {
       "read_only": false,
+      "destructive": false,
+      "idempotent": false,
       "arguments": {
         "actor": {"types": ["null", "string"], "default": null},
         "component": {"types": ["string"], "required": true},
@@ -446,6 +474,8 @@
     },
     "vikunja_resolve_bug": {
       "read_only": false,
+      "destructive": true,
+      "idempotent": false,
       "arguments": {
         "actor": {"types": ["null", "string"], "default": null},
         "task_id": {"types": ["integer", "string"], "required": true},

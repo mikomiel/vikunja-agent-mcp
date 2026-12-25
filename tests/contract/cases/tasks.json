@@ -552,7 +552,7 @@
       "steps": [
         {"tool": "vikunja_create_task", "args": {"title": "Half made", "project": "Demo", "labels": ["docs"]},
          "error": ["DEMO-1", "database is locked"],
-         "expect": {"task_id": {"$any": true}, "identifier": "DEMO-1", "failed_step": "labels"}}
+         "expect": {"task_id": {"$any": true}, "identifier": "DEMO-1", "failed_step": "labels", "write": "maybe_made"}}
       ],
       "after": {"tasks": {"$length": 1, "DEMO-1": {"title": "Half made", "labels": {"$length": 0}}}}
     },
@@ -573,7 +573,7 @@
           "tool": "vikunja_create_task",
           "args": {"title": "Unread", "project": "Demo", "labels": ["docs"]},
           "error": ["DEMO-1", "database is locked"],
-          "expect": {"task_id": {"$any": true}, "identifier": "DEMO-1", "failed_step": "read"}
+          "expect": {"task_id": {"$any": true}, "identifier": "DEMO-1", "failed_step": "read", "write": "not_sent"}
         }
       ],
       "after": {"tasks": {"$length": 1, "DEMO-1": {"title": "Unread", "labels": ["docs"]}}}
@@ -608,7 +608,7 @@
           "tool": "vikunja_create_task",
           "args": {"title": "First", "project": "Garden", "create_project_if_missing": true},
           "error": ["Garden", "database is locked"],
-          "expect": {"project_id": {"$any": true}, "failed_step": "task"}
+          "expect": {"project_id": {"$any": true}, "failed_step": "task", "write": "maybe_made"}
         }
       ],
       "after": {"projects": {"$length": 2}}
@@ -628,7 +628,7 @@
             "lane": "Nowhere"
           },
           "error": ["Garden", "Nowhere"],
-          "expect": {"project_id": {"$any": true}, "failed_step": "task"}
+          "expect": {"project_id": {"$any": true}, "failed_step": "task", "write": "not_sent"}
         }
       ],
       "after": {"projects": {"$length": 2}}
@@ -1049,7 +1049,7 @@
       "steps": [
         {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "description": "Plain", "replace_checklist": true, "if_unchanged_since": "2026-01-02T03:04:05Z"}, "error": ["DEMO-1", "Nothing was written"], "expect": {"code": "conflict"}},
         {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "description": "Plain", "if_unchanged_since": "2026-01-02T03:04:05Z"}, "error": ["DEMO-1", "Nothing was written"], "expect": {"code": "conflict"}},
-        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "title": "Other", "labels": ["docs"], "if_unchanged_since": "2026-01-02T03:04:05Z"}, "error": ["DEMO-1", "Nothing was written"], "expect": {"code": "conflict"}}
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "title": "Other", "labels": ["docs"], "if_unchanged_since": "2026-01-02T03:04:05Z"}, "error": ["DEMO-1", "Nothing was written"], "expect": {"code": "conflict", "write": "not_sent"}}
       ],
       "after": "unchanged"
     },
@@ -1058,7 +1058,7 @@
       "difference": 52,
       "board": {"tasks": [{"title": "Steps", "description": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"false\"><p>Write tests</p></li></ul>"}]},
       "steps": [
-        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "title": "Other", "lane": "", "if_unchanged_since": ""}, "error": ["if_unchanged_since"], "expect": {"code": "invalid_argument"}},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "title": "Other", "lane": "", "if_unchanged_since": ""}, "error": ["if_unchanged_since"], "expect": {"code": "invalid_argument", "write": "not_sent"}},
         {"tool": "vikunja_check_item", "args": {"task_id": "DEMO-1", "item": 0, "if_unchanged_since": " "}, "error": ["if_unchanged_since"], "expect": {"code": "invalid_argument"}}
       ],
       "after": "unchanged"
@@ -1067,7 +1067,7 @@
       "name": "an update that Vikunja refuses writes nothing and says why",
       "board": {"tasks": [{"title": "Old"}]},
       "faults": [{"method": "PATCH", "path": "/tasks/\\d+", "status": 422, "body": {"title": "Unprocessable Entity", "status": 422, "detail": "validation failed"}}],
-      "steps": [{"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "title": "New", "assignees": ["${me}"], "labels": ["docs"]}, "error": ["validation failed"], "expect": {"code": "http_422", "failed_step": {"$absent": true}}}],
+      "steps": [{"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "title": "New", "assignees": ["${me}"], "labels": ["docs"]}, "error": ["validation failed"], "expect": {"code": "http_422", "write": "refused", "failed_step": {"$absent": true}}}],
       "after": {"tasks": {"DEMO-1": {"title": "Old", "assignees": [], "labels": []}}}
     },
     {
@@ -1257,7 +1257,7 @@
           "tool": "vikunja_complete_task",
           "args": {"task_id": "DEMO-1", "comment": "Shipped"},
           "error": ["DEMO-1", "comment", "only what is missing"],
-          "expect": {"comment_id": {"$any": true}, "failed_step": "done"}
+          "expect": {"comment_id": {"$any": true}, "failed_step": "done", "write": "maybe_made"}
         }
       ],
       "after": {"tasks": {"DEMO-1": {"done": true, "comments": {"$exact": ["<p>Shipped</p>"]}}}}

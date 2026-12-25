@@ -7,6 +7,7 @@ package vikunja
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
@@ -60,6 +61,39 @@ type Token struct {
 type Call struct {
 	client *Client
 	token  Token
+	write  Outcome // Of the last write, and NotSent after one that succeeded.
+	wrote  bool    // A write has succeeded,
+	inStep bool    // and one of the step that is under way.
+	unsure bool    // The call went on after a write that may have been made.
+}
+
+// Outcome is what is known about a write that failed.
+type Outcome string
+
+const (
+	NotSent   Outcome = "not_sent"
+	Denied    Outcome = "refused"
+	MaybeMade Outcome = "maybe_made"
+)
+
+// Outcome says what the step at which a call failed did to Vikunja, and whether any write succeeded.
+// Only one goroutine of a call may write.
+func (c *Call) Outcome() (step Outcome, wrote bool) {
+	if c.inStep || c.unsure {
+		return MaybeMade, c.wrote
+	}
+	return cmp.Or(c.write, NotSent), c.wrote
+}
+
+// Step says that the next step of the call starts. Without it, what was written before counts as a
+// part of the step that fails.
+func (c *Call) Step() { c.inStep = false }
+
+// Settled says that the call goes on after a write that failed, so that a later failure is not about a
+// refusal. A write that may have been made stays unknown to the end of the call.
+func (c *Call) Settled() {
+	c.unsure = c.unsure || c.write == MaybeMade
+	c.write = NotSent
 }
 
 func (c *Client) Call(token Token) *Call { return &Call{client: c, token: token} }
@@ -89,8 +123,10 @@ func (c *Call) Get(ctx context.Context, route Route, query url.Values, out any) 
 // can still overwrite a later write.
 func (c *Call) Write(ctx context.Context, route Route, body, out any) error {
 	if ctx.Err() != nil {
+		c.write = NotSent
 		return &Error{Kind: Timeout, Message: fmt.Sprintf("the call ended before %s was sent", route)}
 	}
+	c.write = MaybeMade // Until an answer says something else.
 	content, err := c.request(context.WithoutCancel(ctx), route, nil, body)
 	if err == nil && out == nil && len(content) > 0 {
 		out = new(jsontext.Value) // A page of a proxy is no answer of Vikunja.
@@ -98,8 +134,14 @@ func (c *Call) Write(ctx context.Context, route Route, body, out any) error {
 	if err == nil && out != nil {
 		err = decode(route, content, out)
 	}
-	if failed, ok := errors.AsType[*Error](err); ok && failed.Unsure() {
+	failed, ok := errors.AsType[*Error](err)
+	switch {
+	case err == nil:
+		c.write, c.wrote, c.inStep = NotSent, true, true
+	case ok && failed.Unsure():
 		failed.Message += ". The change may have been made; read before you try again"
+	case ok && failed.Kind == Refused:
+		c.write = Denied
 	}
 	return err
 }

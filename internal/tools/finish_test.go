@@ -217,9 +217,9 @@ func TestATickSaysWhatIsWritten(t *testing.T) {
 		writes int32 // Those that Vikunja accepts.
 		parts  []string
 	}{
-		{"the first write is refused", 0, []string{`"code":"http_403"`}},
-		{"the second write is refused", 1, []string{`"code":"http_403"`, "DEMO-1 was changed", `"task_id":7`, `"failed_step":"item"`}},
-		{"no write stays", 9, []string{`"code":"conflict"`, "was written", `"task_id":7`, `"failed_step":"item"`}},
+		{"the first write is refused", 0, []string{`"code":"http_403"`, `"write":"refused"`}},
+		{"the second write is refused", 1, []string{`"code":"http_403"`, "DEMO-1 was changed", `"task_id":7`, `"failed_step":"item"`, `"write":"maybe_made"`}},
+		{"no write stays", 9, []string{`"code":"conflict"`, "was written", `"task_id":7`, `"failed_step":"item"`, `"write":"maybe_made"`}},
 	} {
 		t.Run(one.name, func(t *testing.T) {
 			var writes atomic.Int32
