@@ -74,6 +74,8 @@ func TestListBugsSaysThatTheBoardIsLonger(t *testing.T) {
 func TestListBugsKeepsNoLongTexts(t *testing.T) {
 	const mib = 1 << 20
 	long := strings.Repeat("x", 2*mib)
+	// Made once: under the race detector, quoting it for each row used up the time of the call.
+	row := fmt.Sprintf(`"title":"importer: fails","description":%q,"related_tasks":{"parenttask":[{"id":9,"description":%q}]}`, long, long)
 	var pages, held atomic.Int64
 	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
 		const list = `{"items":[%s],"page":1,"per_page":50,"total":1,"total_pages":1}`
@@ -96,8 +98,7 @@ func TestListBugsKeepsNoLongTexts(t *testing.T) {
 				held.Store(int64(memory.HeapAlloc / mib))
 			}
 			page, _ := strconv.Atoi(r.URL.Query().Get("page")) // The client checks the page that it gets.
-			fmt.Fprintf(w, `{"items":[{"id":%d,"title":"importer: fails","description":%q,"related_tasks":{"parenttask":[{"id":9,"description":%q}]}}],`+
-				`"page":%d,"per_page":1,"total":1000,"total_pages":1000}`, page, long, long, page)
+			fmt.Fprintf(w, `{"page":%d,"per_page":1,"total":1000,"total_pages":1000,"items":[{"id":%d,%s}]}`, page, page, row)
 		}
 	})
 	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_list_bugs", Arguments: map[string]any{

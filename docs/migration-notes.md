@@ -1,5 +1,7 @@
 # Migration notes
 
+This page is only for people who used the older server with the same tool names. If you are new to this project, you do not need it: start with the [README](../README.md).
+
 The tool names, argument names and result fields are those of the server that this one replaces. These are the intended differences. A case in [the contract](../tests/contract) or in [the shared cases](../tests/cases) with the field `difference` covers most numbers.
 
 1. A change that fails part way says what exists and which step failed: `task_id` and `identifier` of the task, or the id of the project, then `failed_step`, and `comment_id` when a comment was already written. This covers creating tasks and projects, filing, updating, completing, resolving, assigning and checking an item. `failed_step` is `read` when the change was made and only reading it back failed.
