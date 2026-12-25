@@ -141,8 +141,9 @@ func (p *Policy) finish() error {
 		named[strings.ToUpper(name)] = severity
 	}
 	p.Severities = named
-	// With the title of one of these, ready_only would leave out every bug, or list every assessment.
-	for _, one := range []struct{ key, title string }{{"labels.bug", p.Labels.Bug}, {"labels.epic", p.Labels.Epic}} {
+	// With the title of one of these, ready_only would leave out every bug or list every assessment, and a
+	// new bug cannot be deferred.
+	for _, one := range []struct{ key, title string }{{"labels.bug", p.Labels.Bug}, {"labels.epic", p.Labels.Epic}, {"labels.deferred", p.Labels.Deferred}} {
 		if values.FoldLabel(one.title) == values.FoldLabel(p.Labels.Assessment) {
 			return fmt.Errorf("labels.assessment and %s must not have the same title, %q", one.key, one.title)
 		}

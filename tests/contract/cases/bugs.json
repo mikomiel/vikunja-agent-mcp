@@ -581,6 +581,17 @@
       ]
     },
     {
+      "name": "an assessment gets one label also when the board has it in two spellings",
+      "difference": 57,
+      "board": {"labels": ["bug", "assessment", "Assessment"]},
+      "steps": [
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "may lose rows", "severity": "P2", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo", "labels": ["Assessment"]},
+         "expect": {"labels_attached": {"$exact": [{"title": "assessment", "created": false}, {"title": "bug", "created": false}]}}},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "remove_labels": ["assessment"]}},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo"}, "expect": {"count": 1, "skipped_total": 0}}
+      ]
+    },
+    {
       "name": "a label of an assessment on a task that is no bug keeps it ready",
       "difference": 57,
       "board": {"tasks": [{"title": "Assessment of the offer", "labels": ["Assessment"]}, {"title": "importer: a guess", "labels": ["bug", "Assessment"]}]},

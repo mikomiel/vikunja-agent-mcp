@@ -77,6 +77,7 @@ func TestPolicy(t *testing.T) {
 		{"two severities with one priority", "[severities.A]\npriority = 2\n[severities.B]\npriority = 2", "A and B have the same priority"},
 		{"a severity named by a number", "[severities.1]\npriority = 4", "the severity 1 must not be a number"},
 		{"an assessment like a bug", "[labels]\nassessment = 'Bug'", "labels.assessment and labels.bug must not have the same title"},
+		{"an assessment like deferred work", "[labels]\nassessment = 'Backlog'", "labels.assessment and labels.deferred must not have the same title"},
 		{"an assessment like an epic", "[labels]\nepic = 'assessment'", "labels.assessment and labels.epic must not have the same title"},
 	} {
 		t.Run(one.name, func(t *testing.T) {

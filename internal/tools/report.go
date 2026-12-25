@@ -190,9 +190,11 @@ func bugLabels(ctx context.Context, s *board.Session, projectID int64, extra []s
 	}
 	own := []string{rules.Bug}
 	// Naming the label in extra says the same as assessment=true. It is attached before the bug label,
-	// so that no list of bugs shows the bug as confirmed meanwhile.
+	// so that no list of bugs shows the bug as confirmed meanwhile, and once: a second label that differs
+	// only in spelling would stay when somebody confirms the bug and removes the first.
 	if assessment || board.HasLabel(extra, rules.Assessment) {
 		own = []string{rules.Assessment, rules.Bug}
+		extra = slices.DeleteFunc(slices.Clone(extra), func(title string) bool { return board.HasLabel(own[:1], title) })
 	}
 	labels, err := s.Labels(ctx, projectID, append(own, extra...))
 	if err != nil {
