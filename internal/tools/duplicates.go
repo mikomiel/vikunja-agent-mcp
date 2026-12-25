@@ -73,7 +73,7 @@ var findDuplicates = tool[findDuplicatesArgs, findDuplicatesResult]{
 	name: "vikunja_find_duplicates",
 	description: `Find open bugs like yours before you file it: pass title for up to 10 that share words with it, the closest first.
 
-Without title, it lists the pairs of bugs that are most alike, max_pairs (1 to 60) at a time, from offset on. label looks at the tasks with another label. These are leads and no verdict: read a bug before you call it a duplicate. duplicates_partial says that not all bugs were read.`,
+Without title, it lists the pairs of bugs that are most alike, max_pairs (1 to 60) at a time, from offset on. label looks at the tasks with another label. These are leads and no verdict: read a bug before you call it a duplicate. Compare scores only within one answer. duplicates_partial says that not all bugs were read.`,
 	readOnly: true,
 	defaults: findDuplicatesArgs{MaxPairs: 30},
 	run:      runFindDuplicates,

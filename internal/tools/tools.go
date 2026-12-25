@@ -27,7 +27,7 @@ const instructions = "An issue board in Vikunja: tasks, bugs, lanes, labels, rel
 	"Read it before you plan, to see what is accepted or in progress, and file a finding while you " +
 	"still have the evidence. People read this board, and a write changes it for them.\n\n" +
 	"In every tool: name a task by its identifier, such as DEMO-12, or by its id, which is another number. " +
-	"Texts are Markdown, and \"- [ ] step\" in a description is an item that vikunja_check_item can tick. " +
+	"Descriptions and comments are Markdown, and \"- [ ] step\" in a description is an item that vikunja_check_item can tick. " +
 	"Several names go in an array, or in one text with commas. " +
 	"A date is a date, today, tomorrow or +3d; a duration is 30m or 1d. " +
 	"An empty field can be left out of a result. " +
