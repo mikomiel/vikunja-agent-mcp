@@ -190,7 +190,7 @@
       "name": "a bot cannot delete a label that its owner made",
       "account": "bot",
       "board": {"labels": ["docs"]},
-      "steps": [{"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["docs"], "confirm": true}, "error": ["docs"]}],
+      "steps": [{"tool": "vikunja_manage_labels", "args": {"action": "delete", "labels": ["docs"], "confirm": true}, "error": ["docs"], "expect": {"code": "refused", "write": "refused"}}],
       "after": "unchanged"
     },
     {

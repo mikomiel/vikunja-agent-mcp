@@ -175,11 +175,13 @@ func TestANumberNamesOnlyTheProjectWithThatID(t *testing.T) {
 	}
 }
 
-// A server error can come after Vikunja has shared the project, so only a refusal says that it did not.
+// A server error or a redirect can come after Vikunja has shared the project, so only a refusal says that
+// it did not.
 func TestAFailedShareSaysOnlyWhatIsKnown(t *testing.T) {
 	for status, want := range map[int]string{
 		http.StatusForbidden:  "it is not shared",
 		http.StatusBadGateway: "it may or may not be shared",
+		http.StatusSeeOther:   "it may or may not be shared",
 	} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			session := logged(t, nil, slog.DiscardHandler, func(w http.ResponseWriter, r *http.Request) {

@@ -24,6 +24,7 @@ type commentResult struct {
 var addComment = tool[commentArgs, commentResult]{
 	name:        "vikunja_comment",
 	description: `Add a comment in Markdown to a task.`,
+	effect:      adds,
 	run: func(ctx context.Context, s *board.Session, in commentArgs) (commentResult, error) {
 		task, err := s.Task(ctx, in.TaskID)
 		if err != nil {
@@ -53,6 +54,7 @@ var relateTasks = tool[relateTasksArgs, relateTasksResult]{
 	description: `Link two tasks, or unlink them with remove=true.
 
 kind is related, blocking, blocked, duplicateof, subtask or parenttask. blocking, blocked and duplicateof read from left to right: task_id is blocking other_task_id. subtask makes other_task_id a subtask of task_id, and parenttask makes other_task_id the parent of task_id. Except for related, a second call with the ids swapped adds the opposite link.`,
+	effect:   replacesOnce,
 	defaults: relateTasksArgs{Kind: "related"},
 	run:      runRelateTasks,
 }

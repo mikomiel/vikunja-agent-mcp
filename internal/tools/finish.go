@@ -30,7 +30,8 @@ var completeTask = tool[completeTaskArgs, completeTaskResult]{
 	name: "vikunja_complete_task",
 	description: `Close a task, or open it again with done=false.
 
-comment and pr (owner/repository#7 or its address) go into a comment before the task closes. A task with open subtasks is refused unless force is true. A task that repeats stays open and gets its next dates, so do not repeat a call that succeeded.`,
+comment and pr (owner/repository#7 or its address) go into a comment. With open subtasks this needs force=true. A task that repeats stays open and gets its next dates, so do not repeat a call that succeeded.`,
+	effect:   replaces,
 	defaults: completeTaskArgs{Done: true},
 	run:      runCompleteTask,
 }
@@ -67,6 +68,7 @@ func runCompleteTask(ctx context.Context, s *board.Session, in completeTaskArgs)
 func setDone(ctx context.Context, s *board.Session, current vikunja.Task, done bool, reason string, made ...string,
 ) (commentID int64, shown taskRow, err error) {
 	step := "comment"
+	s.Step() // The caller can have made a relation.
 	defer func() { err = withComment(commentID, stopped(current, step, made, err)) }()
 	if reason != "" {
 		if commentID, err = s.Comment(ctx, current.ID, reason); err != nil {
@@ -75,11 +77,13 @@ func setDone(ctx context.Context, s *board.Session, current vikunja.Task, done b
 		made = append(made, step)
 	}
 	step = "done"
+	s.Step()
 	if err := s.Write(ctx, vikunja.PatchTask.With(current.ID), changes{Done: &done}, nil); err != nil {
 		return commentID, taskRow{}, err
 	}
 	made = append(made, fmt.Sprintf("done=%t", done))
 	step = "read"
+	s.Step()
 	changed, err := s.TaskByID(ctx, current.ID)
 	return commentID, confirm(s, changed), err
 }
@@ -139,7 +143,8 @@ type deleteTaskResult struct {
 
 var deleteTask = tool[deleteTaskArgs, deleteTaskResult]{
 	name:        "vikunja_delete_task",
-	description: `Move a task that should never have been there to the trash, where a person can restore it for a while. Needs confirm=true. To close finished work, use vikunja_complete_task.`,
+	description: `Move a task that should never have been there to the trash, where a person can restore it for a while. Needs confirm=true. Close finished work with vikunja_complete_task.`,
+	effect:      replacesOnce,
 	run: func(ctx context.Context, s *board.Session, in deleteTaskArgs) (deleteTaskResult, error) {
 		if !in.Confirm {
 			return deleteTaskResult{}, errConfirm
@@ -166,7 +171,8 @@ type assignResult struct {
 
 var assign = tool[assignArgs, assignResult]{
 	name:        "vikunja_assign",
-	description: `Change the people of a task. mode is add, remove or set; set replaces all of them, and with an empty list it removes all. A new person needs access to the project of the task first.`,
+	description: `Change the people of a task. mode is add, remove or set; set replaces all, and with an empty list removes all. A new person needs access to the project first.`,
+	effect:      replaces, // A repeated remove can take a person whose username is spelled in another case.
 	defaults:    assignArgs{Mode: "add"},
 	run:         runAssign,
 }
@@ -217,6 +223,7 @@ func runAssign(ctx context.Context, s *board.Session, in assignArgs) (result ass
 		}
 	}
 	step = "read"
+	s.Step()
 	result.Changed = board.Usernames(people)
 	changed, err := s.TaskByID(ctx, current.ID)
 	result.Task = confirm(s, changed)

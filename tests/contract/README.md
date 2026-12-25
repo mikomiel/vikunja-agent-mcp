@@ -5,7 +5,7 @@ language passes when `run.py` passes.
 
 | File | Content |
 |---|---|
-| `tools.json` | The tools, their arguments (types, defaults) and the fields of their results |
+| `tools.json` | The tools, their arguments (types, defaults), their hints and the fields of their results |
 | `cases/*.json` | Board before, tool calls, expected results, board after |
 | `permissions.json` | The permissions that the API token of the server needs, and those of the admin tools |
 | `fake_vikunja.py` | A small Vikunja over HTTP, in its own process |

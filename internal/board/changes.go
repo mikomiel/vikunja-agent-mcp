@@ -186,6 +186,7 @@ func (s *Session) Attach(ctx context.Context, taskID int64, labels []vikunja.Lab
 	for _, one := range labels {
 		one, created, err := s.attach(ctx, taskID, one)
 		if failed, ok := errors.AsType[*vikunja.Error](err); ok && failed.Number == labelAlreadyOnATask {
+			s.Settled()
 			continue
 		}
 		if err != nil && created {

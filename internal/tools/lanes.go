@@ -36,7 +36,7 @@ type laneRow struct {
 
 var listLanes = tool[listLanesArgs, listLanesResult]{
 	name:        "vikunja_list_lanes",
-	description: `List the kanban lanes of a project in board order, with the number of tasks in each.`,
+	description: `List the kanban lanes of a project in board order, with task counts.`,
 	readOnly:    true,
 	run:         runListLanes,
 }
@@ -74,10 +74,11 @@ type moveTaskResult struct {
 
 var moveTask = tool[moveTaskArgs, moveTaskResult]{
 	name: "vikunja_move_task",
-	description: `Move a task into a kanban lane, and add a comment if one is passed.
+	description: `Move a task into a kanban lane.
 
-lane is the id or the name of a lane of project, or of the board when the call names no project. The task has to be in that project. The lane of a severity also sets the priority of the task, and can be for bugs only.`,
-	run: runMoveTask,
+lane is the id or name of a lane of project, or else of the board. The task has to be in that project. The lane of a severity also sets the priority, and can be for bugs only.`,
+	effect: replaces,
+	run:    runMoveTask,
 }
 
 func runMoveTask(ctx context.Context, s *board.Session, in moveTaskArgs) (moveTaskResult, error) {
@@ -113,17 +114,20 @@ func runMoveTask(ctx context.Context, s *board.Session, in moveTaskArgs) (moveTa
 		return withComment(result.CommentID, stopped(current, step, made, err))
 	}
 	if priority != 0 {
+		s.Step()
 		if err := s.Write(ctx, vikunja.PatchTask.With(current.ID), changes{Priority: &priority}, nil); err != nil {
 			return none, half("priority", err)
 		}
 		made = append(made, "priority")
 	}
 	if note := strings.TrimSpace(text(in.Comment)); note != "" {
+		s.Step()
 		if result.CommentID, err = s.Comment(ctx, current.ID, note); err != nil {
 			return none, half("comment", err)
 		}
 		made = append(made, "comment")
 	}
+	s.Step()
 	moved, err := s.TaskByID(ctx, current.ID)
 	if err != nil {
 		return none, half("read", err)

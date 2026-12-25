@@ -31,9 +31,10 @@ type checkItemResult struct {
 
 var checkItem = tool[checkItemArgs, checkItemResult]{
 	name: "vikunja_check_item",
-	description: `Tick one item of the checklist of a task, or open it again with checked=false.
+	description: `Tick one checklist item of a task, or open it again with checked=false.
 
-item is the index that vikunja_get_task shows, or a text that only one item has. if_unchanged_since is the updated that you read: a task that changed since then is refused, but a change within the same second is not seen.`,
+item is its index in vikunja_get_task, or a text that only one item has. if_unchanged_since, the updated that you read, refuses a task changed since then, but a change within the same second is not seen.`,
+	effect:   replacesOnce,
 	defaults: checkItemArgs{Checked: true},
 	run:      runCheckItem,
 }
@@ -106,6 +107,7 @@ func runCheckItem(ctx context.Context, s *board.Session, in checkItemArgs) (chec
 		}
 		made = []string{fmt.Sprintf("item %q", item.Text)}
 		if stored, err = s.TaskByID(ctx, task.ID); err != nil {
+			s.Step()
 			return none, partial(task, "read", fmt.Errorf("the item of %s was written, but not read back: %w. %s", task.Identifier, err, advice))
 		}
 	}

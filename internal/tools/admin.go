@@ -39,10 +39,11 @@ type createProjectResult struct {
 
 var createProject = tool[createProjectArgs, createProjectResult]{
 	name: "vikunja_create_project",
-	description: `Create a project. The call shares it with nobody unless you pass share_with_team.
+	description: `Create a project, shared with nobody unless you pass share_with_team.
 
 share_with_team gives a team all rights on it. A team that is unknown, or a name that two teams have, stops the call before anything is made. An error with project_id means that the project exists: share it with vikunja_share_project, and do not create it again.`,
-	run: runCreateProject,
+	effect: adds,
+	run:    runCreateProject,
 }
 
 func runCreateProject(ctx context.Context, s *board.Session, in createProjectArgs) (createProjectResult, error) {
@@ -76,10 +77,11 @@ func runCreateProject(ctx context.Context, s *board.Session, in createProjectArg
 	if with == nil {
 		return result, nil
 	}
+	s.Step()
 	shared, err := shareWithTeam(ctx, s, made.ID, *with, "admin")
 	if err != nil {
 		state := "it is not shared"
-		if failed, ok := errors.AsType[*vikunja.Error](err); ok && failed.Unsure() {
+		if share, _ := s.Outcome(); share == vikunja.MaybeMade {
 			state = "it may or may not be shared"
 		}
 		return result, &partialError{
@@ -120,6 +122,7 @@ var shareProject = tool[shareProjectArgs, shareProjectResult]{
 	description: `Give a team or one person access to a project. Pass either team or username. right is read, write or admin.
 
 project is an id, an identifier or a whole title, and a number is always an id. username is the Vikunja username of the person, not an actor or a display name. With a team, everybody who joins it later has access too.`,
+	effect:   addsOnce,
 	defaults: shareProjectArgs{Right: "admin"},
 	run:      runShareProject,
 }
@@ -187,7 +190,8 @@ var manageTeam = tool[manageTeamArgs, manageTeamResult]{
 	name: "vikunja_manage_team",
 	description: `List the teams of this account, create one, or change its members.
 
-action is list, create, add_member or remove_member. Every action but list needs team, and the last two need username: the Vikunja username of the person, not an actor or a display name.`,
+action is list, create, add_member or remove_member. All but list need team, and the last two need username: the Vikunja username of the person, not an actor or a display name.`,
+	effect:   replaces,
 	defaults: manageTeamArgs{Action: "list"},
 	run:      runManageTeam,
 }

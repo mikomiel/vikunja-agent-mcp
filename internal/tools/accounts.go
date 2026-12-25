@@ -156,7 +156,7 @@ func showProject(from vikunja.Project) project {
 
 var listProjects = tool[listProjectsArgs, listProjectsResult]{
 	name:        "vikunja_list_projects",
-	description: `List the projects that this account can see. include_archived adds the archived ones.`,
+	description: `List the projects that this account can see.`,
 	readOnly:    true,
 	run: func(ctx context.Context, s *board.Session, in listProjectsArgs) (listProjectsResult, error) {
 		var projects []vikunja.Project

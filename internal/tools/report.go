@@ -61,7 +61,8 @@ var fileBug = tool[fileBugArgs, fileBugResult]{
 	description: `File one defect that you found and do not fix now.
 
 The title becomes "component: summary", with at most 120 characters. component is the thing that is broken, as a short lowercase name. In Markdown, evidence is what you saw and where, impact is what breaks and fix is what you would do. done_when adds 2 to 12 steps to tick off. assessment=true: nobody has confirmed it. severity, such as P1, sets the priority and the lane.`,
-	run: runFileBug,
+	effect: adds,
+	run:    runFileBug,
 }
 
 func runFileBug(ctx context.Context, s *board.Session, in fileBugArgs) (fileBugResult, error) {
@@ -237,6 +238,7 @@ var resolveBug = tool[resolveBugArgs, resolveBugResult]{
 	description: `Close a bug and record the reason, or open it again with reopen=true.
 
 resolution says what was done, or why nothing is done. resolution_kind is fixed, wontfix, duplicate (with duplicate_of), notabug or obsolete. pr is owner/repository#7 or its address. A bug with open subtasks is refused.`,
+	effect:   replaces,
 	defaults: resolveBugArgs{ResolutionKind: "fixed"},
 	run:      runResolveBug,
 }
