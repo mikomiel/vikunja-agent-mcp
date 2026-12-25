@@ -14,9 +14,9 @@ PLATFORM = "manylinux_2_17_x86_64.musllinux_1_2_x86_64"
 README = "See [the settings](docs/configuration.md#accounts), [here](#here) and [there](https://example.com/a)."
 
 
-def made(out: Path, epoch: int = 1_800_000_000) -> Path:
+def made(out: Path, epoch: int = 1_800_000_000, platform: str = PLATFORM) -> Path:
     licenses = {"LICENSE": b"text", "third_party/go/LICENSE": b"more text"}
-    return build_wheels.wheel(out, "1.2.3", PLATFORM, b"program", licenses, README, epoch)
+    return build_wheels.wheel(out, "1.2.3", platform, b"program", licenses, README, epoch)
 
 
 def test_the_release_check_reads_the_name_of_every_wheel():
@@ -42,6 +42,22 @@ def test_a_wheel_holds_the_program_its_licenses_and_true_hashes(tmp_path: Path):
             expected = base64.urlsafe_b64encode(hashlib.sha256(content).digest()).rstrip(b"=")
             assert digest == f"sha256={expected.decode()}"
             assert int(size) == len(content)
+
+
+def test_windows_gets_its_tag_and_a_program_that_it_can_start(tmp_path: Path):
+    script = "vikunja_agent_mcp-1.2.3.data/scripts/vikunja-agent-mcp"
+    # An installer asks for the tag of sysconfig.get_platform(): win-amd64 or win-arm64.
+    windows = {"amd64": "win_amd64", "arm64": "win_arm64"}
+    for (system, arch), platform in build_wheels.PLATFORMS.items():
+        with zipfile.ZipFile(made(tmp_path, platform=platform)) as archive:
+            names = archive.namelist()
+            tags = archive.read("vikunja_agent_mcp-1.2.3.dist-info/WHEEL").decode()
+        if system == "windows":
+            assert names[0] == f"{script}.exe"
+            assert re.findall("^Tag: (.+)$", tags, re.M) == [f"py3-none-{windows.pop(arch)}"]
+        else:
+            assert names[0] == script
+    assert not windows  # Both were built.
 
 
 def test_one_input_gives_one_file(tmp_path: Path):

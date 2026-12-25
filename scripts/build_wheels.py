@@ -34,6 +34,8 @@ PLATFORMS = {
     ("linux", "arm64"): "manylinux_2_17_aarch64.musllinux_1_2_aarch64",
     ("darwin", "amd64"): "macosx_13_0_x86_64",
     ("darwin", "arm64"): "macosx_13_0_arm64",
+    ("windows", "amd64"): "win_amd64",
+    ("windows", "arm64"): "win_arm64",
 }
 VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
 
@@ -100,6 +102,8 @@ def wheel(
     epoch: int,
 ) -> Path:
     info = f"{FILE_STEM}-{version}.dist-info"
+    # An installer copies the file under its name, and Windows runs it only with this ending.
+    script = f"{NAME}.exe" if platform.startswith("win_") else NAME
     metadata = [
         "Metadata-Version: 2.4",
         f"Name: {NAME}",
@@ -116,7 +120,7 @@ def wheel(
     tags = [f"Tag: py3-none-{one}" for one in platform.split(".")]
     built_by = ["Wheel-Version: 1.0", "Generator: build_wheels.py", "Root-Is-Purelib: false"]
     files = {
-        f"{FILE_STEM}-{version}.data/scripts/{NAME}": (program, 0o755),
+        f"{FILE_STEM}-{version}.data/scripts/{script}": (program, 0o755),
         f"{info}/METADATA": ("\n".join(metadata).encode(), 0o644),
         f"{info}/WHEEL": ("\n".join([*built_by, *tags, ""]).encode(), 0o644),
         **{f"{info}/licenses/{name}": (licenses[name], 0o644) for name in sorted(licenses)},
