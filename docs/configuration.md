@@ -29,6 +29,8 @@ The server reads its settings, the config file and every token once, at the star
 
 A write that was already sent waits for its answer also after a cancel or after the deadline of the call, for up to `VIKUNJA_TIMEOUT` more; after a 401 the server makes one more request, to [test the token](#token-permissions), with its own `VIKUNJA_TIMEOUT`. If that time runs out too, the change can still land later and overwrite a newer one, so read the task before you try again.
 
+A tool call reads the first page of a list alone. Then it asks Vikunja for up to 4 of the next pages at the same time.
+
 `vikunja_get_task` returns the `updated` time of a task. `vikunja_update_task` and `vikunja_check_item` take it as `if_unchanged_since` and refuse with `conflict` when `updated` has moved since then. Without it, a new description replaces what somebody else wrote after your read. With it, a lost update is unlikely, but not ruled out, because Vikunja has no write that fails when the task changed:
 
 - A change between the check and the write is not seen.

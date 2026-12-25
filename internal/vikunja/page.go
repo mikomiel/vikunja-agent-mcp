@@ -17,6 +17,8 @@ const (
 	// can be read reach both. The last page may go a little beyond them.
 	maxRows  = 1000
 	maxBytes = maxRows / PerPage * maxBody
+	// maxAhead is how many pages of one list are asked for at the same time.
+	maxAhead = 4
 )
 
 // Row is a stored object with an id.
@@ -40,8 +42,21 @@ type Meta struct {
 
 // ReadPage reads one page of a list. A reply that does not add up is an error and not a short list.
 func ReadPage[T Row](ctx context.Context, call *Call, route Route, query url.Values, page, perPage int) (Page[T], error) {
+	content, err := getPage(ctx, call, route, query, page, perPage)
+	if err != nil {
+		return Page[T]{}, err
+	}
+	return checkPage[T](route, content, page, perPage)
+}
+
+func getPage(ctx context.Context, call *Call, route Route, query url.Values, page, perPage int) (content jsontext.Value, err error) {
 	asked := url.Values{"page": {strconv.Itoa(page)}, "per_page": {strconv.Itoa(perPage)}}
 	maps.Copy(asked, query)
+	err = call.Get(ctx, route, asked, &content)
+	return content, err
+}
+
+func checkPage[T Row](route Route, content jsontext.Value, page, perPage int) (Page[T], error) {
 	var reply struct {
 		Items      *[]T `json:"items"`
 		Page       *int `json:"page"`
@@ -49,12 +64,7 @@ func ReadPage[T Row](ctx context.Context, call *Call, route Route, query url.Val
 		Total      *int `json:"total"`
 		TotalPages *int `json:"total_pages"`
 	}
-	var content jsontext.Value
-	err := call.Get(ctx, route, asked, &content)
-	if err == nil {
-		err = decode(route, content, &reply)
-	}
-	if err != nil {
+	if err := decode(route, content, &reply); err != nil {
 		return Page[T]{}, err
 	}
 	wrong := func(reason string, args ...any) (Page[T], error) {
@@ -124,15 +134,38 @@ func ReadMost[T Row](ctx context.Context, call *Call, route Route, query url.Val
 // ReadEach reads a list like ReadMost and gives each row to use, which keeps only what it needs.
 // A row can be long, because Vikunja puts a copy of every related task into it. So when a page is too
 // large, the rest is read in smaller ones.
+//
+// The first page is read alone and tells how many rows there are. Then a window of next pages is asked
+// for at once, and they are used in page order. When one states more rows than the pages before it, the
+// pages after it are asked for again, because they can be older and end too soon.
 func ReadEach[T Row](ctx context.Context, call *Call, route Route, query url.Values, use func(T)) (whole bool, err error) {
 	seen := map[int64]bool{}
-	size, total, bytes := PerPage, 0, 0
-	for start := 0; start < maxRows && bytes < maxBytes; start += size {
-		page, err := ReadPage[T](ctx, call, route, query, start/size+1, size)
-		for tooLarge(err) && size > 1 {
-			size = smaller(size, start)
-			page, err = ReadPage[T](ctx, call, route, query, start/size+1, size)
+	size, total, bytes, most := PerPage, 0, 0, 1
+	var ahead []<-chan answer // The window: the answers for this page and the next ones.
+	window, drop := context.WithCancel(ctx)
+	defer func() { drop() }() // Ends the requests whose answer nobody needs.
+	// restart ends the requests of the window. The pages that come next are asked for again, with the size to.
+	restart := func(to int) {
+		drop()
+		window, drop = context.WithCancel(ctx)
+		size, ahead = to, nil
+	}
+	for start := 0; start < maxRows && bytes < maxBytes; {
+		number := start/size + 1
+		for next := number + len(ahead); len(ahead) == 0 || len(ahead) < most && (next-1)*size < min(total, maxRows); next++ {
+			ahead = append(ahead, ask(window, call, route, query, next, size))
 		}
+		got := <-ahead[0]
+		ahead = ahead[1:]
+		if tooLarge(got.err) && size > 1 {
+			restart(smaller(size, start))
+			most = 1 // Nothing says yet how large a page of this size is.
+			continue
+		}
+		if got.err != nil {
+			return false, got.err
+		}
+		page, err := checkPage[T](route, got.content, number, size)
 		if err != nil {
 			return false, err
 		}
@@ -142,13 +175,38 @@ func ReadEach[T Row](ctx context.Context, call *Call, route Route, query url.Val
 				use(row)
 			}
 		}
+		if total > 0 && page.Total > total { // The list grew.
+			restart(size)
+		}
 		total, bytes = max(total, page.Total), bytes+page.bytes
 		if !page.Truncated {
 			break
 		}
-		size = page.PerPage
+		if page.PerPage != size { // The server allows fewer rows than were asked for.
+			restart(page.PerPage)
+		}
+		start += size
+		// An estimate from the last page: the pages of a window together stay near the limit of one
+		// page. The next ones can be larger, so at worst a call holds maxAhead times maxBody.
+		most = min(maxAhead, max(1, maxBody/max(page.bytes, 1)))
 	}
 	return len(seen) >= total, nil
+}
+
+type answer struct {
+	content jsontext.Value
+	err     error
+}
+
+// ask sends for a page and does not wait. It only moves bytes: what reads them can panic, and in this
+// goroutine that would end the server.
+func ask(ctx context.Context, call *Call, route Route, query url.Values, page, perPage int) <-chan answer {
+	got := make(chan answer, 1) // So that it also ends when nobody takes the answer.
+	go func() {
+		content, err := getPage(ctx, call, route, query, page, perPage)
+		got <- answer{content, err}
+	}()
+	return got
 }
 
 func tooLarge(err error) bool {

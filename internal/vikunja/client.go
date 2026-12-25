@@ -42,7 +42,7 @@ func NewClient(base string, timeout time.Duration) *Client {
 			Transport: &http.Transport{
 				TLSHandshakeTimeout: timeout,
 				IdleConnTimeout:     90 * time.Second,
-				MaxIdleConnsPerHost: 4,
+				MaxIdleConnsPerHost: 12 * maxAhead, // So that 12 calls at once keep their connections.
 				ForceAttemptHTTP2:   true,
 			},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
