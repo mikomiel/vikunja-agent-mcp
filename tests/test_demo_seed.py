@@ -3,7 +3,9 @@
 import importlib.util
 import json
 import sys
+import threading
 import tomllib
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
@@ -59,3 +61,30 @@ def test_an_old_python_stops_before_any_request(monkeypatch):
     monkeypatch.setattr(sys, "version_info", (3, 11, 9))
     with pytest.raises(SystemExit, match="Python 3.12 or later"):
         demo.main()
+
+
+def test_a_redirect_is_not_followed():
+    paths = []
+
+    class Redirect(BaseHTTPRequestHandler):
+        def do_GET(self):
+            paths.append(self.path)
+            self.send_response(302)
+            self.send_header("Location", "/elsewhere")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *_args):
+            pass
+
+    with HTTPServer(("127.0.0.1", 0), Redirect) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        try:
+            status, _answer = demo.vikunja.call(base, "GET", "/api/v2/projects", token="made-up")
+            with pytest.raises(SystemExit, match="did not answer"):
+                demo.vikunja.wait_until_up(base, -1)
+        finally:
+            server.shutdown()
+    assert status == 302
+    assert paths == ["/api/v2/projects", "/api/v1/info"]

@@ -136,8 +136,8 @@ def register(base: str) -> str:
         vikunja.fail(
             f"{base} has the user {USER} already: it was seeded before, or an earlier run "
             "stopped halfway. This run changed nothing. "
-            "To start over, run \"docker compose down\" (or \"podman compose down\"), "
-            "then \"up -d\" and this script again."
+            "To start over, run \"docker compose -f examples/demo/compose.yaml down\" (with "
+            "Podman, \"podman\" for \"docker\"), then the same with \"up -d\", then this script."
         )
     if status >= 300:
         vikunja.fail(f"register {USER} -> {status}: {json.dumps(answer)[:500]}")

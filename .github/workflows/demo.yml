@@ -74,7 +74,8 @@ jobs:
           if out=$(python3 examples/demo/seed.py --server "$RUNNER_TEMP/vikunja-agent-mcp" 2>&1); then
             echo "the second seed did not refuse"; exit 1
           fi
-          echo "$out"
+          # Without the annotation, which the script prints for every refusal.
+          grep -v '^::' <<< "$out"
           grep -q "it was seeded before" <<< "$out"
       - name: Show the logs of the containers
         if: failure()

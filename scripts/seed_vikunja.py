@@ -111,8 +111,16 @@ SETUP_CALLS = [
     ("DELETE", "/projects/{project}/permanent", "projects.permanent", None),
 ]
 
-# No proxy: the instance is on this machine, and the requests carry credentials.
-OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Report a redirect as an error, so that no request leaves the given address."""
+
+    def redirect_request(self, *_args):
+        return None
+
+
+# No proxy and no redirect: the instance is on this machine, and the requests carry credentials.
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
 
 
 def permissions(calls) -> dict[str, list[str]]:
