@@ -1,0 +1,62 @@
+{
+  "name": "vikunja-agent-mcp",
+  "owner": {
+    "name": "mikomiel"
+  },
+  "description": "Issue workflow on Vikunja for coding agents",
+  "plugins": [
+    {
+      "name": "vikunja-agent-mcp",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/mikomiel/vikunja-agent-mcp.git",
+        "ref": "v0.3.1"
+      },
+      "strict": false,
+      "version": "0.3.1",
+      "description": "MCP server and skill for filing, picking up and closing issues on Vikunja",
+      "author": {
+        "name": "mikomiel"
+      },
+      "repository": "https://github.com/mikomiel/vikunja-agent-mcp",
+      "license": "Apache-2.0",
+      "skills": [
+        "./internal/plugin/skills/vikunja-issues"
+      ],
+      "userConfig": {
+        "url": {
+          "type": "string",
+          "title": "Vikunja URL",
+          "description": "Address of your Vikunja, such as https://vikunja.example.com",
+          "required": true
+        },
+        "token": {
+          "type": "string",
+          "title": "API token",
+          "description": "Vikunja API token, preferably of a bot account",
+          "sensitive": true,
+          "required": true
+        },
+        "username": {
+          "type": "string",
+          "title": "Your username",
+          "description": "Vikunja username of the person the agent works for. May stay empty",
+          "default": ""
+        }
+      },
+      "mcpServers": {
+        "vikunja": {
+          "command": "uvx",
+          "args": [
+            "vikunja-agent-mcp@0.3.1"
+          ],
+          "env": {
+            "VIKUNJA_URL": "${user_config.url}",
+            "VIKUNJA_TOKEN": "${user_config.token}",
+            "VIKUNJA_USERNAME": "${user_config.username}"
+          }
+        }
+      }
+    }
+  ]
+}
