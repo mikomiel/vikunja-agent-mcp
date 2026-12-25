@@ -77,7 +77,7 @@ Change a task only when somebody asked you to sort the board. Otherwise report w
    - It is the same as another one: keep the one with the better evidence, add to it what is missing, and close the other as `duplicate`.
    - It has the label `assessment` and it holds: say how you confirmed it in a comment, and remove the label with `remove_labels` of `vikunja_update_task`. If it does not hold, close it as `notabug`.
    - It waits for another task: `vikunja_relate_tasks` with `kind` set to `blocked`. `task_id` is the one that waits.
-   - Its severity is wrong: if the board has a lane for the right one, and the bug is not in a lane for work in progress or on hold, move it there with `vikunja_move_task`, which also sets the priority. Otherwise pass the severity as `priority` to `vikunja_update_task`. Say why in a comment.
+   - Its severity is wrong: if the board has a lane for the right one, and the bug is not in a lane for work in progress or on hold, move it there with `vikunja_move_task`, which also sets a priority. Severities can share a lane, and then it sets that of the worst one. So compare `priority` in the answer. When it is not right, or there is no move, pass the severity as `priority` to `vikunja_update_task`. Say why in a comment.
    - It is too vague to work on: ask one precise question in a comment.
 5. Report the numbers: read, changed, closed, and left open with a question.
 
@@ -87,7 +87,7 @@ Change a task only when somebody asked you to sort the board. Otherwise report w
 2. Take the first one that fits your task. Read it in full, with its comments, and check that nobody else has it.
 3. Move it with `vikunja_move_task` into the lane for work in progress, so that others leave it alone.
 4. Tick a step with `vikunja_check_item` only when you have checked it. Pass `updated` from your last read as `if_unchanged_since`. On `conflict`, read the task again.
-5. If you stop early, write in a comment what is done, what is left and where the work is, and move the task back. A bug goes to the lane of its present severity, if the board has one, because that lane also sets the priority.
+5. If you stop early, write in a comment what is done, what is left and where the work is, and move the task back. A bug goes to the lane of its present severity, if the board has one. Check its priority after the move, as in triage.
 
 ## Close
 
