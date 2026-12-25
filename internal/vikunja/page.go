@@ -136,11 +136,13 @@ func ReadMost[T Row](ctx context.Context, call *Call, route Route, query url.Val
 // large, the rest is read in smaller ones.
 //
 // The first page is read alone and tells how many rows there are. Then a window of next pages is asked
-// for at once, and they are used in page order. When one states more rows than the pages before it, the
-// pages after it are asked for again, because they can be older and end too soon.
+// for at once, and they are used in page order. When one states another number of rows than the page
+// before it, the pages after it are asked for again, because they can be older: they can end too soon,
+// or still have rows that are gone.
 func ReadEach[T Row](ctx context.Context, call *Call, route Route, query url.Values, use func(T)) (whole bool, err error) {
 	seen := map[int64]bool{}
-	size, total, bytes, most := PerPage, 0, 0, 1
+	size, bytes, most := PerPage, 0, 1
+	total, last := 0, 0       // The most rows that a page stated, and what the last page stated.
 	var ahead []<-chan answer // The window: the answers for this page and the next ones.
 	window, drop := context.WithCancel(ctx)
 	defer func() { drop() }() // Ends the requests whose answer nobody needs.
@@ -175,10 +177,10 @@ func ReadEach[T Row](ctx context.Context, call *Call, route Route, query url.Val
 				use(row)
 			}
 		}
-		if total > 0 && page.Total > total { // The list grew.
+		if start > 0 && page.Total != last { // The list grew or shrank.
 			restart(size)
 		}
-		total, bytes = max(total, page.Total), bytes+page.bytes
+		total, last, bytes = max(total, page.Total), page.Total, bytes+page.bytes
 		if !page.Truncated {
 			break
 		}

@@ -106,6 +106,27 @@ func TestAListThatGrowsIsReadToItsEnd(t *testing.T) {
 	wantRows(t, rows, 230)
 }
 
+// Page 2 is slow and sees that a row of page 3 is gone. Page 3 was answered before that.
+func TestARowThatIsGoneDoesNotCompleteAList(t *testing.T) {
+	var gone atomic.Bool
+	call, _ := counted(t, func(w http.ResponseWriter, _ *http.Request, page, size int, _ func()) {
+		if page == 2 {
+			time.Sleep(100 * time.Millisecond)
+			gone.Store(true)
+		}
+		total := 150
+		if gone.Load() {
+			total = 149
+		}
+		answer(w, 200, listPage(page, size, total))
+	})
+	rows, whole, err := vikunja.ReadMost[vikunja.Label](t.Context(), call, vikunja.ListLabels, nil)
+	if err != nil || whole { // Not whole, as when the pages are read one by one.
+		t.Errorf("whole=%t and %v", whole, err)
+	}
+	wantRows(t, rows, 149)
+}
+
 // The pages after the end of a list that shrank were asked for before anyone knew.
 func TestPagesAfterTheEndOfAShrunkListAreIgnored(t *testing.T) {
 	call, _ := counted(t, func(w http.ResponseWriter, _ *http.Request, page, size int, _ func()) {

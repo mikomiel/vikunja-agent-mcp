@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,8 +21,11 @@ import (
 func found(t *testing.T, handler http.HandlerFunc) (*Session, *[]string) {
 	t.Helper()
 	paths := &[]string{}
+	var mu sync.Mutex // The pages of a long list are asked for at the same time.
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		*paths = append(*paths, strings.TrimPrefix(r.URL.Path, "/api/v2"))
+		mu.Unlock()
 		handler(w, r)
 	}))
 	t.Cleanup(upstream.Close)
