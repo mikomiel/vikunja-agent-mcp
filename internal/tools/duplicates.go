@@ -202,8 +202,9 @@ func openBugs(ctx context.Context, s *board.Session, projectID int64, label stri
 // possibleDuplicates looks for the bug that is about to be filed. It never fails: the report counts
 // more than the hint.
 func possibleDuplicates(ctx context.Context, s *board.Session, projectID int64, title string) duplicates {
+	own := *s // A search that is left behind must not write into the session that the call still uses.
 	return inTime(ctx, s.Log, func(ctx context.Context) duplicates {
-		bugs, whole, err := openBugs(ctx, s, projectID, "")
+		bugs, whole, err := openBugs(ctx, &own, projectID, "")
 		if err != nil || ctx.Err() != nil {
 			return duplicates{Status: "unavailable", Partial: true}
 		}
