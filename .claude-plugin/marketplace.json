@@ -10,10 +10,10 @@
       "source": {
         "source": "url",
         "url": "https://github.com/mikomiel/vikunja-agent-mcp.git",
-        "ref": "v0.3.1"
+        "ref": "v0.4.0"
       },
       "strict": false,
-      "version": "0.3.1",
+      "version": "0.4.0",
       "description": "MCP server and skill for filing, picking up and closing issues on Vikunja",
       "author": {
         "name": "mikomiel"
@@ -48,7 +48,7 @@
         "vikunja": {
           "command": "uvx",
           "args": [
-            "vikunja-agent-mcp@0.3.1"
+            "vikunja-agent-mcp@0.4.0"
           ],
           "env": {
             "VIKUNJA_URL": "${user_config.url}",
