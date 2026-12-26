@@ -6,7 +6,7 @@ The server needs Vikunja 2.7.1 or later and is tested with 2.9.1. It reads envir
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `VIKUNJA_URL` | `http://localhost:3456` | Address of Vikunja |
+| `VIKUNJA_URL` | `http://localhost:3456` | Address of Vikunja, without `/api/v1`, `/api/v2` or `/api/v2/mcp` at its end |
 | `VIKUNJA_TOKEN` | none | API token, when the server acts as one person |
 | `VIKUNJA_TOKEN_FILE` | none | [File with that token](#tokens-from-files), instead of `VIKUNJA_TOKEN` |
 | `VIKUNJA_USERNAME` | none | Vikunja username of that person |
@@ -22,6 +22,8 @@ The server needs Vikunja 2.7.1 or later and is tested with 2.9.1. It reads envir
 | `VIKUNJA_MCP_PORT` | `8000` | Port that the HTTP server listens on |
 | `VIKUNJA_MCP_AUTH_TOKEN` | none | Token that every HTTP request must send; [required outside loopback](http.md) |
 | `VIKUNJA_MCP_AUTH_TOKEN_FILE` | none | [File with that token](#tokens-from-files), instead of `VIKUNJA_MCP_AUTH_TOKEN` |
+
+`VIKUNJA_TIMEOUT` and `VIKUNJA_DEADLINE` take a number of seconds, such as `30` or `1.5`, or a time with its unit, such as `500ms`, `30s` or `2m`.
 
 A variable that is set but blank counts as not set. The server does not start with a blank `VIKUNJA_MCP_PINNED_PROJECT`, `VIKUNJA_MCP_PINNED_ACTOR`, `VIKUNJA_MCP_AUTH_TOKEN` or `VIKUNJA_MCP_CONFIG`, so that a template without its value cannot switch off a limit or the rules of the board. The auth token may be blank next to `VIKUNJA_MCP_AUTH_TOKEN_FILE`, and the other way round.
 
@@ -117,7 +119,7 @@ A lane whose title is the name of a severity, or its `lane`, is the lane of that
 
 `ready_only` leaves out a task that an open task blocks and a task in `lanes.in_progress` or in one of `lanes.blocking`. `vikunja_list_tasks` also leaves out a task with the label `labels.epic`, unless `label` asks for it, and it looks at lanes only with a project, a pinned project or a parent. These rules are the same in every project.
 
-`vikunja_file_bug` with `assessment: true` marks a finding that nobody has confirmed, such as one from a review. The bug gets the label `labels.assessment` and then the bug label, also when `labels` of the call names `labels.assessment` without the argument. With `labels.allowed`, the list has to contain `labels.assessment` for that. The title of `labels.assessment` has to differ from those of `labels.bug`, `labels.epic` and `labels.deferred`, or the server does not start. `ready_only` of both lists leaves out a task that has both labels, unless `label` of `vikunja_list_tasks` asks for `labels.assessment`; a task with that label and without the bug label is not affected. To confirm a finding, say how in a comment and remove the label with `remove_labels` of `vikunja_update_task`. It stays the same task, with its reference, description, comments and author.
+`vikunja_file_bug` with `assessment: true` marks a finding that nobody has confirmed, such as one from a review. The bug gets the label `labels.assessment` and then the bug label, also when `labels` of the call names `labels.assessment` without the argument. With `labels.allowed`, the list has to contain `labels.assessment` for that. The title of `labels.assessment` has to differ from those of `labels.bug`, `labels.epic` and `labels.deferred`, or the server does not start. The titles of `labels.bug` and `labels.epic` have to differ from each other too. `ready_only` of both lists leaves out a task that has both labels, unless `label` of `vikunja_list_tasks` asks for `labels.assessment`; a task with that label and without the bug label is not affected. To confirm a finding, say how in a comment and remove the label with `remove_labels` of `vikunja_update_task`. It stays the same task, with its reference, description, comments and author.
 
 `vikunja_list_bugs` has `ready_only` on unless a call passes `ready_only: false`; `vikunja_list_tasks` has it off unless a call passes `ready_only: true`. `skipped_blocked` of `vikunja_list_bugs` names at most 10 bugs, those with the highest priority, and `skipped_total` counts every bug that it leaves out. `ready_only` never leaves out a closed task that `include_done` asked for. In both lists, `blocked_by` of a row names the open tasks that block it.
 
