@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"log/slog"
@@ -168,6 +169,18 @@ func TestReadinessNamesWhatIsWrong(t *testing.T) {
 				t.Errorf("logged %q, want %q", log, one.logged)
 			}
 		})
+	}
+}
+
+func TestTheCAFileReachesTheClient(t *testing.T) {
+	upstream := httptest.NewTLSServer(http.HandlerFunc(takes))
+	defer upstream.Close()
+	file := write(t, "ca.pem", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: upstream.Certificate().Raw})))
+	serving, _, log := probed(t, map[string]string{
+		"VIKUNJA_TOKEN": "synthetic-token", "VIKUNJA_URL": upstream.URL, "VIKUNJA_CA_FILE": file,
+	}, takes)
+	if status, body := probe(t, serving, "/readyz"); status != 200 {
+		t.Errorf("got %d %q and logged %q", status, body, log)
 	}
 }
 

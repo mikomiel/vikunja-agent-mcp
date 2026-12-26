@@ -7,6 +7,7 @@ The server needs Vikunja 2.7.1 or later and is tested with 2.9.1. It reads envir
 | Variable | Default | Meaning |
 |---|---|---|
 | `VIKUNJA_URL` | `http://localhost:3456` | Address of Vikunja |
+| `VIKUNJA_CA_FILE` | none | PEM file with the certificate of a [private certificate authority](#private-certificate-authority) |
 | `VIKUNJA_TOKEN` | none | API token, when the server acts as one person |
 | `VIKUNJA_TOKEN_FILE` | none | [File with that token](#tokens-from-files), instead of `VIKUNJA_TOKEN` |
 | `VIKUNJA_USERNAME` | none | Vikunja username of that person |
@@ -24,13 +25,15 @@ The server needs Vikunja 2.7.1 or later and is tested with 2.9.1. It reads envir
 | `VIKUNJA_MCP_AUTH_TOKEN` | none | Token that every HTTP request must send; [required outside loopback](http.md) |
 | `VIKUNJA_MCP_AUTH_TOKEN_FILE` | none | [File with that token](#tokens-from-files), instead of `VIKUNJA_MCP_AUTH_TOKEN` |
 
-A variable that is set but blank counts as not set. The server does not start with a blank `VIKUNJA_MCP_PINNED_PROJECT`, `VIKUNJA_MCP_PINNED_ACTOR`, `VIKUNJA_MCP_AUTH_TOKEN` or `VIKUNJA_MCP_CONFIG`, so that a template without its value cannot switch off a limit or the rules of the board. The auth token may be blank next to `VIKUNJA_MCP_AUTH_TOKEN_FILE`, and the other way round.
+A variable that is set but blank counts as not set. The server does not start with a blank `VIKUNJA_CA_FILE`, `VIKUNJA_MCP_PINNED_PROJECT`, `VIKUNJA_MCP_PINNED_ACTOR`, `VIKUNJA_MCP_AUTH_TOKEN` or `VIKUNJA_MCP_CONFIG`, so that a template without its value cannot switch off a limit or the rules of the board. The auth token may be blank next to `VIKUNJA_MCP_AUTH_TOKEN_FILE`, and the other way round.
 
-The server reads its settings, the config file and every token once, at the start. After a change, such as a new API token, restart it.
+The server reads its settings, the config file, the CA file and every token once, at the start. After a change, such as a new API token, restart it.
 
 A write that was already sent waits for its answer also after a cancel or after the deadline of the call, for up to `VIKUNJA_TIMEOUT` more; after a 401 the server makes one more request, to [test the token](#token-permissions), with its own `VIKUNJA_TIMEOUT`. If that time runs out too, the change can still land later and overwrite a newer one, so read the task before you try again.
 
 A tool call reads the first page of a list alone. Then it asks Vikunja for up to 4 of the next pages at the same time.
+
+A read that fails because of the network, a timeout or HTTP 429, 502, 503 or 504 is tried once more. After a 429, the server first waits for the seconds in `Retry-After`, but at most 5. When the deadline of the call would come first, the call fails at once. A write is never sent again.
 
 `vikunja_get_task` returns the `updated` time of a task. `vikunja_update_task` and `vikunja_check_item` take it as `if_unchanged_since` and refuse with `conflict` when `updated` has moved since then. Without it, a new description replaces what somebody else wrote after your read. With it, a lost update is unlikely, but not ruled out, because Vikunja has no write that fails when the task changed:
 
@@ -42,6 +45,10 @@ A tool call reads the first page of a list alone. Then it asks Vikunja for up to
 A task that repeats stays open after `vikunja_complete_task` and gets its next dates, so do not repeat a call that succeeded.
 
 The server connects to `VIKUNJA_URL` directly: it ignores proxy variables and does not follow redirects. If Vikunja answers only through a redirect, set the final address.
+
+## Private certificate authority
+
+When the certificate of Vikunja comes from an authority of your own, such as the local one of Caddy or mkcert, set `VIKUNJA_CA_FILE` to a PEM file with the certificate of that authority. The file can hold several certificates, at most 1 MiB. They count in addition to the authorities that the host trusts. The server does not start when the file cannot be read, is too large or holds no certificate. The check of certificates cannot be turned off.
 
 ## Tokens from files
 

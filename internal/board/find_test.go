@@ -29,7 +29,7 @@ func found(t *testing.T, handler http.HandlerFunc) (*Session, *[]string) {
 		handler(w, r)
 	}))
 	t.Cleanup(upstream.Close)
-	return &Session{Call: vikunja.NewClient(upstream.URL, 5*time.Second).Call(vikunja.Token{})}, paths
+	return &Session{Call: vikunja.NewClient(upstream.URL, 5*time.Second, nil).Call(vikunja.Token{})}, paths
 }
 
 // Only "not found" and "not allowed" let the list decide what a number means.
