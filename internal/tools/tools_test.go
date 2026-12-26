@@ -275,25 +275,21 @@ func TestPermissionsAreDocumented(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var documented map[string]jsontext.Value
+	var documented struct {
+		Workflow map[string][]string `json:"workflow"`
+		ReadOnly map[string][]string `json:"read_only"`
+		Admin    map[string][]string `json:"admin"`
+	}
 	if err := json.Unmarshal(content, &documented); err != nil {
 		t.Fatal(err)
 	}
-	var workflow, administration map[string][]string
-	if err := json.Unmarshal(documented["workflow"], &workflow); err != nil {
-		t.Fatal(err)
-	}
-	for name, value := range documented {
-		if name != "workflow" && value.Kind() == '{' {
-			if err := json.Unmarshal(value, &administration); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
 	for _, route := range vikunja.Routes() {
 		group, name, _ := strings.Cut(route.Permission, ".")
-		if !slices.Contains(workflow[group], name) && !slices.Contains(administration[group], name) {
+		if !slices.Contains(documented.Workflow[group], name) && !slices.Contains(documented.Admin[group], name) {
 			t.Errorf("%s needs %s, which is not in permissions.json", route, route.Permission)
+		}
+		if slices.Contains(documented.ReadOnly[group], name) && route.Method != "GET" {
+			t.Errorf("the read-only token has %s, which allows %s", route.Permission, route)
 		}
 	}
 }

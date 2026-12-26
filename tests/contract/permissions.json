@@ -44,6 +44,30 @@
       "delete"
     ]
   },
+  "read_only": {
+    "labels": [
+      "read_all"
+    ],
+    "other": [
+      "user"
+    ],
+    "projects": [
+      "read_all",
+      "read_one",
+      "tasks_by_index",
+      "views_buckets_tasks"
+    ],
+    "projects_views": [
+      "read_all"
+    ],
+    "tasks": [
+      "read_all",
+      "read_one"
+    ],
+    "tasks_comments": [
+      "read_all"
+    ]
+  },
   "admin": {
     "projects": [
       "create"
