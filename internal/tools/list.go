@@ -214,7 +214,7 @@ func laneOf(task vikunja.Task, kanban int64) string {
 func notReady(s *board.Session, task vikunja.Task, lane, asked string, pinned *vikunja.Project) *skipped {
 	blockers, _ := openTasks(task, "blocked", pinned)
 	name := task.Identifier
-	if strings.HasPrefix(name, "#") { // Of a project without an identifier: another one has the same, and no tool takes it.
+	if strings.HasPrefix(name, "#") { // Of a project without an identifier: another one has the same, so it names no task for sure.
 		name = fmt.Sprint(task.ID)
 	}
 	why := skipped{Identifier: name, Title: task.Title, Lane: lane, BlockedBy: append([]string{}, blockers...)}

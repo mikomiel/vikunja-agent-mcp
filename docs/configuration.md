@@ -248,7 +248,7 @@ With `VIKUNJA_MCP_ADMIN_TOOLS` turned on, add:
 
 `other`, `user` lets the server read the account the token belongs to. Do not tick the rest of `other`.
 
-The server reads a task reference such as `DEMO-12` with `projects`, `tasks_by_index`. The permissions of a token are fixed when it is created: to add one, make a new token.
+The server reads a task reference such as `DEMO-12` or `#21` with `projects`, `tasks_by_index`. Vikunja shows `#21` for a task of a project without an identifier. The server takes it with a pinned project, or when the account can see only one project, archived ones included. Otherwise, use the id. The permissions of a token are fixed when it is created: to add one, make a new token.
 
 Vikunja answers 401 for a missing permission as well as for a bad token. The server then checks the token and says which of the two it is, and names the missing permission. When that check fails too, it names both reasons. It does not send the refused request again: replace the token, then restart the server.
 

@@ -17,38 +17,88 @@ import (
 
 var (
 	identifier = regexp.MustCompile(`^(.+)-([0-9]{1,18})$`) // The project may have a hyphen of its own.
+	numbered   = regexp.MustCompile(`^#([0-9]{1,18})$`)     // As Vikunja shows a task of a project without an identifier.
 	moved      = regexp.MustCompile(`/projects/([0-9]{1,18})/tasks/by-index/([0-9]{1,18})(?:\?|$)`)
 )
 
-// Task reads a task by id or by an identifier such as DEMO-12, with its lane and its relations.
+// Task reads a task by id, by an identifier such as DEMO-12 or, where only one project counts, by its
+// number in it such as #21, with its lane and its relations.
 func (s *Session) Task(ctx context.Context, ref args.Ref) (vikunja.Task, error) {
-	none := vikunja.Task{}
 	if id, stated := ref.ID(); stated {
 		return s.TaskByID(ctx, id)
 	}
+	if parts := numbered.FindStringSubmatch(string(ref)); parts != nil {
+		project, err := s.onlyProject(ctx, ref)
+		if err != nil {
+			return vikunja.Task{}, err
+		}
+		return s.taskAt(ctx, project, number(parts[1]), ref)
+	}
 	parts := identifier.FindStringSubmatch(string(ref))
 	if parts == nil {
-		return none, fmt.Errorf("invalid task reference %q: use an id or an identifier such as DEMO-12", ref)
+		return vikunja.Task{}, fmt.Errorf("invalid task reference %q: use an id or an identifier such as DEMO-12", ref)
 	}
+	project, err := s.projectOf(ctx, parts[1], ref)
+	if err != nil {
+		return vikunja.Task{}, err
+	}
+	return s.taskAt(ctx, project, number(parts[2]), ref)
+}
+
+// onlyProject returns the project that a reference such as #21 counts in: the pinned one, or else the
+// only one that this account can see. An archived one counts too, because its tasks are read by id and
+// shown with such a number.
+func (s *Session) onlyProject(ctx context.Context, ref args.Ref) (vikunja.Project, error) {
+	none := vikunja.Project{}
+	var projects []vikunja.Project
+	var err error
+	if s.Settings.PinnedProject != "" {
+		projects, err = s.Projects(ctx)
+	} else {
+		var whole bool
+		projects, whole, err = vikunja.ReadMost[vikunja.Project](ctx, s.Call, vikunja.ListProjects, url.Values{"is_archived": {"true"}})
+		if err == nil && !whole {
+			err = s.tooMany()
+		}
+	}
+	if err != nil {
+		return none, err
+	}
+	if len(projects) != 1 {
+		return none, Fail(Ambiguous, "TASK_NUMBER_AMBIGUOUS: %s counts within one project, and this call may see %d. "+
+			"Use the id of the task, which is another number", ref, len(projects))
+	}
+	return projects[0], nil
+}
+
+// projectOf returns the project with the identifier that the reference starts with.
+func (s *Session) projectOf(ctx context.Context, prefix string, ref args.Ref) (vikunja.Project, error) {
+	none := vikunja.Project{}
 	projects, err := s.Projects(ctx)
 	if err != nil {
 		return none, err
 	}
 	var in []vikunja.Project
 	for _, one := range projects {
-		if strings.EqualFold(one.Identifier, parts[1]) {
+		if strings.EqualFold(one.Identifier, prefix) {
 			in = append(in, one)
 		}
 	}
 	switch len(in) {
 	case 0:
 		return none, Fail(NotFound, "TASK_IDENTIFIER_UNRESOLVED: no project that this call may see has the identifier %s of %s. "+
-			"A task of an archived project is read by its id (visible projects: %s)", parts[1], ref, listed(projects))
+			"A task of an archived project is read by its id (visible projects: %s)", prefix, ref, listed(projects))
 	case 1:
+		return in[0], nil
 	default:
-		return none, Fail(Ambiguous, "TASK_IDENTIFIER_AMBIGUOUS: several projects have the identifier %s of %s: %s", parts[1], ref, listed(in))
+		return none, Fail(Ambiguous, "TASK_IDENTIFIER_AMBIGUOUS: several projects have the identifier %s of %s: %s", prefix, ref, listed(in))
 	}
-	task, err := s.read(ctx, vikunja.ReadTaskIndex.With(in[0].ID, number(parts[2])))
+}
+
+// taskAt reads the task with this number in the project, or the one that had it and moved away.
+func (s *Session) taskAt(ctx context.Context, project vikunja.Project, index int64, ref args.Ref) (vikunja.Task, error) {
+	none := vikunja.Task{}
+	task, err := s.read(ctx, vikunja.ReadTaskIndex.With(project.ID, index))
 	var failed *vikunja.Error
 	if errors.As(err, &failed) && failed.Kind == vikunja.Redirect {
 		// The task has another project now. Vikunja remembers its old identifiers, and says where it is.
@@ -60,7 +110,7 @@ func (s *Session) Task(ctx context.Context, ref args.Ref) (vikunja.Task, error) 
 		}
 	}
 	if failed != nil && failed.Status == http.StatusNotFound {
-		return none, Fail(NotFound, "TASK_IDENTIFIER_UNRESOLVED: the project %s has no task %s", listed(in), ref)
+		return none, Fail(NotFound, "TASK_IDENTIFIER_UNRESOLVED: the project %s has no task %s", listed([]vikunja.Project{project}), ref)
 	}
 	return task, err
 }
