@@ -125,6 +125,14 @@ func TestAWrongActorTokenFileFailsTheCalls(t *testing.T) {
 	}
 }
 
+func TestWhiteSpaceAroundThePathOfATokenFile(t *testing.T) {
+	for setting, take := range takers {
+		if got, err := take(map[string]string{}, " "+holding(t, "synthetic-token")+"\n"); err != nil || got != "synthetic-token" {
+			t.Errorf("%s: got %q and %v", setting, got, err)
+		}
+	}
+}
+
 func TestOneSourceForEachToken(t *testing.T) {
 	path := holding(t, "synthetic-token")
 	for setting, variable := range map[string]string{
