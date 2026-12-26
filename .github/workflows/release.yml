@@ -64,57 +64,13 @@ jobs:
           printed="$(venv/bin/vikunja-agent-mcp --version)"  # a failure ends the step here
           test "$printed" = "vikunja-agent-mcp $VERSION"
 
-  # Only a program that starts shows that a platform accepts a program built on another one.
-  platforms:
-    needs: [verify, wheels]
-    strategy:
-      # One platform must not cancel the others.
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-24.04-arm
-            os: manylinux
-            arch: aarch64
-          - runner: macos-15-intel
-            os: macosx
-            arch: x86_64
-          - runner: macos-15
-            os: macosx
-            arch: arm64
-          - runner: windows-2025
-            os: win
-            arch: amd64
-          - runner: windows-11-arm
-            os: win
-            arch: arm64
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
-    permissions: {}
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with:
-          name: release-wheels
-          path: dist/
-      - name: Install the wheel in a clean environment and run it
-        shell: bash
-        env:
-          VERSION: ${{ needs.verify.outputs.version }}
-          WHEEL_OS: ${{ matrix.os }}
-          ARCH: ${{ matrix.arch }}
-        run: |
-          python=python3 programs="$RUNNER_TEMP/venv/bin"
-          if [ "$RUNNER_OS" = Windows ]; then python=python programs="$RUNNER_TEMP/venv/Scripts"; fi
-          "$python" -m venv "$RUNNER_TEMP/venv"
-          "$programs/pip" install --disable-pip-version-check --no-index \
-            dist/*-"$WHEEL_OS"_*"$ARCH".whl
-          printed="$("$programs/vikunja-agent-mcp" --version)"
-          test "$printed" = "vikunja-agent-mcp $VERSION"
-
   # PyPI trusts this file name, so this job cannot move to a shared workflow or
-  # action. It runs no code of the repository. An upload cannot be taken back, so it
-  # waits for the checks of the wheels.
+  # action. It runs no code of the repository. An upload cannot be taken back, so
+  # the pull request of the release starts the program on every platform (release-wheels.yml).
+  # That is not done here: after the merge the plugin names this version already, and GitHub can
+  # have no free runner for a platform.
   pypi:
-    needs: [wheels, platforms]
+    needs: wheels
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: pypi
@@ -131,7 +87,7 @@ jobs:
           skip-existing: true
 
   finalize:
-    needs: [verify, wheels, platforms, pypi]
+    needs: [verify, wheels, pypi]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
