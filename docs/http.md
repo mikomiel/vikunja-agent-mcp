@@ -40,10 +40,10 @@ A client entry, here for Claude Code (`.mcp.json`):
 
 ## Reverse proxy
 
-A proxy with TLS on the same machine can forward the host name that the clients use. Leave the server on `127.0.0.1` and allow that name:
+A proxy with TLS on the same machine can forward the host name that the clients use. Leave the server on `127.0.0.1` and allow that name before you start it:
 
 ```sh
-VIKUNJA_MCP_ALLOWED_HOSTS=mcp.example.com
+export VIKUNJA_MCP_ALLOWED_HOSTS=mcp.example.com
 ```
 
 Several names have commas between them. Each one is a host name without a scheme, a port or a path. A request can name it with any port and in any case. There are no wildcards. The server does not start with this variable and without `VIKUNJA_MCP_AUTH_TOKEN` or `VIKUNJA_MCP_AUTH_TOKEN_FILE`. The clients then use `https://mcp.example.com/mcp`.
