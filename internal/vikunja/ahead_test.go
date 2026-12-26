@@ -45,6 +45,19 @@ func counted(t *testing.T, serve func(w http.ResponseWriter, r *http.Request, pa
 	}), got
 }
 
+// alone waits until a request is the only open one. A server can see late that a client ended a request.
+func (l *load) alone() bool {
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		l.mu.Lock()
+		open := l.open
+		l.mu.Unlock()
+		if open == 1 {
+			return true
+		}
+	}
+	return false
+}
+
 func wantRows(t *testing.T, rows []vikunja.Label, count int) {
 	t.Helper()
 	if len(rows) != count {
@@ -186,13 +199,16 @@ func TestATooLargePageEndsTheRequestsAhead(t *testing.T) {
 			select {
 			case <-r.Context().Done():
 				return
-			case <-time.After(2 * time.Second):
+			case <-time.After(10 * time.Second): // Longer than alone waits.
 			}
 		case size == 10:
 			time.Sleep(20 * time.Millisecond) // So that smaller pages sent together are here together.
 			// Page 6 is the first smaller one. It is asked for alone, after 5 requests.
 			if all, _ := got.count(); page == 6 && all != 6 {
 				t.Errorf("%d requests while the first smaller page is read, want 6", all)
+			}
+			if page == 6 && !got.alone() {
+				t.Error("the requests ahead did not end")
 			}
 		}
 		answer(w, 200, listPage(page, size, 250))
