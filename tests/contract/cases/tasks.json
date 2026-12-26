@@ -875,7 +875,6 @@
         {
           "method": "GET",
           "path": "/tasks/\\d+",
-          "skip": 1,
           "status": 500,
           "body": {"title": "Broken", "status": 500, "detail": "database is locked"}
         }
@@ -1241,7 +1240,6 @@
         {
           "method": "GET",
           "path": "/tasks/\\d+",
-          "skip": 1,
           "status": 500,
           "body": {"title": "Broken", "status": 500, "detail": "database is locked"}
         }
