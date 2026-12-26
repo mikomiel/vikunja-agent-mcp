@@ -64,6 +64,7 @@ func NewActors(table map[string]Actor, pinned string, getenv func(string) string
 	var readings []reading
 	for _, name := range slices.Sorted(maps.Keys(table)) {
 		actor := table[name]
+		actor.TokenEnv, actor.TokenFile = strings.TrimSpace(actor.TokenEnv), strings.TrimSpace(actor.TokenFile)
 		switch {
 		case strings.TrimSpace(name) == "":
 			return nil, errors.New("an entry of [actors] has an empty name")
@@ -71,7 +72,7 @@ func NewActors(table map[string]Actor, pinned string, getenv func(string) string
 			return nil, fmt.Errorf("actors.%s has token_env and token_file: keep one of them", name)
 		case actor.TokenEnv == "" && actor.TokenFile == "":
 			return nil, fmt.Errorf("actors.%s needs token_env, the variable with the API token, or token_file", name)
-		case strings.HasPrefix(strings.TrimSpace(actor.TokenEnv), "tk_"): // As every API token of Vikunja.
+		case strings.HasPrefix(actor.TokenEnv, "tk_"): // As every API token of Vikunja.
 			return nil, fmt.Errorf("actors.%s.token_env must be the name of a variable, not a token", name)
 		}
 		if actor.Username == "" && configured {
