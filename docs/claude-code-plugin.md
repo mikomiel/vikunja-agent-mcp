@@ -2,7 +2,7 @@
 
 The plugin adds two things to Claude Code: the MCP server and the skill `vikunja-issues`.
 
-You need [uv](https://docs.astral.sh/uv/) on your `PATH`, on Linux or macOS. The plugin starts the server with `uvx`, which downloads it from PyPI. You also need your Vikunja address and an API token, preferably of a [bot account](configuration.md#accounts).
+You need [uv](https://docs.astral.sh/uv/) on your `PATH`, on Linux, macOS or Windows (Windows from version 0.4.0). The plugin starts the server with `uvx`, which downloads it from PyPI. You also need your Vikunja address and an API token, preferably of a [bot account](configuration.md#accounts).
 
 ## Install
 
