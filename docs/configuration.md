@@ -53,7 +53,7 @@ Each token can also come from a file, such as a Docker or Kubernetes secret or a
 | Vikunja, an actor of the config file | `token_env` | `token_file` |
 | HTTP clients | `VIKUNJA_MCP_AUTH_TOKEN` | `VIKUNJA_MCP_AUTH_TOKEN_FILE` |
 
-The file holds only the token, at most 4 KiB; white space around it is ignored. A relative path starts at the working directory of the server, as for `VIKUNJA_MCP_CONFIG`. A named pipe without a writer holds the start until somebody writes to it. Give one source for each token: with a variable and a file, or with `token_env` and `token_file` in one actor, the server does not start.
+The file holds only the token, at most 4 KiB; white space around it is ignored. On Windows, save it as UTF-8 without a byte order mark. In the config file, put a Windows path in single quotes, such as `token_file = 'C:\Users\alex\vikunja-token'`. A relative path starts at the working directory of the server, as for `VIKUNJA_MCP_CONFIG`. A named pipe without a writer holds the start until somebody writes to it. Give one source for each token: with a variable and a file, or with `token_env` and `token_file` in one actor, the server does not start.
 
 When a file cannot be read, is empty or is too large:
 

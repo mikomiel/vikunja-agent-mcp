@@ -2,7 +2,7 @@
 
 Each client below starts the server itself and talks to it over stdin and stdout. [Install](../README.md#quick-start) the program first. For one shared server over HTTP, see [HTTP transport](http.md).
 
-In each example, replace the address, and replace `alex` with your own Vikunja username. If a client cannot find the program, give the full path as `command`. `command -v vikunja-agent-mcp` prints it.
+In each example, replace the address, and replace `alex` with your own Vikunja username. If a client cannot find the program, give the full path as `command`. `command -v vikunja-agent-mcp` prints it; in PowerShell, `(Get-Command vikunja-agent-mcp).Source`. In JSON, write each `\` of a Windows path as `\\`.
 
 Examples with `${...}` or `env_vars` read `VIKUNJA_TOKEN` from the environment of the client, so [set it](../README.md#quick-start) and start the client from that same shell. An app started from the Dock or an application menu may not see it. Then use `VIKUNJA_TOKEN_FILE` with a full path instead, as in the Claude Desktop example.
 
@@ -29,12 +29,15 @@ The formats were checked against the documentation of each client in December 20
 
 `${VIKUNJA_TOKEN}` comes from the environment of Claude Code, so the file holds no token. Claude Code asks you to approve a server from this file before it uses it.
 
+The [plugin](claude-code-plugin.md) is another way: it installs the server and the skill in one step.
+
 ## Claude Desktop
 
 `claude_desktop_config.json` ([documentation](https://modelcontextprotocol.io/docs/develop/connect-local-servers)):
 
 - macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
 - Linux: `~/.config/Claude/claude_desktop_config.json`
+- Windows: `%APPDATA%\Claude\claude_desktop_config.json`
 
 ```json
 {
