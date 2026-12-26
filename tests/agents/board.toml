@@ -1,0 +1,25 @@
+# The rules of rules.md for the arm "agent". Keep both files in step.
+project = "Notes app"
+
+[labels]
+bug = "bug"
+epic = "epic"
+assessment = "assessment"
+allowed = ["bug", "feature", "docs", "epic", "assessment"]
+
+[lanes]
+in_progress = "Doing"
+blocking = ["On hold"]
+
+[severities.P0]
+priority = 4
+lane = "Urgent"
+
+[severities.P1]
+priority = 3
+
+[severities.P2]
+priority = 2
+
+[severities.P3]
+priority = 1
