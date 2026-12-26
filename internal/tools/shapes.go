@@ -54,6 +54,39 @@ type taskRow struct {
 	Lane        *stated          `json:"lane,omitempty"`
 }
 
+type taskName struct {
+	ID         int64  `json:"id"`
+	Identifier string `json:"identifier"`
+}
+
+// changedTask is one of several tasks after the same change: what a change of several can set, and only
+// what is there.
+type changedTask struct {
+	taskName
+	Done        bool             `json:"done,omitzero"`
+	Priority    int              `json:"priority,omitzero"`
+	PercentDone float64          `json:"percent_done,omitzero"`
+	RepeatAfter int64            `json:"repeat_after,omitzero"`
+	DueDate     *string          `json:"due_date,omitempty"`
+	StartDate   *string          `json:"start_date,omitempty"`
+	Labels      []string         `json:"labels,omitempty"`
+	Assignees   []string         `json:"assignees,omitempty"`
+	Reminders   []jsontext.Value `json:"reminders,omitempty"`
+	Lane        *stated          `json:"lane,omitempty"`
+}
+
+func changedRow(from taskRow) changedTask {
+	row := changedTask{
+		taskName: taskName{from.ID, from.Identifier}, Done: from.Done, Priority: from.Priority, PercentDone: from.PercentDone,
+		RepeatAfter: from.RepeatAfter, DueDate: from.DueDate, StartDate: from.StartDate, Labels: board.Titles(from.Labels),
+		Reminders: from.Reminders, Lane: from.Lane,
+	}
+	for _, one := range from.Assignees {
+		row.Assignees = append(row.Assignees, one.Username)
+	}
+	return row
+}
+
 // stated is a text that is null when it is empty. A field without one was not read.
 type stated string
 

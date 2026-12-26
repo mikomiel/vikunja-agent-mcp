@@ -44,6 +44,19 @@ A read that fails because of the network, a timeout or HTTP 429, 502, 503 or 504
 - Vikunja keeps `updated` to the second, so a change in the same second as the version that you read is not seen.
 - Calls that write one description wait for each other inside one server process, not between several processes on one board. With stdio, each client starts its own process. For several agents, run one shared [HTTP server](http.md).
 
+`vikunja_update_task` takes one task in `task_id`, or a list with up to 25 entries to change them all in the same way. A task that is in the list twice, by its id and by its identifier, counts once. With several tasks:
+
+- `title`, `description`, `project`, `replace_checklist` and `if_unchanged_since` are refused.
+- The server reads and checks every task before the first write: the pinned project, the labels, the lane, the people and open subtasks. If one task fails a check, no task changes and the error names it.
+- Then it changes one task after the other, and checks each again just before its own write, because somebody else can change a task in between. Lanes, people and labels are read once for the call. A change by somebody else after the last check is not seen.
+- It stops at the first failure. `changed` lists the tasks before it, and `not_reached` those after it. `task_id`, `failed_step` and `write` are about the task where it stopped: `failed_step` is `task` when no step of that task is known to be done, and there is no `task_id` when no part of the call is known to be done. If the deadline passes in the middle, the error says the same.
+- The same call again is safe, but `+3d` and similar dates count from the time of each call. So that it stays safe, a title in `remove_labels` means one label for all tasks, the one with exactly this title if there is one, and a lane that closes tasks refuses a task that repeats.
+- `tasks` in the answer has a short row for each task and leaves out empty fields.
+
+Each task takes three reads and its writes, so a new due date for 25 tasks takes about 100 requests. With a slow Vikunja, or one with a rate limit, name fewer tasks.
+
+A date without a time gets 09:00 in `VIKUNJA_TZ`, and so do `today` and `tomorrow`. To keep another time, state it.
+
 A task that repeats stays open after `vikunja_complete_task` and gets its next dates, so do not repeat a call that succeeded.
 
 The server connects to `VIKUNJA_URL` directly: it ignores proxy variables and does not follow redirects. If Vikunja answers only through a redirect, set the final address.

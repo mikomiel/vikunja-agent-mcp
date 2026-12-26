@@ -74,3 +74,4 @@ The tool names, argument names and result fields are those of the server that th
 68. `vikunja_assign` also takes one text in `usernames`, although its input schema states a list. The replaced server refuses it.
 69. An update that Vikunja refuses with HTTP 422 fails with `http_422`. That request changes nothing; what the call did before it stays, and the error names it. The replaced server then sends the whole task again, which can overwrite a change that somebody else made meanwhile.
 70. Under `VIKUNJA_MCP_PINNED_PROJECT`, a task that moved out of the pinned project and is named by its old identifier is refused with `PROJECT_OUT_OF_SCOPE`. The replaced server says `TASK_IDENTIFIER_UNRESOLVED`.
+71. `vikunja_update_task` also takes several tasks in `task_id` and then returns `tasks` instead of `task`: see [Configuration](configuration.md#environment-variables). With one task, its arguments and its answer are as before.

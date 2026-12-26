@@ -32,7 +32,7 @@ func (s *Session) Kanban(ctx context.Context, projectID int64) (vikunja.View, er
 	}
 	for _, one := range views {
 		if one.ViewKind == "kanban" {
-			s.kanban, s.kanbanOf = one, projectID
+			s.kanban, s.kanbanOf, s.lanes = one, projectID, nil
 			return one, nil
 		}
 	}
@@ -45,6 +45,9 @@ func (s *Session) Lanes(ctx context.Context, projectID int64) (vikunja.View, []v
 	if err != nil {
 		return view, nil, err
 	}
+	if s.lanes != nil {
+		return view, s.lanes, nil
+	}
 	// This list has no pages. It counts the tasks of each lane only when it also sends one of them.
 	var reply struct {
 		Items []vikunja.Bucket `json:"items"`
@@ -55,6 +58,7 @@ func (s *Session) Lanes(ctx context.Context, projectID int64) (vikunja.View, []v
 	if reply.Items == nil {
 		return view, nil, &vikunja.Error{Kind: vikunja.Incomplete, Message: "cannot read the lanes: the reply of Vikunja holds no list"}
 	}
+	s.lanes = reply.Items
 	return view, reply.Items, nil
 }
 
