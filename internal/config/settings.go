@@ -6,8 +6,10 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +31,8 @@ type Settings struct {
 	HTTP      bool // Serve over HTTP instead of stdin and stdout.
 	Address   string
 	AuthToken string
+	// AllowedHosts is what a Host header can name besides this machine. A proxy forwards such a name.
+	AllowedHosts []string
 }
 
 // Environment is os.LookupEnv, or a map in a test.
@@ -82,6 +86,7 @@ func Load(environment Environment) (Settings, error) {
 	default:
 		return Settings{}, fmt.Errorf("VIKUNJA_MCP_TRANSPORT must be stdio or http, not %q", transport)
 	}
+	hosts := text("VIKUNJA_MCP_ALLOWED_HOSTS", "")
 	host, port := text("VIKUNJA_MCP_HOST", "127.0.0.1"), text("VIKUNJA_MCP_PORT", "8000")
 	if _, err := strconv.ParseUint(port, 10, 16); err != nil {
 		return Settings{}, fmt.Errorf("VIKUNJA_MCP_PORT must be a port number, not %q", port)
@@ -101,22 +106,59 @@ func Load(environment Environment) (Settings, error) {
 	for _, one := range []struct{ name, value string }{
 		{"VIKUNJA_MCP_PINNED_PROJECT", settings.PinnedProject}, {"VIKUNJA_MCP_PINNED_ACTOR", settings.PinnedActor},
 		{"VIKUNJA_MCP_AUTH_TOKEN", settings.AuthToken}, {"VIKUNJA_MCP_AUTH_TOKEN_FILE", settings.AuthToken},
-		{"VIKUNJA_MCP_CONFIG", text("VIKUNJA_MCP_CONFIG", "")},
+		{"VIKUNJA_MCP_CONFIG", text("VIKUNJA_MCP_CONFIG", "")}, {"VIKUNJA_MCP_ALLOWED_HOSTS", hosts},
 	} {
 		if _, set := environment(one.name); set && one.value == "" {
 			return Settings{}, fmt.Errorf("%s is set but blank: give it a value or remove it", one.name)
 		}
 	}
-	if settings.HTTP && !isLoopback(host) && settings.AuthToken == "" {
+	if hosts != "" {
+		for one := range strings.SplitSeq(hosts, ",") {
+			one = strings.TrimSpace(one)
+			if !hostName.MatchString(one) {
+				return Settings{}, fmt.Errorf("VIKUNJA_MCP_ALLOWED_HOSTS must be host names with commas between them, " +
+					"such as mcp.example.com, without a scheme, a port, a path or a wildcard")
+			}
+			settings.AllowedHosts = append(settings.AllowedHosts, one)
+		}
+		if settings.HTTP && settings.AuthToken == "" {
+			return Settings{}, fmt.Errorf("VIKUNJA_MCP_ALLOWED_HOSTS lets others reach the server through a proxy: " +
+				"set VIKUNJA_MCP_AUTH_TOKEN or VIKUNJA_MCP_AUTH_TOKEN_FILE")
+		}
+	}
+	if settings.HTTP && !IsLoopback(host) && settings.AuthToken == "" {
 		return Settings{}, fmt.Errorf("VIKUNJA_MCP_HOST is %s, which others can reach: "+
 			"set VIKUNJA_MCP_AUTH_TOKEN or VIKUNJA_MCP_AUTH_TOKEN_FILE", host)
+	}
+	if ip, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
+		host = ip.String() // JoinHostPort adds the brackets of an IPv6 address itself.
 	}
 	settings.Address = net.JoinHostPort(host, port)
 	return settings, nil
 }
 
-func isLoopback(host string) bool {
-	return host == "localhost" || net.ParseIP(host).IsLoopback()
+// hostName is a name as a Host header has it, or an IPv4 address.
+var hostName = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$`)
+
+// IsLoopback reports whether an address, with or without a port, names this machine.
+func IsLoopback(address string) bool {
+	host := withoutPort(address)
+	ip, err := netip.ParseAddr(host)
+	return strings.EqualFold(host, "localhost") || err == nil && ip.IsLoopback()
+}
+
+// Allows reports whether a Host header names this machine or an allowed host.
+func (s Settings) Allows(host string) bool {
+	return IsLoopback(host) || slices.ContainsFunc(s.AllowedHosts, func(allowed string) bool {
+		return strings.EqualFold(allowed, withoutPort(host))
+	})
+}
+
+func withoutPort(address string) string {
+	if host, _, err := net.SplitHostPort(address); err == nil {
+		return host
+	}
+	return strings.Trim(address, "[]")
 }
 
 // apiPath is the end of an address of the API or of Vikunja's own MCP server. Only the end counts:

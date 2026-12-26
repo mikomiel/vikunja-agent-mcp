@@ -3,6 +3,7 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -23,7 +24,7 @@ func TestDefaults(t *testing.T) {
 	want := config.Settings{
 		URL: "http://localhost:3456", Timezone: time.UTC, Timeout: 30 * time.Second, Deadline: time.Minute, Address: "127.0.0.1:8000",
 	}
-	if err != nil || got != want {
+	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v and %v, want %+v", got, err, want)
 	}
 }
@@ -94,6 +95,9 @@ func TestSettingsThatAreRefused(t *testing.T) {
 		{map[string]string{"VIKUNJA_MCP_TRANSPORT": "http", "VIKUNJA_MCP_HOST": "0.0.0.0"}, "VIKUNJA_MCP_AUTH_TOKEN"},
 		{map[string]string{"VIKUNJA_MCP_TRANSPORT": "http", "VIKUNJA_MCP_HOST": "0.0.0.0", "VIKUNJA_MCP_AUTH_TOKEN": " \t "},
 			"VIKUNJA_MCP_AUTH_TOKEN"},
+		{map[string]string{"VIKUNJA_MCP_TRANSPORT": "http", "VIKUNJA_MCP_ALLOWED_HOSTS": "mcp.example.com"},
+			"VIKUNJA_MCP_ALLOWED_HOSTS lets others reach the server"},
+		{map[string]string{"VIKUNJA_MCP_ALLOWED_HOSTS": " "}, "VIKUNJA_MCP_ALLOWED_HOSTS is set but blank"},
 		{map[string]string{"VIKUNJA_MCP_PINNED_PROJECT": ""}, "VIKUNJA_MCP_PINNED_PROJECT is set but blank"},
 		{map[string]string{"VIKUNJA_MCP_PINNED_ACTOR": " "}, "VIKUNJA_MCP_PINNED_ACTOR is set but blank"},
 		{map[string]string{"VIKUNJA_MCP_CONFIG": " "}, "VIKUNJA_MCP_CONFIG is set but blank"},
@@ -103,6 +107,43 @@ func TestSettingsThatAreRefused(t *testing.T) {
 		_, err := config.Load(from(one.environment))
 		if err == nil || !strings.Contains(err.Error(), one.contains) || strings.Contains(err.Error(), "hidden") {
 			t.Errorf("%v: got %v, want an error with %q", one.environment, err, one.contains)
+		}
+	}
+}
+
+func TestAllowedHosts(t *testing.T) {
+	load := func(hosts string) (config.Settings, error) {
+		return config.Load(from(map[string]string{"VIKUNJA_MCP_TRANSPORT": "http", "VIKUNJA_MCP_AUTH_TOKEN": "synthetic-token",
+			"VIKUNJA_MCP_ALLOWED_HOSTS": hosts}))
+	}
+	want := []string{"mcp.example.com", "Other_host", "192.0.2.1"}
+	if got, err := load(" mcp.example.com ,Other_host,\t192.0.2.1\n"); err != nil || !slices.Equal(got.AllowedHosts, want) {
+		t.Errorf("got %q and %v, want %q", got.AllowedHosts, err, want)
+	}
+	for _, hosts := range []string{
+		",", "mcp.example.com,", "mcp.example.com,,other.example.com", "*", "*.example.com", "https://mcp.example.com",
+		"mcp.example.com/mcp", "mcp.example.com:443", "mcp. example.com", "mcp.example.com other.example.com",
+		"mcp.example.com\nother.example.com", "alex@example.com", ".example.com", "mcp..example.com", "[::1]",
+	} {
+		if _, err := load(hosts); err == nil || !strings.HasPrefix(err.Error(), "VIKUNJA_MCP_ALLOWED_HOSTS must be host names") {
+			t.Errorf("%q: got %v", hosts, err)
+		}
+	}
+}
+
+// Without a token, the server starts only on loopback.
+func TestSpellingsOfLoopback(t *testing.T) {
+	for host, want := range map[string]string{
+		"LOCALHOST": "LOCALHOST:8000", "[::1]": "[::1]:8000", "::1": "[::1]:8000", "127.0.0.2": "127.0.0.2:8000",
+	} {
+		settings, err := config.Load(from(map[string]string{"VIKUNJA_MCP_TRANSPORT": "http", "VIKUNJA_MCP_HOST": host}))
+		if err != nil || settings.Address != want {
+			t.Errorf("%s: got %q and %v, want %q", host, settings.Address, err, want)
+		}
+	}
+	for _, host := range []string{"[::]", "[]", "localhost.example.com"} {
+		if _, err := config.Load(from(map[string]string{"VIKUNJA_MCP_TRANSPORT": "http", "VIKUNJA_MCP_HOST": host})); err == nil {
+			t.Errorf("%s was accepted without a token", host)
 		}
 	}
 }
