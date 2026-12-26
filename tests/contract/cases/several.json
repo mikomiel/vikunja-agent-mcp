@@ -93,13 +93,11 @@
       "config": ["project = 'Demo'", "[labels]", "allowed = ['bug', 'docs']", "[lanes]", "severity_needs_bug = true", "[severities.P1]", "priority = 3", "lane = 'P1'"],
       "board": {
         "lanes": ["P1"], "labels": ["bug", "docs"],
-        "tasks": [{"title": "Crash", "labels": ["bug"]}, {"title": "Idea"}, {"title": "Epic", "relations": {"subtask": ["Idea"]}}],
-        "projects": [{"title": "Garden", "identifier": "GRD", "tasks": [{"title": "Elsewhere"}]}]
+        "tasks": [{"title": "Crash", "labels": ["bug"]}, {"title": "Idea"}, {"title": "Epic", "relations": {"subtask": ["Idea"]}}]
       },
       "steps": [
-        {"tool": "vikunja_update_task", "args": {"task_id": ["GRD-1", "DEMO-1"], "labels": ["fresh"]}, "error": ["DEMO-1", "LABEL_NOT_IN_VOCABULARY"], "expect": {"code": "refused", "write": "not_sent"}},
+        {"tool": "vikunja_update_task", "args": {"task_id": ["DEMO-2", "DEMO-1"], "labels": ["fresh"]}, "error": ["DEMO-2", "LABEL_NOT_IN_VOCABULARY"], "expect": {"code": "refused", "write": "not_sent"}},
         {"tool": "vikunja_update_task", "args": {"task_id": ["DEMO-1", "DEMO-2"], "lane": "P1"}, "error": ["DEMO-2", "P_LANE_BUG_ONLY"]},
-        {"tool": "vikunja_update_task", "args": {"task_id": ["DEMO-1", "GRD-1"], "lane": "P1"}, "error": ["GRD-1", "P1"], "expect": {"code": "not_found"}},
         {"tool": "vikunja_update_task", "args": {"task_id": ["DEMO-1", "DEMO-3"], "lane": "Done"}, "error": ["DEMO-3", "EPIC_OPEN_SUBTASKS"]},
         {"tool": "vikunja_update_task", "args": {"task_id": ["DEMO-1", "DEMO-2"], "priority": 3, "assignees": ["nobody-here"]}, "error": ["DEMO-1", "nobody-here"]}
       ],
@@ -201,15 +199,23 @@
       "after": "unchanged"
     },
     {
-      "name": "a name that means another person in the project of another task changes no task",
-      "account": "user",
-      "config": ["[actors.first]", "username = \"${me}\"", "display_name = \"${other}\"", "token_env = \"VIKUNJA_TOKEN\""],
-      "board": {"tasks": [{"title": "One"}], "projects": [{"title": "Garden", "identifier": "GRD", "shared": false, "tasks": [{"title": "Two"}]}]},
+      "name": "several tasks of two projects are refused, because a lane or a person can be another one there",
+      "board": {"lanes": ["P1"], "tasks": [{"title": "One"}], "projects": [{"title": "Garden", "identifier": "GRD", "lanes": ["P10"], "tasks": [{"title": "Two"}]}]},
       "steps": [
-        {"tool": "vikunja_update_task", "args": {"task_id": ["DEMO-1", "GRD-1"], "assignees": ["${other}"]}, "error": ["no task was changed", "GRD-1", "another person"],
-         "expect": {"code": "ambiguous", "write": "not_sent"}}
+        {"tool": "vikunja_update_task", "args": {"task_id": ["DEMO-1", "GRD-1"], "lane": "P1"}, "error": ["no task was changed", "GRD-1", "another project"],
+         "expect": {"code": "refused", "write": "not_sent"}}
       ],
       "after": "unchanged"
+    },
+    {
+      "name": "one of several tasks that somebody moves to another project meanwhile stays as it is there",
+      "board": {"tasks": [{"title": "One"}, {"title": "Two"}], "projects": [{"title": "Garden", "identifier": "GRD"}]},
+      "faults": [{"method": "PATCH", "path": "/tasks/\\d+", "meanwhile": {"method": "PATCH", "path": "/tasks/${DEMO-2}", "body": {"project_id": "${Garden}"}}}],
+      "steps": [
+        {"tool": "vikunja_update_task", "args": {"task_id": ["DEMO-1", "DEMO-2"], "priority": 3}, "error": ["another project", "Finished before it: DEMO-1"],
+         "expect": {"code": "refused", "write": "not_sent", "finished": {"$exact": [{"identifier": "DEMO-1"}]}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"priority": 3}, "GRD-1": {"priority": 0}}}
     },
     {
       "name": "several tasks get no next dates from the lane for closed tasks, because a repeated call would move them again",

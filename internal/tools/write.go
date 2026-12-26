@@ -346,9 +346,9 @@ const maxTasks = 25
 
 var updateTask = tool[updateTaskArgs, updateTaskResult]{
 	name: "vikunja_update_task",
-	description: `Change a task, or up to 25 alike (not title, description, project, remove_labels or if_unchanged_since). What you omit stays. description is Markdown and replaces the old one; over a checklist it needs replace_checklist=true.
+	description: `Change a task, or up to 25 of one project alike (not title, description, project, remove_labels or if_unchanged_since). What you omit stays. description is Markdown and replaces the old one; over a checklist it needs replace_checklist=true.
 
-"none" clears a date or repeat_every. A date without a time gets 09:00 in the server's zone. project moves the task. assignees replaces the people; an empty list changes nobody: vikunja_assign removes them. reminders and remind_before_due together replace all. labels only adds. priority is 0 to 5 (most urgent), high, or P1. if_unchanged_since, the updated that you read, refuses a task changed since, but can miss a lane move. Finish with vikunja_complete_task.`,
+"none" clears a date or repeat_every. A date alone gets 09:00 in the server's zone. project moves the task. assignees replaces the people; [] changes nobody: vikunja_assign removes them. reminders and remind_before_due together replace all. labels only adds. priority is 0 to 5 (most urgent), high, or P1. if_unchanged_since, the updated that you read, refuses a task changed since, but can miss a lane move. Finish with vikunja_complete_task.`,
 	effect: replaces,
 	run:    runUpdateTask,
 }
@@ -367,7 +367,7 @@ func runUpdateTask(ctx context.Context, s *board.Session, in updateTaskArgs) (up
 	if in.several() {
 		return updateSeveral(ctx, s, in, body)
 	}
-	return updateOne(ctx, s, in, body, in.TaskID[0])
+	return updateOne(ctx, s, in, body, in.TaskID[0], 0)
 }
 
 func (in updateTaskArgs) several() bool { return len(in.TaskID) > 1 }
@@ -383,19 +383,15 @@ func updateSeveral(ctx context.Context, s *board.Session, in updateTaskArgs, bod
 		return result, errOneTask
 	}
 	var tasks []vikunja.Task
-	var people []vikunja.User
+	var within int64 // The project of all tasks: in another one, the name of a lane or a person can mean another.
 	for _, ref := range in.TaskID {
 		current, err := s.Task(ctx, ref)
 		if err == nil && slices.ContainsFunc(tasks, func(one vikunja.Task) bool { return one.ID == current.ID }) {
 			continue
 		}
 		if err == nil {
-			var plan taskUpdate
-			plan, err = planUpdate(ctx, s, in, body, current)
-			if err == nil && tasks != nil && !slices.Equal(idsOf(plan.people), idsOf(people)) {
-				err = errPeople
-			}
-			people = plan.people
+			within = cmp.Or(within, current.ProjectID)
+			_, err = planUpdate(ctx, s, in, body, current, within)
 		}
 		if err != nil {
 			return result, fmt.Errorf("no task was changed, because of %s: %w", ref, err)
@@ -404,7 +400,7 @@ func updateSeveral(ctx context.Context, s *board.Session, in updateTaskArgs, bod
 	}
 	for i, one := range tasks {
 		// One turn at a time: two calls that each keep turns could wait for each other for ever.
-		changed, err := updateOne(ctx, s, in, body, args.Ref(strconv.FormatInt(one.ID, 10)))
+		changed, err := updateOne(ctx, s, in, body, args.Ref(strconv.FormatInt(one.ID, 10)), within)
 		if err != nil {
 			return result, stoppedAt(tasks, i, err)
 		}
@@ -441,7 +437,7 @@ func stoppedAt(tasks []vikunja.Task, at int, err error) error {
 	return &partialError{err, fields}
 }
 
-func updateOne(ctx context.Context, s *board.Session, in updateTaskArgs, body changes, ref args.Ref) (updateTaskResult, error) {
+func updateOne(ctx context.Context, s *board.Session, in updateTaskArgs, body changes, ref args.Ref, within int64) (updateTaskResult, error) {
 	current, done, err := s.TaskInTurn(ctx, ref)
 	if err != nil {
 		return updateTaskResult{}, err
@@ -450,7 +446,7 @@ func updateOne(ctx context.Context, s *board.Session, in updateTaskArgs, body ch
 	if err := unchangedSince(current, in.Since); err != nil {
 		return updateTaskResult{}, err
 	}
-	plan, err := planUpdate(ctx, s, in, body, current)
+	plan, err := planUpdate(ctx, s, in, body, current, within)
 	if err != nil {
 		return updateTaskResult{}, err
 	}
@@ -467,9 +463,13 @@ type taskUpdate struct {
 	labels  []vikunja.Label
 }
 
-// planUpdate makes every check that needs the task, and writes nothing.
-func planUpdate(ctx context.Context, s *board.Session, in updateTaskArgs, body changes, current vikunja.Task) (taskUpdate, error) {
+// planUpdate makes every check that needs the task, and writes nothing. The task has to be in the
+// project within, unless that is 0.
+func planUpdate(ctx context.Context, s *board.Session, in updateTaskArgs, body changes, current vikunja.Task, within int64) (taskUpdate, error) {
 	plan := taskUpdate{current: current, body: body}
+	if within != 0 && current.ProjectID != within {
+		return plan, errProjects
+	}
 	projectID := current.ProjectID
 	if in.Project != nil {
 		target, err := s.OpenProject(ctx, *in.Project)
