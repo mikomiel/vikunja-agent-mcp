@@ -62,6 +62,7 @@ type Task struct {
 	Priority    int               `json:"priority"`
 	PercentDone float64           `json:"percent_done"`
 	RepeatAfter int64             `json:"repeat_after"`
+	RepeatMode  int               `json:"repeat_mode"`
 	DueDate     string            `json:"due_date"`
 	StartDate   string            `json:"start_date"`
 	Created     string            `json:"created"`

@@ -80,6 +80,32 @@ func values(list []string) []any {
 	return out
 }
 
+// One task is read as it was before several could be named, and its errors are the same.
+func TestTasks(t *testing.T) {
+	for in, want := range map[string]string{
+		`"DEMO-1"`: "DEMO-1", `7`: "7", `"#21"`: "#21", `"MY APP-1"`: "MY APP-1", `""`: "", `["DEMO-1"]`: "DEMO-1",
+		`["DEMO-1", 7]`: "DEMO-1|7", `"DEMO-1, 7"`: "DEMO-1|7", `"DEMO-1\nDEMO-2"`: "DEMO-1|DEMO-2", `"[7, 8]"`: "7|8",
+		`[]`: "!must be an id or a name, not []", `7.5`: "!must be an id or a name, not 7.5", `true`: "!must be an id or a name, not true",
+		`{"id": 7}`: `!must be an id or a name, not {"id": 7}`, `[true]`: "!every entry must be a text",
+	} {
+		var got args.Tasks
+		err := json.Unmarshal([]byte(in), &got)
+		if wrong, fails := strings.CutPrefix(want, "!"); fails {
+			if err == nil || !strings.Contains(err.Error(), wrong) {
+				t.Errorf("%s: got %q and %v, want an error with %q", in, got, err, wrong)
+			}
+			continue
+		}
+		var words []string
+		for _, one := range got {
+			words = append(words, string(one))
+		}
+		if text := strings.Join(words, "|"); err != nil || len(got) == 0 || text != want {
+			t.Errorf("%s: got %q and %v, want %q", in, text, err, want)
+		}
+	}
+}
+
 type example struct {
 	TaskID args.Ref  `json:"task_id"`
 	Limit  args.Int  `json:"limit"`

@@ -210,7 +210,7 @@
       "idempotent": false,
       "arguments": {
         "actor": {"types": ["null", "string"], "default": null},
-        "task_id": {"types": ["integer", "string"], "required": true},
+        "task_id": {"types": ["array", "integer", "string"], "required": true},
         "title": {"types": ["null", "string"], "default": null},
         "description": {"types": ["null", "string"], "default": null},
         "due_date": {"types": ["null", "string"], "default": null},
@@ -236,7 +236,8 @@
         "detached": "string[]",
         "labels": "AttachedLabel[]",
         "lane": "string",
-        "task": "Task"
+        "task": "Task",
+        "tasks": "ChangedTask[]"
       }
     },
     "vikunja_complete_task": {
@@ -509,6 +510,10 @@
     "Lane": ["id", "title", "count", "position"],
     "Label": ["id", "title"],
     "AttachedLabel": ["id", "title", "created"],
+    "ChangedTask": [
+      "id", "identifier", "done", "priority", "percent_done", "repeat_after", "due_date", "start_date", "labels",
+      "assignees", "reminders", "lane"
+    ],
     "AssigneeChange": ["mode", "usernames"],
     "Relation": ["task_id", "other_task_id", "kind", "inverse_on_other_task"],
     "Skipped": ["identifier", "title", "lane", "blocked_by", "reason"],
