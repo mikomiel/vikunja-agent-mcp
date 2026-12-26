@@ -121,7 +121,7 @@ func isLoopback(host string) bool {
 
 // apiPath is the end of an address of the API or of Vikunja's own MCP server. Only the end counts:
 // a proxy can serve Vikunja below any path, also below /api.
-var apiPath = regexp.MustCompile(`(?i)/api/v[12](/mcp)?/*$`)
+var apiPath = regexp.MustCompile(`(?i)/api/(v1|v2(/mcp)?)/*$`)
 
 func baseURL(value string) (string, error) {
 	parts, err := url.Parse(value)
@@ -139,14 +139,15 @@ func baseURL(value string) (string, error) {
 }
 
 func seconds(name, value string) (time.Duration, error) {
-	number, err := strconv.ParseFloat(value, 64)
-	if err != nil {
-		var stated time.Duration
-		stated, err = time.ParseDuration(value)
-		number = stated.Seconds()
+	const limit = 1e6 * time.Second
+	duration, err := time.ParseDuration(value)
+	if number, plain := strconv.ParseFloat(value, 64); plain == nil {
+		duration, err = 0, nil
+		if number > 0 && number < limit.Seconds() { // Not so for NaN.
+			duration = time.Duration(number * float64(time.Second))
+		}
 	}
-	duration := time.Duration(number * float64(time.Second))
-	if err != nil || !(number > 0 && number < 1e6) || duration == 0 { // Under a nanosecond is zero.
+	if err != nil || duration <= 0 || duration >= limit { // Under a nanosecond is zero.
 		return 0, fmt.Errorf("%s must be a time above zero, such as 30 (seconds), 30s or 2m, not %q", name, value)
 	}
 	return duration, nil

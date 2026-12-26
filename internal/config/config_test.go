@@ -40,7 +40,7 @@ func TestSpellingsOfSettings(t *testing.T) {
 		want        any
 	}{
 		{"VIKUNJA_TIMEOUT", "1.5", timeout, 1500 * time.Millisecond},
-		{"VIKUNJA_TIMEOUT", "500ms", timeout, 500 * time.Millisecond},
+		{"VIKUNJA_TIMEOUT", "1001ms", timeout, 1001 * time.Millisecond}, // As a number of seconds it would lose a nanosecond.
 		{"VIKUNJA_DEADLINE", "1m30s", deadline, 90 * time.Second},
 		{"VIKUNJA_MCP_TRANSPORT", "HTTP", http, true},
 		{"VIKUNJA_MCP_TRANSPORT", "Stdio", http, false},
@@ -50,6 +50,7 @@ func TestSpellingsOfSettings(t *testing.T) {
 		// A proxy can serve Vikunja below these.
 		{"VIKUNJA_URL", "https://example.com/api", address, "https://example.com/api"},
 		{"VIKUNJA_URL", "https://example.com/api/v1/vikunja", address, "https://example.com/api/v1/vikunja"},
+		{"VIKUNJA_URL", "https://example.com/api/v1/mcp", address, "https://example.com/api/v1/mcp"},
 	} {
 		settings, err := config.Load(from(map[string]string{one.name: one.value}))
 		if got := one.got(settings); err != nil || got != one.want {
