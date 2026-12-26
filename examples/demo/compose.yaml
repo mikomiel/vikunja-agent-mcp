@@ -1,0 +1,36 @@
+# A throwaway Vikunja for this demo. Do not use it for real data: the database has no
+# password, anyone on this machine can register an account, and all data lives in memory.
+name: vikunja-agent-mcp-demo
+
+services:
+  # Postgres and not SQLite: there a request that meets a background write of Vikunja can fail
+  # with "database is locked".
+  postgres:
+    image: docker.io/library/postgres:18@sha256:073e7c8b84e2197f94c8083634640ab37105effe1bc853ca4d5fbece3219b0e8
+    environment:
+      POSTGRES_USER: vikunja
+      POSTGRES_DB: vikunja
+      # No password and no published port. Other processes on a Linux host can still reach it
+      # at the container address, so put no real data here.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    tmpfs:
+      - /var/lib/postgresql
+
+  vikunja:
+    image: docker.io/vikunja/vikunja:2.9.1@sha256:16a1048ae97df4a591b5f58e7481445c96a1fbc66bf63c0d76533259612f200a
+    depends_on:
+      - postgres
+    # Covers a start before the database is up.
+    restart: on-failure
+    environment:
+      VIKUNJA_SERVICE_PUBLICURL: http://127.0.0.1:${VIKUNJA_DEMO_PORT:-3456}/
+      VIKUNJA_DATABASE_TYPE: postgres
+      VIKUNJA_DATABASE_HOST: postgres
+      VIKUNJA_DATABASE_USER: vikunja
+      VIKUNJA_DATABASE_DATABASE: vikunja
+    ports:
+      # Loopback only: the demo is for this machine.
+      - "127.0.0.1:${VIKUNJA_DEMO_PORT:-3456}:3456"
+    tmpfs:
+      # Vikunja runs as uid 1000, not as root, and needs a directory that it can write to.
+      - /app/vikunja/files:mode=1777
