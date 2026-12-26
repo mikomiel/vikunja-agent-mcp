@@ -23,6 +23,7 @@ type Settings struct {
 	PinnedProject string
 	PinnedActor   string
 	AdminTools    bool
+	ReadOnlyTools bool
 
 	HTTP      bool // Serve over HTTP instead of stdin and stdout.
 	Address   string
@@ -66,6 +67,12 @@ func Load(environment Environment) (Settings, error) {
 	}
 	if settings.AdminTools, err = flag("VIKUNJA_MCP_ADMIN_TOOLS", text("VIKUNJA_MCP_ADMIN_TOOLS", "false")); err != nil {
 		return Settings{}, err
+	}
+	if settings.ReadOnlyTools, err = flag("VIKUNJA_MCP_READ_ONLY", text("VIKUNJA_MCP_READ_ONLY", "false")); err != nil {
+		return Settings{}, err
+	}
+	if settings.ReadOnlyTools && settings.AdminTools {
+		return Settings{}, fmt.Errorf("VIKUNJA_MCP_READ_ONLY and VIKUNJA_MCP_ADMIN_TOOLS cannot both be true")
 	}
 	switch transport := text("VIKUNJA_MCP_TRANSPORT", "stdio"); transport {
 	case "stdio":
