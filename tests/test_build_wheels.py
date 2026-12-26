@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import json
 import re
 import sys
 import zipfile
@@ -74,3 +75,10 @@ def test_links_in_the_description_lead_to_the_release(tmp_path: Path):
     assert metadata.startswith("Metadata-Version: 2.4\nName: vikunja-agent-mcp\nVersion: 1.2.3\n")
     assert "[here](#here)" in metadata
     assert "[there](https://example.com/a)" in metadata
+
+
+def test_the_description_names_the_entry_in_the_mcp_registry():
+    # The registry refuses a PyPI version without this line, and a published version cannot change.
+    name = json.loads((build_wheels.ROOT / "server.json").read_text(encoding="utf-8"))["name"]
+    readme = (build_wheels.ROOT / "README.md").read_text(encoding="utf-8")
+    assert f"<!-- mcp-name: {name} -->" in build_wheels.description(readme, "1.2.3").splitlines()

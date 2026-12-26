@@ -17,6 +17,7 @@ The server needs Vikunja 2.7.1 or later and is tested with 2.9.1. It reads envir
 | `VIKUNJA_MCP_PINNED_PROJECT` | none | Limit the tools to the tasks of this project (id, identifier or title). Labels belong to the account and not to a project, so `vikunja_manage_labels` [lists all titles](../README.md#security) |
 | `VIKUNJA_MCP_PINNED_ACTOR` | none | Act as this actor in every call |
 | `VIKUNJA_MCP_ADMIN_TOOLS` | `false` | Offer the tools that create and share projects and manage teams. `create_project_if_missing` of `vikunja_create_task` does not depend on it, but on the [token](#token-permissions) |
+| `VIKUNJA_MCP_READ_ONLY` | `false` | Offer only the eight tools that read the board. This is a defense-in-depth limit for review or triage agents; the token still needs read permission. Cannot be combined with `VIKUNJA_MCP_ADMIN_TOOLS` |
 | `VIKUNJA_MCP_CONFIG` | none | Path to the config file |
 | `VIKUNJA_MCP_TRANSPORT` | `stdio` | `stdio` or [`http`](http.md) |
 | `VIKUNJA_MCP_HOST` | `127.0.0.1` | Address that the HTTP server listens on |
@@ -59,7 +60,7 @@ Each token can also come from a file, such as a Docker or Kubernetes secret or a
 | Vikunja, an actor of the config file | `token_env` | `token_file` |
 | HTTP clients | `VIKUNJA_MCP_AUTH_TOKEN` | `VIKUNJA_MCP_AUTH_TOKEN_FILE` |
 
-The file holds only the token, at most 4 KiB; white space around it is ignored. A relative path starts at the working directory of the server, as for `VIKUNJA_MCP_CONFIG`. A named pipe without a writer holds the start until somebody writes to it. Give one source for each token: with a variable and a file, or with `token_env` and `token_file` in one actor, the server does not start.
+The file holds only the token, at most 4 KiB; white space around it is ignored. On Windows, save it as UTF-8 without a byte order mark. In the config file, put a Windows path in single quotes, such as `token_file = 'C:\Users\alex\vikunja-token'`. A relative path starts at the working directory of the server, as for `VIKUNJA_MCP_CONFIG`. A named pipe without a writer holds the start until somebody writes to it. Give one source for each token: with a variable and a file, or with `token_env` and `token_file` in one actor, the server does not start.
 
 When a file cannot be read, is empty or is too large:
 

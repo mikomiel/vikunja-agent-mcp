@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.4.0](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.3.1...v0.4.0) (2026-12-26)
+
+
+### Features
+
+* add a read-only tool mode ([#106](https://github.com/mikomiel/vikunja-agent-mcp/issues/106)) ([2914b1d](https://github.com/mikomiel/vikunja-agent-mcp/commit/2914b1d1da2e5626618eadcf6d89929b1e868e1c)), closes [#97](https://github.com/mikomiel/vikunja-agent-mcp/issues/97)
+* offer the server and the skill as a Claude Code plugin ([#84](https://github.com/mikomiel/vikunja-agent-mcp/issues/84)) ([89c2fb6](https://github.com/mikomiel/vikunja-agent-mcp/commit/89c2fb699a88decfde6137c8617f0d459f0e61bf))
+* publish a container image and an MCP registry entry ([#93](https://github.com/mikomiel/vikunja-agent-mcp/issues/93)) ([43ddc9a](https://github.com/mikomiel/vikunja-agent-mcp/commit/43ddc9aa939dd4dd6a96d357c6dc540c17733d58))
+* publish wheels for Windows ([#80](https://github.com/mikomiel/vikunja-agent-mcp/issues/80)) ([d3b9ffe](https://github.com/mikomiel/vikunja-agent-mcp/commit/d3b9ffe7483ee55473e6ff0c15120126ceb78edf))
+
 ## [0.3.1](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.3.0...v0.3.1) (2026-12-25)
 
 

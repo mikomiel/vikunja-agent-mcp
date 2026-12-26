@@ -72,32 +72,32 @@ func NewServer(program *mcp.Implementation, backend Backend) (*mcp.Server, error
 	var admin error
 	if backend.Settings.AdminTools {
 		admin = errors.Join(
-			add(server, backend, createProject),
-			add(server, backend, shareProject),
-			add(server, backend, manageTeam),
+			addTool(server, backend, createProject),
+			addTool(server, backend, shareProject),
+			addTool(server, backend, manageTeam),
 		)
 	}
 	return server, errors.Join(admin,
-		add(server, backend, whoami),
-		add(server, backend, listProjects),
-		add(server, backend, listTasks),
-		add(server, backend, getTask),
-		add(server, backend, listComments),
-		add(server, backend, createTask),
-		add(server, backend, updateTask),
-		add(server, backend, completeTask),
-		add(server, backend, checkItem),
-		add(server, backend, deleteTask),
-		add(server, backend, assign),
-		add(server, backend, listBugs),
-		add(server, backend, fileBug),
-		add(server, backend, resolveBug),
-		add(server, backend, findDuplicates),
-		add(server, backend, addComment),
-		add(server, backend, moveTask),
-		add(server, backend, relateTasks),
-		add(server, backend, manageLabels),
-		add(server, backend, listLanes),
+		addTool(server, backend, whoami),
+		addTool(server, backend, listProjects),
+		addTool(server, backend, listTasks),
+		addTool(server, backend, getTask),
+		addTool(server, backend, listComments),
+		addTool(server, backend, createTask),
+		addTool(server, backend, updateTask),
+		addTool(server, backend, completeTask),
+		addTool(server, backend, checkItem),
+		addTool(server, backend, deleteTask),
+		addTool(server, backend, assign),
+		addTool(server, backend, listBugs),
+		addTool(server, backend, fileBug),
+		addTool(server, backend, resolveBug),
+		addTool(server, backend, findDuplicates),
+		addTool(server, backend, addComment),
+		addTool(server, backend, moveTask),
+		addTool(server, backend, relateTasks),
+		addTool(server, backend, manageLabels),
+		addTool(server, backend, listLanes),
 	)
 }
 
@@ -185,6 +185,13 @@ func add[A, R any](server *mcp.Server, backend Backend, tool tool[A, R]) error {
 		return reply(result, false)
 	})
 	return nil
+}
+
+func addTool[A, R any](server *mcp.Server, backend Backend, tool tool[A, R]) error {
+	if backend.Settings.ReadOnlyTools && !tool.readOnly {
+		return nil
+	}
+	return add(server, backend, tool)
 }
 
 func call[A, R any](ctx context.Context, backend Backend, tool tool[A, R], raw []byte,
