@@ -6,7 +6,14 @@
 
 An [MCP](https://modelcontextprotocol.io/) server for people who let coding agents work from a [Vikunja](https://vikunja.io/) board: the agent finds work that is ready, files the defects it meets in a fixed form, and closes them with evidence.
 
-A session with an agent can look like this. The data is made up. The tool names and fields are real, and the replies are shortened.
+![Animation of a Claude Code session on the demo board. The agent picks the P0 password reset bug and says which bugs are not ready. It looks for a duplicate and files a new bug about UTC times in an export. Then it closes a typo bug, records the pull request and says that it did not check it.](https://raw.githubusercontent.com/mikomiel/vikunja-agent-mcp/main/docs/assets/demo-session.svg)
+
+This is a real session on the [demo board](#try-it-without-your-own-vikunja), shortened.
+
+<details>
+<summary>What the calls and replies look like</summary>
+
+The data is made up. The tool names and fields are real, and the replies are shortened.
 
 **You:** Which bugs in project Demo can you work on?
 
@@ -57,11 +64,15 @@ Then it closes the first bug with `vikunja_resolve_bug`:
 
 The resolution and the pull request are now in a comment on the task.
 
-<!-- Demo recording goes here. Use an absolute URL: this file is also the description on PyPI. -->
+</details>
+
+## Try it without your own Vikunja
+
+[examples/demo](examples/demo/README.md) starts a throwaway Vikunja on your machine, fills a board with invented issues and connects the server to it. You need Docker or Podman, Python 3.12 and an MCP client.
 
 ## Quick start
 
-You need Vikunja 2.7.1 or later (tested with 2.9.1) and Linux or macOS, on x86-64 or arm64.
+You need Vikunja 2.7.1 or later (tested with 2.9.1) and Linux, macOS or Windows, on x86-64 or arm64.
 
 **1. Install** with [uv](https://docs.astral.sh/uv/) or [pipx](https://pipx.pypa.io/):
 
@@ -96,6 +107,8 @@ Claude Code takes `${VIKUNJA_TOKEN}` from your environment, so the file holds no
 read -rs VIKUNJA_TOKEN; export VIKUNJA_TOKEN
 ```
 
+In PowerShell 7.1 or later, use `$env:VIKUNJA_TOKEN = Read-Host -MaskInput`.
+
 For Claude Desktop, Cursor, VS Code, Codex CLI and others, see [Client configuration](docs/clients.md).
 
 **4. Check the connection.** Start the client again (Claude Code asks you to approve a new server from `.mcp.json`) and ask: `Call vikunja_whoami.` The reply names the account that the token belongs to (`account`, with `"kind": "bot"` for a bot) and the number of projects that it sees (`projects_visible`).
@@ -108,9 +121,12 @@ Show me the open tasks in project Demo that are ready to work on.
 
 ### Other ways to install
 
+- **Claude Code plugin:** installs the server together with a skill that explains the workflow. See [Claude Code plugin](docs/claude-code-plugin.md).
+- **Container:** `ghcr.io/mikomiel/vikunja-agent-mcp`, for Linux on x86-64 and arm64. See [Container image](docs/container.md).
+
 To stay on one version, name it: `uv tool install vikunja-agent-mcp==X.Y.Z`. The [GitHub releases](https://github.com/mikomiel/vikunja-agent-mcp/releases) hold the same files as PyPI, with their checksums. The package holds the program and needs no Python at run time.
 
-The macOS program is not notarized by Apple. macOS runs it when uv or pipx installs it. If you download the file with a browser instead, macOS can refuse to open it.
+The macOS program is not notarized by Apple. macOS runs it when uv or pipx installs it. If you download the file with a browser instead, macOS can refuse to open it. The Windows program is not signed.
 
 On another platform, build it with Go 1.27.5 or later:
 
@@ -153,6 +169,7 @@ Set `VIKUNJA_MCP_READ_ONLY=true` to expose only the board-reading tools to a rev
 
 - [Client configuration](docs/clients.md): Claude Code, Claude Desktop, Cursor, VS Code, Codex CLI, other stdio clients, and the skill for agents
 - [Configuration](docs/configuration.md): environment variables, config file, accounts, token permissions, log
+- [Claude Code plugin](docs/claude-code-plugin.md) and [container image](docs/container.md)
 - [HTTP transport](docs/http.md): one shared server, health and readiness
 - [Changelog](CHANGELOG.md)
 
@@ -173,6 +190,6 @@ This is an independent project. It is not affiliated with or endorsed by the Vik
 
 ## Help and contributing
 
-Report a problem or request a feature in a [GitHub issue](https://github.com/mikomiel/vikunja-agent-mcp/issues). Say which version you run (`vikunja-agent-mcp --version`), and remove tokens and private data. To change the code, read [CONTRIBUTING.md](CONTRIBUTING.md). The code is written largely with AI coding agents under a maintainer's direction, and every change to `main` has to pass automated checks and a review gate. Licensed under [Apache-2.0](LICENSE).
+Report a problem, request a feature or ask a question in a [GitHub issue](https://github.com/mikomiel/vikunja-agent-mcp/issues/new/choose). Say which version you run (`vikunja-agent-mcp --version`), and remove tokens and private data. To change the code, read [CONTRIBUTING.md](CONTRIBUTING.md); issues with the label [good first issue](https://github.com/mikomiel/vikunja-agent-mcp/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) are a small start. The code is written largely with AI coding agents under a maintainer's direction, and every change to `main` has to pass automated checks and a review gate. Licensed under [Apache-2.0](LICENSE).
 
 <!-- mcp-name: io.github.mikomiel/vikunja-agent-mcp -->
