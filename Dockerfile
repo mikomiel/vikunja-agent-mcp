@@ -2,7 +2,7 @@
 # holds the same program as PyPI. Nothing is compiled here.
 
 # Runs on the platform of the builder, so a build for another platform needs no emulation.
-FROM --platform=$BUILDPLATFORM docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS unpack
+FROM --platform=$BUILDPLATFORM docker.io/library/alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS unpack
 ARG TARGETARCH
 COPY dist/ /dist/
 RUN set -eu; \
