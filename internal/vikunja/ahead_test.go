@@ -85,6 +85,26 @@ func TestPagesAreReadAhead(t *testing.T) {
 	}
 }
 
+// Each page of a window waits and asks again on its own.
+func TestPagesOverTheRateLimitAreAskedForAgain(t *testing.T) {
+	var refused sync.Map
+	call, got := counted(t, func(w http.ResponseWriter, _ *http.Request, page, size int, _ func()) {
+		if _, again := refused.LoadOrStore(page, true); page > 1 && !again {
+			answer(w, 429, "")
+			return
+		}
+		answer(w, 200, listPage(page, size, 250))
+	})
+	rows, err := vikunja.ReadAll[vikunja.Label](t.Context(), call, vikunja.ListLabels, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRows(t, rows, 250)
+	if all, _ := got.count(); all != 9 {
+		t.Errorf("%d requests for 5 pages of which 4 were refused once", all)
+	}
+}
+
 // Page 2 is slow and sees that the list grew. The pages after it were answered before that.
 func TestAListThatGrowsIsReadToItsEnd(t *testing.T) {
 	var grown atomic.Bool

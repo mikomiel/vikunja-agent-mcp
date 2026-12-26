@@ -81,6 +81,10 @@ func newServer(environment config.Environment, log *slog.Logger) (*service, conf
 	if err != nil {
 		return nil, settings, err
 	}
+	roots, err := config.LoadRoots(environment)
+	if err != nil {
+		return nil, settings, err
+	}
 	policy, err := config.LoadPolicy(strings.TrimSpace(environment.Get("VIKUNJA_MCP_CONFIG")))
 	if err != nil {
 		return nil, settings, err
@@ -92,7 +96,7 @@ func newServer(environment config.Environment, log *slog.Logger) (*service, conf
 	for _, problem := range actors.Unusable() {
 		log.Error("no API token from a file, so every call for that actor fails", "error", problem)
 	}
-	client := vikunja.NewClient(settings.URL, settings.Timeout)
+	client := vikunja.NewClient(settings.URL, settings.Timeout, roots)
 	server, err := tools.NewServer(&mcp.Implementation{Name: name, Version: version()}, tools.Backend{
 		Settings: settings,
 		Policy:   policy,

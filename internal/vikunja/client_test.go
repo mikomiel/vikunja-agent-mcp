@@ -2,9 +2,11 @@ package vikunja_test
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,7 +22,7 @@ func served(t *testing.T, timeout time.Duration, handler http.HandlerFunc) *viku
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	return vikunja.NewClient(server.URL, timeout).Call(vikunja.Token{Name: "VIKUNJA_TOKEN", Value: "secret-value"})
+	return vikunja.NewClient(server.URL, timeout, nil).Call(vikunja.Token{Name: "VIKUNJA_TOKEN", Value: "secret-value"})
 }
 
 func answer(w http.ResponseWriter, status int, body string) {
@@ -65,6 +67,12 @@ func TestFailures(t *testing.T) {
 		{"a write is tried once", true, func(w http.ResponseWriter, _ *http.Request) {
 			answer(w, 503, "")
 		}, "http_503", "The change may have been made", 1},
+		{"a read over the rate limit is tried twice", false, func(w http.ResponseWriter, _ *http.Request) {
+			answer(w, 429, "")
+		}, "http_429", "no reason given", 2},
+		{"a write over the rate limit is tried once", true, func(w http.ResponseWriter, _ *http.Request) {
+			answer(w, 429, "")
+		}, "http_429", "no reason given", 1},
 		{"a write that was made, with a reply that is no JSON", true, func(w http.ResponseWriter, _ *http.Request) {
 			answer(w, 200, "<html>")
 		}, "decode", "The change may have been made", 1},
@@ -175,6 +183,62 @@ func TestDeadlineEndsTheRetry(t *testing.T) {
 	err := call.Get(ctx, vikunja.ReadUser, nil, &out)
 	if err == nil || !strings.Contains(err.Error(), "deadline") || time.Since(started) > 5*time.Second {
 		t.Errorf("got %v after %s", err, time.Since(started))
+	}
+}
+
+func TestARateLimitIsWaitedFor(t *testing.T) {
+	for _, one := range []struct {
+		name     string
+		after    string
+		deadline time.Duration
+		requests int32
+	}{
+		{"for as long as it asks", "1", time.Minute, 2},
+		{"but not beyond the deadline", "4", 3 * time.Second, 1},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			var requests atomic.Int32
+			call := served(t, 10*time.Second, func(w http.ResponseWriter, _ *http.Request) {
+				if requests.Add(1) == 1 {
+					w.Header().Set("Retry-After", one.after)
+					answer(w, 429, "")
+					return
+				}
+				answer(w, 200, "{}")
+			})
+			ctx, cancel := context.WithTimeout(t.Context(), one.deadline)
+			defer cancel()
+			started := time.Now()
+			var out any
+			err := call.Get(ctx, vikunja.ReadUser, nil, &out)
+			took := time.Since(started)
+			if requests.Load() != one.requests || (err == nil) != (one.requests == 2) {
+				t.Errorf("got %v after %d requests", err, requests.Load())
+			}
+			if waited := took >= time.Second; waited != (one.requests == 2) {
+				t.Errorf("it took %s", took)
+			}
+		})
+	}
+}
+
+func TestCertificateOfAPrivateAuthority(t *testing.T) {
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { answer(w, 200, "{}") }))
+	server.Config.ErrorLog = log.New(io.Discard, "", 0) // It logs each handshake that the client ends.
+	server.StartTLS()
+	defer server.Close()
+	known := x509.NewCertPool()
+	known.AddCert(server.Certificate())
+	for _, one := range []struct {
+		name  string
+		roots *x509.CertPool
+		taken bool
+	}{{"the authorities of the host", nil, false}, {"another authority", x509.NewCertPool(), false}, {"its own authority", known, true}} {
+		var out any
+		err := vikunja.NewClient(server.URL, 10*time.Second, one.roots).Call(vikunja.Token{}).Get(t.Context(), vikunja.ReadUser, nil, &out)
+		if one.taken && err != nil || !one.taken && (err == nil || !strings.Contains(err.Error(), "set VIKUNJA_CA_FILE")) {
+			t.Errorf("%s: got %v", one.name, err)
+		}
 	}
 }
 

@@ -90,7 +90,7 @@ func TestNoHintWithoutTheBugLabelOfALongList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session := &board.Session{Call: vikunja.NewClient(upstream.URL, 5*time.Second).Call(vikunja.Token{}), Policy: policy,
+	session := &board.Session{Call: vikunja.NewClient(upstream.URL, 5*time.Second, nil).Call(vikunja.Token{}), Policy: policy,
 		Log: slog.New(slog.DiscardHandler)}
 	if got := possibleDuplicates(t.Context(), session, 3, "Broken"); got.Status != "unavailable" || !got.Partial {
 		t.Errorf("got %+v", got)
@@ -253,7 +253,7 @@ func twoAlike(t *testing.T) (session *board.Session, viewsAsked *atomic.Int32) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &board.Session{Call: vikunja.NewClient(upstream.URL, 20*time.Second).Call(vikunja.Token{}), Policy: policy,
+	return &board.Session{Call: vikunja.NewClient(upstream.URL, 20*time.Second, nil).Call(vikunja.Token{}), Policy: policy,
 		Log: slog.New(slog.DiscardHandler)}, viewsAsked
 }
 

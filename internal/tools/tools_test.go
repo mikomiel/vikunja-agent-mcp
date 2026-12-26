@@ -60,7 +60,7 @@ func logged(t *testing.T, table map[string]config.Actor, log slog.Handler, handl
 		Settings: settings,
 		Policy:   policy,
 		Actors:   actors,
-		Client:   vikunja.NewClient(upstream.URL, settings.Timeout),
+		Client:   vikunja.NewClient(upstream.URL, settings.Timeout, nil),
 		Log:      slog.New(log),
 	})
 	if err != nil {
