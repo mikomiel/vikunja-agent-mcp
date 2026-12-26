@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"log/slog"
@@ -13,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/mikomiel/vikunja-agent-mcp/internal/config"
 )
 
 // takes answers as a Vikunja that takes every token.
@@ -34,7 +37,7 @@ func probed(t *testing.T, environment map[string]string, handler http.HandlerFun
 	if err != nil {
 		t.Fatal(err)
 	}
-	serving := httptest.NewServer(httpHandler(server, settings.AuthToken))
+	serving := httptest.NewServer(httpHandler(server, settings, slog.New(slog.NewTextHandler(log, nil))))
 	t.Cleanup(serving.Close)
 	return serving, server, log
 }
@@ -117,7 +120,7 @@ func TestProbesNameALoopbackHost(t *testing.T) {
 	request := httptest.NewRequestWithContext(context.WithValue(t.Context(), http.LocalAddrContextKey,
 		&net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 8000}), http.MethodGet, "http://192.0.2.1:8000/healthz", nil)
 	answer := httptest.NewRecorder()
-	onlyLocalHost(http.HandlerFunc(healthy)).ServeHTTP(answer, request)
+	onlyKnownHosts(config.Settings{}, slog.New(slog.DiscardHandler), http.HandlerFunc(healthy)).ServeHTTP(answer, request)
 	if answer.Code != http.StatusOK {
 		t.Errorf("a probe on another address gave %d", answer.Code)
 	}
@@ -168,6 +171,18 @@ func TestReadinessNamesWhatIsWrong(t *testing.T) {
 				t.Errorf("logged %q, want %q", log, one.logged)
 			}
 		})
+	}
+}
+
+func TestTheCAFileReachesTheClient(t *testing.T) {
+	upstream := httptest.NewTLSServer(http.HandlerFunc(takes))
+	defer upstream.Close()
+	file := write(t, "ca.pem", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: upstream.Certificate().Raw})))
+	serving, _, log := probed(t, map[string]string{
+		"VIKUNJA_TOKEN": "synthetic-token", "VIKUNJA_URL": upstream.URL, "VIKUNJA_CA_FILE": file,
+	}, takes)
+	if status, body := probe(t, serving, "/readyz"); status != 200 {
+		t.Errorf("got %d %q and logged %q", status, body, log)
 	}
 }
 

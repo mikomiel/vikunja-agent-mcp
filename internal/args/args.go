@@ -177,14 +177,34 @@ type Refs []Ref
 
 func (r *Refs) UnmarshalJSON(raw []byte) error {
 	list, err := readList(raw, ", \t\n\r", true)
-	if err != nil {
-		return err
-	}
-	*r = make(Refs, len(list))
+	*r = refs(list)
+	return err
+}
+
+func refs(list []string) []Ref {
+	out := make([]Ref, len(list))
 	for i, one := range list {
-		(*r)[i] = Ref(one)
+		out[i] = Ref(one)
 	}
-	return nil
+	return out
+}
+
+// Tasks is one task or several, and never none: what is no list is read as a Ref. A string is split
+// like Names, because the identifier of a project, and so of its tasks, can have a space.
+type Tasks []Ref
+
+func (t *Tasks) UnmarshalJSON(raw []byte) error {
+	if kind := jsontext.Value(raw).Kind(); kind == '"' || kind == '[' {
+		list, err := readList(raw, ",\n\r", true)
+		if err != nil || len(list) > 0 {
+			*t = refs(list)
+			return err
+		}
+	}
+	var one Ref
+	err := one.UnmarshalJSON(raw)
+	*t = Tasks{one}
+	return err
 }
 
 var (

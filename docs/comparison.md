@@ -30,7 +30,7 @@ All three misses of the built-in server were the request to pick the next bug. T
 ## Where the built-in server was as good or better
 
 - **General requests:** it was right every time, with the same median of 3 calls.
-- **The same change to many tasks:** it has a bulk update and this server has none. To move the due date of eight tasks, it made the change in one call. This server took 8 update calls with Haiku and 16 with Sonnet, and more input tokens for the whole request.
+- **The same change to many tasks:** it has a bulk update, and this server had none when we measured. To move the due date of eight tasks, it made the change in one call. This server took 8 update calls with Haiku and 16 with Sonnet, and more input tokens for the whole request. Since then, one call of `vikunja_update_task` can change up to 25 tasks. We have not measured that again.
 - **Tokens before the first call:** no real difference, about 6,500 for both.
 - **Refused reads:** in 6 of 36 Haiku sessions with this server, the model tried to open the server's skill as a file, and Claude Code refused. The table counts these as calls, but not as tool errors.
 

@@ -3,6 +3,7 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -23,8 +24,48 @@ func TestDefaults(t *testing.T) {
 	want := config.Settings{
 		URL: "http://localhost:3456", Timezone: time.UTC, Timeout: 30 * time.Second, Deadline: time.Minute, Address: "127.0.0.1:8000",
 	}
-	if err != nil || got != want {
+	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v and %v, want %+v", got, err, want)
+	}
+}
+
+func TestSpellingsOfSettings(t *testing.T) {
+	timeout := func(s config.Settings) any { return s.Timeout }
+	deadline := func(s config.Settings) any { return s.Deadline }
+	http := func(s config.Settings) any { return s.HTTP }
+	admin := func(s config.Settings) any { return s.AdminTools }
+	address := func(s config.Settings) any { return s.URL }
+	for _, one := range []struct {
+		name, value string
+		got         func(config.Settings) any
+		want        any
+	}{
+		{"VIKUNJA_TIMEOUT", "1.5", timeout, 1500 * time.Millisecond},
+		{"VIKUNJA_TIMEOUT", "1001ms", timeout, 1001 * time.Millisecond}, // As a number of seconds it would lose a nanosecond.
+		{"VIKUNJA_DEADLINE", "1m30s", deadline, 90 * time.Second},
+		{"VIKUNJA_MCP_TRANSPORT", "HTTP", http, true},
+		{"VIKUNJA_MCP_TRANSPORT", "Stdio", http, false},
+		{"VIKUNJA_MCP_ADMIN_TOOLS", "On", admin, true},
+		{"VIKUNJA_MCP_ADMIN_TOOLS", "off", admin, false},
+		{"VIKUNJA_URL", "https://example.com/vikunja/", address, "https://example.com/vikunja"},
+		// A proxy can serve Vikunja below these.
+		{"VIKUNJA_URL", "https://example.com/api", address, "https://example.com/api"},
+		{"VIKUNJA_URL", "https://example.com/api/v1/vikunja", address, "https://example.com/api/v1/vikunja"},
+		{"VIKUNJA_URL", "https://example.com/api/v1/mcp", address, "https://example.com/api/v1/mcp"},
+	} {
+		settings, err := config.Load(from(map[string]string{one.name: one.value}))
+		if got := one.got(settings); err != nil || got != one.want {
+			t.Errorf("%s=%s: got %v and %v, want %v", one.name, one.value, got, err, one.want)
+		}
+	}
+}
+
+func TestTheFirstOfSeveralBlankSettingsIsNamed(t *testing.T) {
+	blank := func(string) (string, bool) { return "", true }
+	for range 50 { // The order of a map would differ.
+		if _, err := config.Load(blank); err == nil || !strings.HasPrefix(err.Error(), "VIKUNJA_MCP_PINNED_PROJECT ") {
+			t.Fatalf("got %v", err)
+		}
 	}
 }
 
@@ -37,10 +78,15 @@ func TestSettingsThatAreRefused(t *testing.T) {
 		{map[string]string{"VIKUNJA_URL": "https://alex:hidden@vikunja.example.com"}, "without credentials"},
 		{map[string]string{"VIKUNJA_URL": "https://vikunja.example.com?"}, "a query"},
 		{map[string]string{"VIKUNJA_URL": "https://vikunja.example.com#"}, "a fragment"},
+		{map[string]string{"VIKUNJA_URL": "https://hidden.example.com/api/v1"}, "without /api/v1"},
+		{map[string]string{"VIKUNJA_URL": "https://example.com/hidden/API/v2//"}, "without /api/v1"},
+		{map[string]string{"VIKUNJA_URL": "https://hidden.example.com/api/v2/mcp/"}, "without /api/v1"},
 		{map[string]string{"VIKUNJA_TZ": "Mars/Base"}, "VIKUNJA_TZ"},
 		{map[string]string{"VIKUNJA_TIMEOUT": "0"}, "VIKUNJA_TIMEOUT"},
 		{map[string]string{"VIKUNJA_TIMEOUT": "1e-10"}, "VIKUNJA_TIMEOUT"},
 		{map[string]string{"VIKUNJA_DEADLINE": "NaN"}, "VIKUNJA_DEADLINE"},
+		{map[string]string{"VIKUNJA_DEADLINE": "-2m"}, "VIKUNJA_DEADLINE"},
+		{map[string]string{"VIKUNJA_DEADLINE": "300h"}, "VIKUNJA_DEADLINE"},
 		{map[string]string{"VIKUNJA_MCP_ADMIN_TOOLS": "maybe"}, "VIKUNJA_MCP_ADMIN_TOOLS"},
 		{map[string]string{"VIKUNJA_MCP_READ_ONLY": "maybe"}, "VIKUNJA_MCP_READ_ONLY"},
 		{map[string]string{"VIKUNJA_MCP_READ_ONLY": "true", "VIKUNJA_MCP_ADMIN_TOOLS": "true"}, "cannot both be true"},
@@ -49,6 +95,9 @@ func TestSettingsThatAreRefused(t *testing.T) {
 		{map[string]string{"VIKUNJA_MCP_TRANSPORT": "http", "VIKUNJA_MCP_HOST": "0.0.0.0"}, "VIKUNJA_MCP_AUTH_TOKEN"},
 		{map[string]string{"VIKUNJA_MCP_TRANSPORT": "http", "VIKUNJA_MCP_HOST": "0.0.0.0", "VIKUNJA_MCP_AUTH_TOKEN": " \t "},
 			"VIKUNJA_MCP_AUTH_TOKEN"},
+		{map[string]string{"VIKUNJA_MCP_TRANSPORT": "http", "VIKUNJA_MCP_ALLOWED_HOSTS": "mcp.example.com"},
+			"VIKUNJA_MCP_ALLOWED_HOSTS lets others reach the server"},
+		{map[string]string{"VIKUNJA_MCP_ALLOWED_HOSTS": " "}, "VIKUNJA_MCP_ALLOWED_HOSTS is set but blank"},
 		{map[string]string{"VIKUNJA_MCP_PINNED_PROJECT": ""}, "VIKUNJA_MCP_PINNED_PROJECT is set but blank"},
 		{map[string]string{"VIKUNJA_MCP_PINNED_ACTOR": " "}, "VIKUNJA_MCP_PINNED_ACTOR is set but blank"},
 		{map[string]string{"VIKUNJA_MCP_CONFIG": " "}, "VIKUNJA_MCP_CONFIG is set but blank"},
@@ -58,6 +107,43 @@ func TestSettingsThatAreRefused(t *testing.T) {
 		_, err := config.Load(from(one.environment))
 		if err == nil || !strings.Contains(err.Error(), one.contains) || strings.Contains(err.Error(), "hidden") {
 			t.Errorf("%v: got %v, want an error with %q", one.environment, err, one.contains)
+		}
+	}
+}
+
+func TestAllowedHosts(t *testing.T) {
+	load := func(hosts string) (config.Settings, error) {
+		return config.Load(from(map[string]string{"VIKUNJA_MCP_TRANSPORT": "http", "VIKUNJA_MCP_AUTH_TOKEN": "synthetic-token",
+			"VIKUNJA_MCP_ALLOWED_HOSTS": hosts}))
+	}
+	want := []string{"mcp.example.com", "Other_host", "192.0.2.1"}
+	if got, err := load(" mcp.example.com ,Other_host,\t192.0.2.1\n"); err != nil || !slices.Equal(got.AllowedHosts, want) {
+		t.Errorf("got %q and %v, want %q", got.AllowedHosts, err, want)
+	}
+	for _, hosts := range []string{
+		",", "mcp.example.com,", "mcp.example.com,,other.example.com", "*", "*.example.com", "https://mcp.example.com",
+		"mcp.example.com/mcp", "mcp.example.com:443", "mcp. example.com", "mcp.example.com other.example.com",
+		"mcp.example.com\nother.example.com", "alex@example.com", ".example.com", "mcp..example.com", "[::1]",
+	} {
+		if _, err := load(hosts); err == nil || !strings.HasPrefix(err.Error(), "VIKUNJA_MCP_ALLOWED_HOSTS must be host names") {
+			t.Errorf("%q: got %v", hosts, err)
+		}
+	}
+}
+
+// Without a token, the server starts only on loopback.
+func TestSpellingsOfLoopback(t *testing.T) {
+	for host, want := range map[string]string{
+		"LOCALHOST": "LOCALHOST:8000", "[::1]": "[::1]:8000", "::1": "[::1]:8000", "127.0.0.2": "127.0.0.2:8000",
+	} {
+		settings, err := config.Load(from(map[string]string{"VIKUNJA_MCP_TRANSPORT": "http", "VIKUNJA_MCP_HOST": host}))
+		if err != nil || settings.Address != want {
+			t.Errorf("%s: got %q and %v, want %q", host, settings.Address, err, want)
+		}
+	}
+	for _, host := range []string{"[::]", "[]", "localhost.example.com"} {
+		if _, err := config.Load(from(map[string]string{"VIKUNJA_MCP_TRANSPORT": "http", "VIKUNJA_MCP_HOST": host})); err == nil {
+			t.Errorf("%s was accepted without a token", host)
 		}
 	}
 }
@@ -81,6 +167,7 @@ func TestPolicy(t *testing.T) {
 		{"an assessment like a bug", "[labels]\nassessment = 'Bug'", "labels.assessment and labels.bug must not have the same title"},
 		{"an assessment like deferred work", "[labels]\nassessment = 'Backlog'", "labels.assessment and labels.deferred must not have the same title"},
 		{"an assessment like an epic", "[labels]\nepic = 'assessment'", "labels.assessment and labels.epic must not have the same title"},
+		{"a bug like an epic", "[labels]\nbug = ' Epic'", "labels.bug and labels.epic must not have the same title"},
 	} {
 		t.Run(one.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.toml")
@@ -158,6 +245,10 @@ func TestActors(t *testing.T) {
 	}
 	if _, err := actors.Token(second); err == nil || !strings.Contains(err.Error(), "set SECOND and restart the server") {
 		t.Errorf("an actor without a token: got %v", err)
+	}
+	spaced, err := config.NewActors(map[string]config.Actor{"alex": {TokenEnv: " FIRST\n"}}, "", from(map[string]string{"FIRST": "one"}).Get)
+	if token, err := tokenOf(spaced, err); err != nil || token != "one" {
+		t.Errorf("white space around a variable: got %q and %v", token, err)
 	}
 	pasted := map[string]config.Actor{"alex": {TokenEnv: " tk_synthetic"}}
 	if _, err := config.NewActors(pasted, "", from(nil).Get); err == nil ||

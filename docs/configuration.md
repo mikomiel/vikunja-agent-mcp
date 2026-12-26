@@ -6,7 +6,8 @@ The server needs Vikunja 2.7.1 or later and is tested with 2.9.1. It reads envir
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `VIKUNJA_URL` | `http://localhost:3456` | Address of Vikunja |
+| `VIKUNJA_URL` | `http://localhost:3456` | Address of Vikunja, without `/api/v1`, `/api/v2` or `/api/v2/mcp` at its end |
+| `VIKUNJA_CA_FILE` | none | PEM file with the certificate of a [private certificate authority](#private-certificate-authority) |
 | `VIKUNJA_TOKEN` | none | API token, when the server acts as one person |
 | `VIKUNJA_TOKEN_FILE` | none | [File with that token](#tokens-from-files), instead of `VIKUNJA_TOKEN` |
 | `VIKUNJA_USERNAME` | none | Vikunja username of that person |
@@ -23,14 +24,19 @@ The server needs Vikunja 2.7.1 or later and is tested with 2.9.1. It reads envir
 | `VIKUNJA_MCP_PORT` | `8000` | Port that the HTTP server listens on |
 | `VIKUNJA_MCP_AUTH_TOKEN` | none | Token that every HTTP request must send; [required outside loopback](http.md) |
 | `VIKUNJA_MCP_AUTH_TOKEN_FILE` | none | [File with that token](#tokens-from-files), instead of `VIKUNJA_MCP_AUTH_TOKEN` |
+| `VIKUNJA_MCP_ALLOWED_HOSTS` | none | Host names, with commas between them, that a request can name in `Host` besides loopback names, for a [reverse proxy](http.md#reverse-proxy). Needs an auth token |
 
-A variable that is set but blank counts as not set. The server does not start with a blank `VIKUNJA_MCP_PINNED_PROJECT`, `VIKUNJA_MCP_PINNED_ACTOR`, `VIKUNJA_MCP_AUTH_TOKEN` or `VIKUNJA_MCP_CONFIG`, so that a template without its value cannot switch off a limit or the rules of the board. The auth token may be blank next to `VIKUNJA_MCP_AUTH_TOKEN_FILE`, and the other way round.
+`VIKUNJA_TIMEOUT` and `VIKUNJA_DEADLINE` take a number of seconds, such as `30` or `1.5`, or a time with its unit, such as `500ms`, `30s` or `2m`.
 
-The server reads its settings, the config file and every token once, at the start. After a change, such as a new API token, restart it.
+A variable that is set but blank counts as not set. The server does not start with a blank `VIKUNJA_CA_FILE`, `VIKUNJA_MCP_PINNED_PROJECT`, `VIKUNJA_MCP_PINNED_ACTOR`, `VIKUNJA_MCP_AUTH_TOKEN`, `VIKUNJA_MCP_ALLOWED_HOSTS` or `VIKUNJA_MCP_CONFIG`, so that a template without its value cannot switch off a limit or the rules of the board. The auth token may be blank next to `VIKUNJA_MCP_AUTH_TOKEN_FILE`, and the other way round.
+
+The server reads its settings, the config file, the CA file and every token once, at the start. After a change, such as a new API token, restart it.
 
 A write that was already sent waits for its answer also after a cancel or after the deadline of the call, for up to `VIKUNJA_TIMEOUT` more; after a 401 the server makes one more request, to [test the token](#token-permissions), with its own `VIKUNJA_TIMEOUT`. If that time runs out too, the change can still land later and overwrite a newer one, so read the task before you try again.
 
 A tool call reads the first page of a list alone. Then it asks Vikunja for up to 4 of the next pages at the same time.
+
+A read that fails because of the network, a timeout or HTTP 429, 502, 503 or 504 is tried once more. After a 429, the server first waits for the seconds in `Retry-After`, but at most 5. When the deadline of the call would come first, the call fails at once. A write is never sent again.
 
 `vikunja_get_task` returns the `updated` time of a task. `vikunja_update_task` and `vikunja_check_item` take it as `if_unchanged_since` and refuse with `conflict` when `updated` has moved since then. Without it, a new description replaces what somebody else wrote after your read. With it, a lost update is unlikely, but not ruled out, because Vikunja has no write that fails when the task changed:
 
@@ -39,9 +45,27 @@ A tool call reads the first page of a list alone. Then it asks Vikunja for up to
 - Vikunja keeps `updated` to the second, so a change in the same second as the version that you read is not seen.
 - Calls that write one description wait for each other inside one server process, not between several processes on one board. With stdio, each client starts its own process. For several agents, run one shared [HTTP server](http.md).
 
+`vikunja_update_task` takes one task in `task_id`, or a list with up to 25 entries to change them all in the same way. A task that is in the list twice, by its id and by its identifier, counts once. With several tasks:
+
+- All have to be in one project, because the name of a lane or a person can mean another one elsewhere.
+- `title`, `description`, `project`, `remove_labels`, `replace_checklist` and `if_unchanged_since` are refused. A title in `remove_labels` can mean another label for each task, so take labels away one task at a time.
+- The server reads and checks every task before the first write: the project, the labels, the lane, the people and open subtasks. If one task fails a check, no task changes and the error names it.
+- Then it changes one task after the other, and checks each again just before its own write, because somebody else can change a task in between. Lanes, people and labels are read once for the call. A change by somebody else after the last check is not seen.
+- It stops at the first failure. `finished` lists the tasks before it, which now have what you asked for, also when nothing had to change. `not_reached` lists those after it. `task_id`, `failed_step` and `write` are about the task where it stopped: `failed_step` is `task` when no step of that task is known to be done, and there is no `task_id` when no part of the call is known to be done. If the deadline passes in the middle, the error says the same.
+- The same call again is safe, but `+3d` and similar dates count from the time of each call. So that it stays safe, a lane that closes tasks refuses a task that repeats.
+- `tasks` in the answer has a short row for each task and leaves out empty fields.
+
+Each task takes three reads and its writes, so a new due date for 25 tasks takes about 100 requests. With a slow Vikunja, or one with a rate limit, name fewer tasks.
+
+A date without a time gets 09:00 in `VIKUNJA_TZ`, and so do `today` and `tomorrow`. To keep another time, state it.
+
 A task that repeats stays open after `vikunja_complete_task` and gets its next dates, so do not repeat a call that succeeded.
 
 The server connects to `VIKUNJA_URL` directly: it ignores proxy variables and does not follow redirects. If Vikunja answers only through a redirect, set the final address.
+
+## Private certificate authority
+
+When the certificate of Vikunja comes from an authority of your own, such as the local one of Caddy or mkcert, set `VIKUNJA_CA_FILE` to a PEM file with the certificate of that authority. The file can hold several certificates, at most 1 MiB. They count in addition to the authorities that the host trusts. The server does not start when the file cannot be read, is too large or holds no certificate. The check of certificates cannot be turned off.
 
 ## Tokens from files
 
@@ -118,7 +142,7 @@ A lane whose title is the name of a severity, or its `lane`, is the lane of that
 
 `ready_only` leaves out a task that an open task blocks and a task in `lanes.in_progress` or in one of `lanes.blocking`. `vikunja_list_tasks` also leaves out a task with the label `labels.epic`, unless `label` asks for it, and it looks at lanes only with a project, a pinned project or a parent. These rules are the same in every project.
 
-`vikunja_file_bug` with `assessment: true` marks a finding that nobody has confirmed, such as one from a review. The bug gets the label `labels.assessment` and then the bug label, also when `labels` of the call names `labels.assessment` without the argument. With `labels.allowed`, the list has to contain `labels.assessment` for that. The title of `labels.assessment` has to differ from those of `labels.bug`, `labels.epic` and `labels.deferred`, or the server does not start. `ready_only` of both lists leaves out a task that has both labels, unless `label` of `vikunja_list_tasks` asks for `labels.assessment`; a task with that label and without the bug label is not affected. To confirm a finding, say how in a comment and remove the label with `remove_labels` of `vikunja_update_task`. It stays the same task, with its reference, description, comments and author.
+`vikunja_file_bug` with `assessment: true` marks a finding that nobody has confirmed, such as one from a review. The bug gets the label `labels.assessment` and then the bug label, also when `labels` of the call names `labels.assessment` without the argument. With `labels.allowed`, the list has to contain `labels.assessment` for that. The title of `labels.assessment` has to differ from those of `labels.bug`, `labels.epic` and `labels.deferred`, or the server does not start. The titles of `labels.bug` and `labels.epic` have to differ from each other too. `ready_only` of both lists leaves out a task that has both labels, unless `label` of `vikunja_list_tasks` asks for `labels.assessment`; a task with that label and without the bug label is not affected. To confirm a finding, say how in a comment and remove the label with `remove_labels` of `vikunja_update_task`. It stays the same task, with its reference, description, comments and author.
 
 `vikunja_list_bugs` has `ready_only` on unless a call passes `ready_only: false`; `vikunja_list_tasks` has it off unless a call passes `ready_only: true`. `skipped_blocked` of `vikunja_list_bugs` names at most 10 bugs, those with the highest priority, and `skipped_total` counts every bug that it leaves out. `ready_only` never leaves out a closed task that `include_done` asked for. In both lists, `blocked_by` of a row names the open tasks that block it.
 
@@ -190,7 +214,11 @@ The level says who has to act:
 
 A code that is not in this table is logged as `ERROR`.
 
-A failed check of [`/readyz`](http.md#health-and-readiness) writes a line with `msg="not ready"`, the `code`, the `setting` of the token and, for a 401, the `reason`. Its level is that of the code in the table, but at least `WARN`. Other lines with `level=ERROR` report a token file that gave no token at the start, a tool that crashed, or an error of the HTTP server.
+A failed check of [`/readyz`](http.md#health-and-readiness) writes a line with `msg="not ready"`, the `code`, the `setting` of the token and, for a 401, the `reason`. Its level is that of the code in the table, but at least `WARN`.
+
+An HTTP request that the server refuses for its `Host` header (403) or its token (401) writes a line with `level=WARN`, `msg="request refused"`, the first 100 characters of the `path`, and the `reason`: `invalid_host` or `unauthorized`. It holds no token and no header. For each reason there is at most one line in a second; `omitted` counts the refusals without a line since the last one.
+
+Other lines with `level=ERROR` report a token file that gave no token at the start, a tool that crashed, or an error of the HTTP server.
 
 A sample alert, as a rule of the Loki ruler. Replace the label selector with the one of your logs:
 
@@ -234,7 +262,7 @@ With `VIKUNJA_MCP_ADMIN_TOOLS` turned on, add:
 
 `other`, `user` lets the server read the account the token belongs to. Do not tick the rest of `other`.
 
-The server reads a task reference such as `DEMO-12` with `projects`, `tasks_by_index`. The permissions of a token are fixed when it is created: to add one, make a new token.
+The server reads a task reference such as `DEMO-12` or `#21` with `projects`, `tasks_by_index`. Vikunja shows `#21` for a task of a project without an identifier. The server takes it with a pinned project, or when the account can see only one project, archived ones included. Otherwise, use the id. The permissions of a token are fixed when it is created: to add one, make a new token.
 
 Vikunja answers 401 for a missing permission as well as for a bad token. The server then checks the token and says which of the two it is, and names the missing permission. When that check fails too, it names both reasons. It does not send the refused request again: replace the token, then restart the server.
 

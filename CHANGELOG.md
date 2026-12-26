@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.5.0](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.4.0...v0.5.0) (2026-12-26)
+
+
+### Features
+
+* accept a task number such as [#21](https://github.com/mikomiel/vikunja-agent-mcp/issues/21) when only one project counts ([#114](https://github.com/mikomiel/vikunja-agent-mcp/issues/114)) ([dcf00e3](https://github.com/mikomiel/vikunja-agent-mcp/commit/dcf00e31693f1d43ce2f2831b4f32cbd1a67146f)), closes [#102](https://github.com/mikomiel/vikunja-agent-mcp/issues/102)
+* accept the host names of a reverse proxy and log refused HTTP requests ([#116](https://github.com/mikomiel/vikunja-agent-mcp/issues/116)) ([1531889](https://github.com/mikomiel/vikunja-agent-mcp/commit/1531889c17586b00268ffc85a647829661344b94)), closes [#95](https://github.com/mikomiel/vikunja-agent-mcp/issues/95)
+* accept times with a unit and refuse an API address in VIKUNJA_URL ([#113](https://github.com/mikomiel/vikunja-agent-mcp/issues/113)) ([796849e](https://github.com/mikomiel/vikunja-agent-mcp/commit/796849e741b8a49a68a9b8e67e7410433e8d5467)), closes [#96](https://github.com/mikomiel/vikunja-agent-mcp/issues/96)
+* change up to 25 tasks in one call of vikunja_update_task ([#117](https://github.com/mikomiel/vikunja-agent-mcp/issues/117)) ([e3b7733](https://github.com/mikomiel/vikunja-agent-mcp/commit/e3b7733397baaca98062d89139c9f3b5e66dfc0d)), closes [#101](https://github.com/mikomiel/vikunja-agent-mcp/issues/101)
+* trust a private certificate authority and retry rate-limited reads ([#110](https://github.com/mikomiel/vikunja-agent-mcp/issues/110)) ([5c322ff](https://github.com/mikomiel/vikunja-agent-mcp/commit/5c322ff6a66e8ea5e6c9d2ab12fc7d98591dfd62)), closes [#94](https://github.com/mikomiel/vikunja-agent-mcp/issues/94) [#100](https://github.com/mikomiel/vikunja-agent-mcp/issues/100)
+
+
+### Performance Improvements
+
+* read a task once per write and speed up the duplicate search ([#112](https://github.com/mikomiel/vikunja-agent-mcp/issues/112)) ([963bef8](https://github.com/mikomiel/vikunja-agent-mcp/commit/963bef8ba3d805c8580292bd559b4eca2accfa26)), closes [#99](https://github.com/mikomiel/vikunja-agent-mcp/issues/99) [#98](https://github.com/mikomiel/vikunja-agent-mcp/issues/98)
+
+## [0.4.0](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.3.1...v0.4.0) (2026-12-26)
+
+
+### Features
+
+* add a read-only tool mode ([#106](https://github.com/mikomiel/vikunja-agent-mcp/issues/106)) ([2914b1d](https://github.com/mikomiel/vikunja-agent-mcp/commit/2914b1d1da2e5626618eadcf6d89929b1e868e1c)), closes [#97](https://github.com/mikomiel/vikunja-agent-mcp/issues/97)
+* offer the server and the skill as a Claude Code plugin ([#84](https://github.com/mikomiel/vikunja-agent-mcp/issues/84)) ([89c2fb6](https://github.com/mikomiel/vikunja-agent-mcp/commit/89c2fb699a88decfde6137c8617f0d459f0e61bf))
+* publish a container image and an MCP registry entry ([#93](https://github.com/mikomiel/vikunja-agent-mcp/issues/93)) ([43ddc9a](https://github.com/mikomiel/vikunja-agent-mcp/commit/43ddc9aa939dd4dd6a96d357c6dc540c17733d58))
+* publish wheels for Windows ([#80](https://github.com/mikomiel/vikunja-agent-mcp/issues/80)) ([d3b9ffe](https://github.com/mikomiel/vikunja-agent-mcp/commit/d3b9ffe7483ee55473e6ff0c15120126ceb78edf))
+
 ## [0.3.1](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.3.0...v0.3.1) (2026-12-25)
 
 

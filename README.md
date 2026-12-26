@@ -152,7 +152,7 @@ Use this server when agents share a board and have to follow its rules:
 
 It searches for possible duplicates by shared words: `vikunja_find_duplicates` takes a title and looks in the titles and descriptions of open bugs, and filing a bug names a few such bugs. These are leads, not a verdict. The search finds whole words only, ignoring case and accents, and in a script that puts no spaces between words only the same whole run of characters. So it can miss a defect that is described in other words. Have the agent search before it files, and read the hits.
 
-We [compared both servers](docs/comparison.md) on 12 requests with two models, 144 sessions in all. Both nearly always left the board right: this one in 72 of 72 sessions, the built-in one in 69 of 72. In the issue workflow, the median session with this server read less than half as many input tokens. The built-in server is better at changing many tasks at once. We wrote the requests and the rules ourselves, so read the limits on that page too.
+We [compared both servers](docs/comparison.md) on 12 requests with two models, 144 sessions in all. Both nearly always left the board right: this one in 72 of 72 sessions, the built-in one in 69 of 72. In the issue workflow, the median session with this server read less than half as many input tokens. The built-in server was better at changing many tasks at once; since then, one call here can change up to 25 tasks, which we have not measured again. We wrote the requests and the rules ourselves, so read the limits on that page too.
 
 The cost: it is a second process to install and update, and it does not cover every Vikunja feature. Both servers can run side by side.
 

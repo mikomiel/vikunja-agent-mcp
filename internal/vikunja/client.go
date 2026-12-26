@@ -9,6 +9,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
@@ -17,6 +19,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -25,6 +28,7 @@ const (
 	maxBody      = 5 << 20
 	maxErrorBody = 64 << 10
 	retryPause   = 250 * time.Millisecond
+	maxPause     = 5 // Seconds of a Retry-After that a read waits.
 )
 
 // Client is what the calls of one server share.
@@ -35,12 +39,15 @@ type Client struct {
 }
 
 // NewClient returns a client for the Vikunja at base. One request takes at most timeout.
-func NewClient(base string, timeout time.Duration) *Client {
+// The certificate of Vikunja has to come from one of roots, or, when that is nil, from an authority
+// that this host trusts.
+func NewClient(base string, timeout time.Duration, roots *x509.CertPool) *Client {
 	return &Client{
 		base:    base,
 		timeout: timeout,
 		http: &http.Client{
 			Transport: &http.Transport{
+				TLSClientConfig:     &tls.Config{RootCAs: roots},
 				TLSHandshakeTimeout: timeout,
 				IdleConnTimeout:     90 * time.Second,
 				MaxIdleConnsPerHost: 12 * maxAhead, // So that 12 calls at once keep their connections.
@@ -98,15 +105,20 @@ func (c *Call) Settled() {
 
 func (c *Client) Call(token Token) *Call { return &Call{client: c, token: token} }
 
-// Get reads a route into out. Rich text comes as the HTML that Vikunja stores.
+// Get reads a route into out. Rich text comes as the HTML that Vikunja stores. After a failure that may
+// pass, it asks once more, unless the call ends before that.
 func (c *Call) Get(ctx context.Context, route Route, query url.Values, out any) error {
 	content, err := c.request(ctx, route, query, nil)
 	var failed *Error
 	if errors.As(err, &failed) && failed.transient() {
+		pause := cmp.Or(failed.pause, retryPause)
+		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= pause {
+			return err
+		}
 		select {
 		case <-ctx.Done():
 			return err
-		case <-time.After(retryPause):
+		case <-time.After(pause):
 		}
 		content, err = c.request(ctx, route, query, nil)
 	}
@@ -231,6 +243,9 @@ func (c *Call) send(ctx context.Context, route Route, query url.Values, payload 
 // write any letter as an escape, so it is first written again without them. Of a text with escapes
 // that is no JSON, or not all of it, nothing is left.
 func without(token Token, content []byte) []byte {
+	if token.Value == "" { // ReplaceAll would find it between any two letters.
+		return content
+	}
 	plain := jsontext.Value(bytes.Clone(content))
 	if plain.Format(jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true)) == nil {
 		content = plain
@@ -248,8 +263,15 @@ func refusal(route Route, response *http.Response, content []byte) *Error {
 				"Set VIKUNJA_URL to the final address", route, status)}
 	}
 	number, text := problem(content)
-	return &Error{Kind: Refused, Status: status, Number: number, Message: fmt.Sprintf(
+	failed := &Error{Kind: Refused, Status: status, Number: number, Message: fmt.Sprintf(
 		"Vikunja %s failed (HTTP %d): %s", route, status, text)}
+	if status == http.StatusTooManyRequests {
+		// The header can also hold a date, or nothing.
+		if seconds, err := strconv.Atoi(response.Header.Get("Retry-After")); err == nil && seconds > 0 {
+			failed.pause = time.Duration(min(seconds, maxPause)) * time.Second
+		}
+	}
+	return failed
 }
 
 func (c *Call) unreachable(ctx context.Context, route Route, err error) *Error {
@@ -263,6 +285,9 @@ func (c *Call) unreachable(ctx context.Context, route Route, err error) *Error {
 		if ctx.Err() != nil {
 			reason = "the call reached its deadline"
 		}
+	}
+	if _, ok := errors.AsType[x509.UnknownAuthorityError](err); ok {
+		reason += ". For a private certificate authority, set VIKUNJA_CA_FILE to a file with its certificate and restart the server"
 	}
 	failed.Message = fmt.Sprintf("Vikunja did not answer %s at %s: %s", route, c.client.base, reason)
 	return failed

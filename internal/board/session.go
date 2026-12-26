@@ -33,6 +33,8 @@ type Session struct {
 	labels   []vikunja.Label           // All of them, once the list was read whole.
 	kanban   vikunja.View              // The last kanban view that was found, and
 	kanbanOf int64                     // the id of its project.
+	lanes    []vikunja.Bucket          // Those of that view, once they are read.
+	people   map[string][]vikunja.User // What a search for people found, by its route and text.
 }
 
 // ErrTooManyProjects is for a list of projects that cannot be read whole. A search of Vikunja cannot

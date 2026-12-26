@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 const maxErrorText = 400
@@ -40,6 +41,7 @@ type Error struct {
 	// Location is where a Redirect points to. No request follows it.
 	Location string
 	Message  string
+	pause    time.Duration // How long a 429 asks to wait, or 0.
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -54,7 +56,7 @@ func (e *Error) Code() string {
 
 // transient reports whether the same read may succeed a moment later.
 func (e *Error) transient() bool {
-	return e.Kind == Network || e.Kind == Timeout || slices.Contains([]int{502, 503, 504}, e.Status)
+	return e.Kind == Network || e.Kind == Timeout || slices.Contains([]int{429, 502, 503, 504}, e.Status)
 }
 
 // Unsure reports whether Vikunja may have done what the failed request asked for. A proxy gives up on

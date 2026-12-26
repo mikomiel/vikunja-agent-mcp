@@ -875,7 +875,6 @@
         {
           "method": "GET",
           "path": "/tasks/\\d+",
-          "skip": 1,
           "status": 500,
           "body": {"title": "Broken", "status": 500, "detail": "database is locked"}
         }
@@ -986,6 +985,27 @@
       "board": {"tasks": [{"title": "Traveller", "comments": ["<p>Hello</p>"]}], "projects": [{"title": "Garden", "identifier": "GRD"}]},
       "steps": [{"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "project": "Garden"}, "expect": {"task": {"identifier": "GRD-1", "project_id": "${Garden}"}}}],
       "after": {"tasks": {"$length": 1, "GRD-1": {"title": "Traveller", "comments": ["<p>Hello</p>"]}}}
+    },
+    {
+      "name": "a number such as #2 names a task of the pinned project, also one that moved",
+      "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Plot"},
+      "board": {"projects": [{"title": "Plot", "tasks": [{"title": "Dig"}, {"title": "Plant"}]}]},
+      "steps": [
+        {"tool": "vikunja_get_task", "args": {"task_id": "#2"}, "expect": {"task": {"identifier": "#2", "title": "Plant"}}},
+        {"tool": "vikunja_relate_tasks", "args": {"task_id": "#1", "other_task_id": "#2"}, "expect": {"task": {"title": "Dig"}, "other_task": {"title": "Plant"}}},
+        {"tool": "vikunja_get_task", "args": {"task_id": "#9"}, "error": ["#9", "Plot"], "expect": {"code": "not_found"}},
+        {"api": ["PATCH", "/tasks/${#2}", {"project_id": "${Demo}"}]},
+        {"tool": "vikunja_get_task", "args": {"task_id": "#2"}, "error": ["PROJECT_OUT_OF_SCOPE"]}
+      ]
+    },
+    {
+      "name": "a number such as #1 is refused when the call may see several projects",
+      "board": {"tasks": [{"title": "Work"}], "projects": [{"title": "Plot", "tasks": [{"title": "Dig"}]}]},
+      "steps": [
+        {"tool": "vikunja_get_task", "args": {"task_id": "#1"}, "error": ["#1", "id"], "expect": {"code": "ambiguous"}},
+        {"tool": "vikunja_comment", "args": {"task_id": "#1", "comment": "x"}, "error": ["TASK_NUMBER_AMBIGUOUS"]}
+      ],
+      "after": "unchanged"
     },
     {
       "name": "a task that moved is still found by its old identifier",
@@ -1241,7 +1261,6 @@
         {
           "method": "GET",
           "path": "/tasks/\\d+",
-          "skip": 1,
           "status": 500,
           "body": {"title": "Broken", "status": 500, "detail": "database is locked"}
         }

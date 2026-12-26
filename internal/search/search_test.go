@@ -53,6 +53,9 @@ func TestBest(t *testing.T) {
 	if got := search.Best([]float64{1, 3, 1, 2}, 3); !slices.Equal(got, []int{1, 3, 0}) {
 		t.Errorf("got %v", got)
 	}
+	if got := search.Best([]float64{1, 2, 0, 2, 3, 2}, 3); !slices.Equal(got, []int{4, 1, 3}) {
+		t.Errorf("of equal scores the first ones do not stay: got %v", got)
+	}
 	if got := search.New(slices.Values([]string{}), []string{"a"}).Scores("a"); len(got) != 0 {
 		t.Errorf("no texts have the scores %v", got)
 	}

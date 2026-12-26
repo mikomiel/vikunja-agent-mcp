@@ -39,7 +39,7 @@ func TestANumberIsAnIDBeforeATitle(t *testing.T) {
 	defer upstream.Close()
 	for _, refused = range []bool{false, true} {
 		for ref, want := range map[args.Ref]int64{"1": 1, "42": 42, "43": 2} {
-			s := &Session{Call: vikunja.NewClient(upstream.URL, 5*time.Second).Call(vikunja.Token{})}
+			s := &Session{Call: vikunja.NewClient(upstream.URL, 5*time.Second, nil).Call(vikunja.Token{})}
 			if got, err := s.Project(t.Context(), ref); err != nil || got.ID != want {
 				t.Errorf("%s, refused %t: got project %d and %v, want %d", ref, refused, got.ID, err, want)
 			}
