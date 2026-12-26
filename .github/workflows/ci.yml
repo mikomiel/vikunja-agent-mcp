@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A new commit in a pull request replaces its older run. Each push to main keeps its own run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   checks:
     runs-on: ubuntu-24.04
