@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 	_ "time/tzdata"
+	"unicode/utf8"
 
 	"github.com/mikomiel/vikunja-agent-mcp/internal/values"
 )
@@ -162,6 +163,16 @@ func TestSummerTimeEdges(t *testing.T) {
 		got, err := values.ParseDateTime(text, time.Time{}, zone)
 		if err != nil || values.FormatDateTime(got) != want {
 			t.Errorf("%s: got %v %v, want %s", text, got, err, want)
+		}
+	}
+}
+
+// A title in plain ASCII has a shorter way to its key. The accent sends the same text the long way.
+func TestFoldLabelOfASCII(t *testing.T) {
+	for char := range rune(utf8.RuneSelf) {
+		title := "A" + string(char) + "Z" + string(char)
+		if got, want := values.FoldLabel(title), values.FoldLabel("É"+title); "e"+got != want {
+			t.Errorf("%q: got %q, want %q", title, got, want[1:])
 		}
 	}
 }

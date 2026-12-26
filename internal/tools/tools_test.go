@@ -60,7 +60,7 @@ func logged(t *testing.T, table map[string]config.Actor, log slog.Handler, handl
 		Settings: settings,
 		Policy:   policy,
 		Actors:   actors,
-		Client:   vikunja.NewClient(upstream.URL, settings.Timeout),
+		Client:   vikunja.NewClient(upstream.URL, settings.Timeout, nil),
 		Log:      slog.New(log),
 	})
 	if err != nil {
@@ -371,5 +371,45 @@ func TestDefinitionsStaySmall(t *testing.T) {
 		if size := len(session.InitializeResult().Instructions); size > 1_000 {
 			t.Errorf("the instructions have %d bytes", size)
 		}
+	}
+}
+
+func TestReadOnlyModeExposesOnlyReadTools(t *testing.T) {
+	session := logged(t, nil, slog.DiscardHandler, http.NotFound, func(s *config.Settings) {
+		s.ReadOnlyTools = true
+	})
+	listed, err := session.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := make([]string, 0, len(listed.Tools))
+	for _, tool := range listed.Tools {
+		got = append(got, tool.Name)
+		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
+			t.Errorf("%s is not marked read-only", tool.Name)
+		}
+	}
+	slices.Sort(got)
+	want := []string{
+		"vikunja_find_duplicates",
+		"vikunja_get_task",
+		"vikunja_list_bugs",
+		"vikunja_list_comments",
+		"vikunja_list_lanes",
+		"vikunja_list_projects",
+		"vikunja_list_tasks",
+		"vikunja_whoami",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("read-only tools: got %v, want %v", got, want)
+	}
+
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{
+		Name:      "vikunja_create_task",
+		Arguments: map[string]any{"title": "must not be callable"},
+	})
+	if err == nil && !result.IsError {
+		t.Fatal("a write tool was callable in read-only mode")
 	}
 }

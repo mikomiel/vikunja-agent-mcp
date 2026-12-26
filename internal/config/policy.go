@@ -148,6 +148,10 @@ func (p *Policy) finish() error {
 			return fmt.Errorf("labels.assessment and %s must not have the same title, %q", one.key, one.title)
 		}
 	}
+	// Then ready_only would leave out every bug as a container of other tasks.
+	if values.FoldLabel(p.Labels.Bug) == values.FoldLabel(p.Labels.Epic) {
+		return fmt.Errorf("labels.bug and labels.epic must not have the same title, %q", p.Labels.Bug)
+	}
 	return nil
 }
 

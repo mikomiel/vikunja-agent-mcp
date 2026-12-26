@@ -227,7 +227,11 @@ func (s *Session) newLabel(ctx context.Context, title string) (label vikunja.Lab
 	if label, err = FindLabel(known, title); err != nil || label.ID != 0 {
 		return label, false, err
 	}
-	return label, true, s.Write(ctx, vikunja.CreateLabel, map[string]string{"title": title}, &label)
+	if err := s.Write(ctx, vikunja.CreateLabel, map[string]string{"title": title}, &label); err != nil {
+		return label, true, err
+	}
+	s.labels = append(s.labels, label) // The list was read whole, or the title would not count as new.
+	return label, true, nil
 }
 
 // NamedProject finds the project that a call names in full, or says that it is missing. A call that may
@@ -345,9 +349,21 @@ func (s *Session) person(ctx context.Context, projectID int64, name string, know
 		return slices.IndexFunc(seen, func(one vikunja.User) bool { return one.Username == username })
 	}
 	search := func(text string) error {
-		found, err := vikunja.ReadAll[vikunja.User](ctx, s.Call, vikunja.SearchUsers.With(projectID), url.Values{"q": {text}})
+		route := vikunja.SearchUsers.With(projectID)
+		key := route.Path + " " + text
+		found, known := s.people[key]
+		if !known {
+			var err error
+			if found, err = vikunja.ReadAll[vikunja.User](ctx, s.Call, route, url.Values{"q": {text}}); err != nil {
+				return err
+			}
+			if s.people == nil {
+				s.people = map[string][]vikunja.User{}
+			}
+			s.people[key] = found
+		}
 		seen = append(seen, found...)
-		return err
+		return nil
 	}
 	if has(name) < 0 {
 		if err := search(name); err != nil {

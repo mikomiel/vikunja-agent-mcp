@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -26,7 +27,7 @@ func TestOnlyTheTokenOpensTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	serving := httptest.NewServer(httpHandler(server, "synthetic-token"))
+	serving := httptest.NewServer(httpHandler(server, config.Settings{AuthToken: "synthetic-token"}, slog.New(slog.DiscardHandler)))
 	t.Cleanup(serving.Close)
 	// A redirect of a request without the token must not pass for the 401 of its target.
 	serving.Client().CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -74,6 +75,96 @@ func TestOnlyTheTokenOpensTheServer(t *testing.T) {
 	}
 }
 
+// A proxy on this machine forwards the name that its clients use. Another name still gets nothing,
+// so DNS rebinding does not work, and the name does not replace the token.
+func TestAnAllowedHostReachesEveryRoute(t *testing.T) {
+	const token = "Bearer synthetic-client"
+	open := map[string]int{"/mcp": http.StatusMethodNotAllowed, "/healthz": http.StatusOK, "/readyz": http.StatusOK} // For a GET.
+	closed := map[string]int{"/mcp": http.StatusUnauthorized, "/healthz": http.StatusOK, "/readyz": http.StatusUnauthorized}
+	refused := map[string]int{"/mcp": http.StatusForbidden, "/healthz": http.StatusForbidden, "/readyz": http.StatusForbidden}
+	for _, one := range []struct {
+		allowed, host, authorization string
+		want                         map[string]int
+	}{
+		{"mcp.example.com, other.example.com", "mcp.example.com", token, open},
+		{"mcp.example.com, other.example.com", "other.example.com:443", token, open},
+		{"MCP.example.com", "mcp.EXAMPLE.com:8443", token, open},
+		{"mcp.example.com", "LOCALHOST:8000", token, open},
+		{"mcp.example.com", "[::1]:8000", token, open},
+		{"mcp.example.com", "mcp.example.com", "", closed},
+		{"mcp.example.com", "evil.example", token, refused},
+		{"mcp.example.com", "sub.mcp.example.com", token, refused},
+		{"mcp.example.com", "mcp.example.com.evil.example:443", token, refused},
+		{"", "mcp.example.com", token, refused},
+	} {
+		environment := map[string]string{"VIKUNJA_MCP_TRANSPORT": "http", "VIKUNJA_TOKEN": "synthetic-token",
+			"VIKUNJA_MCP_AUTH_TOKEN": "synthetic-client"}
+		if one.allowed != "" {
+			environment["VIKUNJA_MCP_ALLOWED_HOSTS"] = one.allowed
+		}
+		serving, _, _ := probed(t, environment, takes)
+		for path, want := range one.want {
+			if status, body := probe(t, serving, path, "Host", one.host, "Authorization", one.authorization); status != want {
+				t.Errorf("%s with the host %s, allowed %q, token %q: got %d %q, want %d",
+					path, one.host, one.allowed, one.authorization, status, body, want)
+			}
+		}
+	}
+}
+
+// from192 is a request that arrived on an address that is not loopback.
+func from192(t *testing.T, target, host string) *http.Request {
+	request := httptest.NewRequestWithContext(context.WithValue(t.Context(), http.LocalAddrContextKey,
+		&net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 8000}), http.MethodGet, target, nil)
+	request.Host = host
+	return request
+}
+
+func TestAllowedHostsCountOnEveryAddress(t *testing.T) {
+	handler := httpHandler(&service{}, config.Settings{AllowedHosts: []string{"mcp.example.com"}}, slog.New(slog.DiscardHandler))
+	for host, want := range map[string]int{
+		"mcp.example.com": http.StatusOK, "localhost:8000": http.StatusOK, "192.0.2.1:8000": http.StatusForbidden,
+	} {
+		answer := httptest.NewRecorder()
+		handler.ServeHTTP(answer, from192(t, "/healthz", host))
+		if answer.Code != want {
+			t.Errorf("the host %s gave %d, want %d", host, answer.Code, want)
+		}
+	}
+}
+
+// Anybody can send a request that is refused, so it must not forge a line, fill the log or put a
+// token there.
+func TestRefusedRequestsAreLogged(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) { // For the time between two lines.
+		log := &strings.Builder{}
+		handler := httpHandler(&service{}, config.Settings{AuthToken: "synthetic-client", AllowedHosts: []string{"mcp.example.com"}},
+			slog.New(slog.NewTextHandler(log, nil)))
+		refuse := func(target, host string, status int, want string) {
+			t.Helper()
+			log.Reset()
+			request := from192(t, target, host)
+			request.Header.Set("Authorization", "Bearer synthetic-guess")
+			answer := httptest.NewRecorder()
+			handler.ServeHTTP(answer, request)
+			_, got, _ := strings.Cut(log.String(), " ") // Without the time.
+			if answer.Code != status || got != want {
+				t.Errorf("%.50s on %s gave %d and logged %q, want %d and %q", target, host, answer.Code, got, status, want)
+			}
+		}
+		refuse("/mcp", "evil.example", 403, "level=WARN msg=\"request refused\" path=/mcp reason=invalid_host omitted=0\n")
+		refuse("/mcp", "mcp.example.com", 401, "level=WARN msg=\"request refused\" path=/mcp reason=unauthorized omitted=0\n")
+		refuse("/mcp", "mcp.example.com", 401, "")
+		refuse("/readyz", "mcp.example.com", 401, "")
+		time.Sleep(refusalInterval)
+		refuse("/x%0Alevel=ERROR", "mcp.example.com", 401,
+			`level=WARN msg="request refused" path="/x\nlevel=ERROR" reason=unauthorized omitted=2`+"\n")
+		time.Sleep(refusalInterval)
+		refuse("/"+strings.Repeat("x", 5000), "mcp.example.com", 401,
+			"level=WARN msg=\"request refused\" path=/"+strings.Repeat("x", 99)+" reason=unauthorized omitted=0\n")
+	})
+}
+
 // reached is a listener on an address that others can reach, whatever its name in the settings was.
 type reached struct{ net.Listener }
 
@@ -105,7 +196,7 @@ func TestOnlyASmallPostIsTaken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	serving := httptest.NewServer(httpHandler(server, ""))
+	serving := httptest.NewServer(httpHandler(server, config.Settings{}, slog.New(slog.DiscardHandler)))
 	t.Cleanup(serving.Close)
 	large := strings.Repeat(" ", maxRequestBytes) + hello
 	for name, one := range map[string]struct {

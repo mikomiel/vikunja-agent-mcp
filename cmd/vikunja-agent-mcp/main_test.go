@@ -28,6 +28,7 @@ func TestWrongConfigurationStopsTheStart(t *testing.T) {
 	for name, value := range map[string]string{
 		"VIKUNJA_URL": "vikunja.example.com", "VIKUNJA_MCP_CONFIG": "/nonexistent.toml",
 		"VIKUNJA_MCP_PINNED_ACTOR": "nobody", "VIKUNJA_MCP_TRANSPORT": "sse",
+		"VIKUNJA_CA_FILE": "/nonexistent.pem",
 	} {
 		var stdout strings.Builder
 		err := run(t.Context(), nil, from(map[string]string{name: value}), &stdout, io.Discard)

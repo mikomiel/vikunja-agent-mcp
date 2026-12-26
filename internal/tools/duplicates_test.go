@@ -90,7 +90,7 @@ func TestNoHintWithoutTheBugLabelOfALongList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session := &board.Session{Call: vikunja.NewClient(upstream.URL, 5*time.Second).Call(vikunja.Token{}), Policy: policy,
+	session := &board.Session{Call: vikunja.NewClient(upstream.URL, 5*time.Second, nil).Call(vikunja.Token{}), Policy: policy,
 		Log: slog.New(slog.DiscardHandler)}
 	if got := possibleDuplicates(t.Context(), session, 3, "Broken"); got.Status != "unavailable" || !got.Partial {
 		t.Errorf("got %+v", got)
@@ -229,20 +229,23 @@ func TestPairsStopAtTheDeadline(t *testing.T) {
 	}
 }
 
-// twoAlike is project 3 with two bugs of one title. Its views never answer, and viewsAsked counts the
-// requests for them.
-func twoAlike(t *testing.T) (session *board.Session, viewsAsked *atomic.Int32) {
+// twoAlike is project 3 with two bugs of one title. Its views never answer, and lanesAsked counts the
+// requests for them and for the lanes of the bugs.
+func twoAlike(t *testing.T) (session *board.Session, lanesAsked *atomic.Int32) {
 	t.Helper()
-	viewsAsked = &atomic.Int32{}
+	lanesAsked = &atomic.Int32{}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		list := `{"items":[%s],"page":1,"per_page":50,"total":%d,"total_pages":1}`
 		switch path := r.URL.Path; {
 		case strings.HasSuffix(path, "/views"):
-			viewsAsked.Add(1)
+			lanesAsked.Add(1)
 			<-r.Context().Done()
 		case strings.HasSuffix(path, "/labels"):
 			fmt.Fprintf(w, list, `{"id":5,"title":"bug"}`, 1)
 		case strings.HasSuffix(path, "/tasks"):
+			if r.URL.Query().Has("expand") {
+				lanesAsked.Add(1)
+			}
 			fmt.Fprintf(w, list, `{"id":1,"title":"importer: fails"},{"id":2,"title":"importer: fails"}`, 2)
 		default:
 			fmt.Fprint(w, `{"id":3,"title":"Demo","identifier":"DEMO"}`)
@@ -253,8 +256,8 @@ func twoAlike(t *testing.T) (session *board.Session, viewsAsked *atomic.Int32) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &board.Session{Call: vikunja.NewClient(upstream.URL, 20*time.Second).Call(vikunja.Token{}), Policy: policy,
-		Log: slog.New(slog.DiscardHandler)}, viewsAsked
+	return &board.Session{Call: vikunja.NewClient(upstream.URL, 20*time.Second, nil).Call(vikunja.Token{}), Policy: policy,
+		Log: slog.New(slog.DiscardHandler)}, lanesAsked
 }
 
 // No pairs is no answer when the time ended before the first bug was compared. Later the pairs are a
@@ -272,7 +275,7 @@ func TestPairsAfterTheDeadline(t *testing.T) {
 
 // The views only name the lanes. When they do not answer, the bugs that were read are still compared.
 func TestHangingViewsDoNotHideTheBugs(t *testing.T) {
-	session, viewsAsked := twoAlike(t)
+	session, lanesAsked := twoAlike(t)
 	project, title := args.Ref("3"), "importer: fails"
 	find := func(title *string) findDuplicatesResult {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
@@ -283,8 +286,8 @@ func TestHangingViewsDoNotHideTheBugs(t *testing.T) {
 		}
 		return got
 	}
-	if got := find(nil); len(got.Pairs) != 1 || viewsAsked.Load() != 0 { // Pairs show no lane.
-		t.Errorf("got %d pairs after %d requests for the views", len(got.Pairs), viewsAsked.Load())
+	if got := find(nil); len(got.Pairs) != 1 || lanesAsked.Load() != 0 { // Pairs show no lane.
+		t.Errorf("got %d pairs after %d requests for lanes", len(got.Pairs), lanesAsked.Load())
 	}
 	if got := find(&title); len(got.Candidates) != 2 {
 		t.Errorf("got %+v", got)

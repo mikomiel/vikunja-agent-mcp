@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/mikomiel/vikunja-agent-mcp/internal/args"
@@ -313,10 +315,10 @@ func peopleAndLane(ctx context.Context, s *board.Session, projectID int64, names
 }
 
 type updateTaskArgs struct {
-	TaskID      args.Ref `json:"task_id" arg:"required"`
-	Title       *string  `json:"title"`
-	Description *string  `json:"description"`
-	StartDate   *string  `json:"start_date"`
+	TaskID      args.Tasks `json:"task_id" arg:"required"`
+	Title       *string    `json:"title"`
+	Description *string    `json:"description"`
+	StartDate   *string    `json:"start_date"`
 	fields
 	PercentDone      *args.Int   `json:"percent_done"`
 	ClearReminders   args.Bool   `json:"clear_reminders"`
@@ -334,54 +336,159 @@ type updateTaskResult struct {
 	Detached  *[]string             `json:"detached,omitzero"`
 	Labels    []board.AttachedLabel `json:"labels,omitzero"`
 	Lane      *stated               `json:"lane,omitzero"`
-	Task      taskRow               `json:"task"`
+	Task      taskRow               `json:"task,omitzero"`
+	Tasks     []changedTask         `json:"tasks,omitempty"` // Instead of all others, for several tasks.
 }
+
+// maxTasks is how many tasks one call changes. Each takes three reads and its writes, and the call has
+// one deadline for all of them.
+const maxTasks = 25
 
 var updateTask = tool[updateTaskArgs, updateTaskResult]{
 	name: "vikunja_update_task",
-	description: `Change a task. What you do not pass stays as it is. description is Markdown and replaces the old one; if that has a checklist, this needs replace_checklist=true.
+	description: `Change a task, or up to 25 of one project alike (not title, description, project, remove_labels or if_unchanged_since). What you omit stays. description is Markdown and replaces the old one; over a checklist it needs replace_checklist=true.
 
-"none" clears due_date, start_date or repeat_every. project moves the task. assignees replaces the people, and an empty list changes nobody: vikunja_assign removes them. reminders and remind_before_due together replace all reminders. labels only adds. priority is 0 to 5 (most urgent), high, or P1. if_unchanged_since, the updated that you read, refuses a task changed since then; a lane move can go unnoticed. To finish a task, use vikunja_complete_task.`,
+"none" clears a date or repeat_every. A date alone gets 09:00 in the server's zone. project moves the task. assignees replaces the people; [] changes nobody: vikunja_assign removes them. reminders and remind_before_due together replace all. labels only adds. priority is 0 to 5 (most urgent), high, or P1. if_unchanged_since, the updated that you read, refuses a task changed since, but can miss a lane move. Finish with vikunja_complete_task.`,
 	effect: replaces,
 	run:    runUpdateTask,
 }
 
-func runUpdateTask(ctx context.Context, s *board.Session, in updateTaskArgs) (result updateTaskResult, err error) {
+func runUpdateTask(ctx context.Context, s *board.Session, in updateTaskArgs) (updateTaskResult, error) {
+	none := updateTaskResult{}
 	body, err := in.body(clockOf(s), s.Policy.Priorities())
 	if err != nil {
-		return result, err
+		return none, err
 	}
 	in.Lane, in.Project = given(in.Lane), given(in.Project)
-	names, added, removed := list(in.Assignees), list(in.Labels), list(in.RemoveLabels)
-	if body == (changes{}) && in.Description == nil && in.Project == nil && len(names)+len(added)+len(removed) == 0 && in.Lane == nil {
-		return result, errNothing
+	if body == (changes{}) && in.Description == nil && in.Project == nil && in.Lane == nil &&
+		len(list(in.Assignees))+len(list(in.Labels))+len(list(in.RemoveLabels)) == 0 {
+		return none, errNothing
 	}
-	current, done, err := s.TaskInTurn(ctx, in.TaskID)
+	if in.several() {
+		return updateSeveral(ctx, s, in, body)
+	}
+	return updateOne(ctx, s, in, body, in.TaskID[0], 0)
+}
+
+func (in updateTaskArgs) several() bool { return len(in.TaskID) > 1 }
+
+// updateSeveral makes the same change to each task. All checks for all tasks come before the first
+// write, and updateOne makes them again in the turn of its task.
+func updateSeveral(ctx context.Context, s *board.Session, in updateTaskArgs, body changes) (updateTaskResult, error) {
+	var result updateTaskResult
+	if len(in.TaskID) > maxTasks {
+		return result, fmt.Errorf("task_id has %d entries, and one call changes at most %d tasks", len(in.TaskID), maxTasks)
+	}
+	if in.Title != nil || in.Description != nil || in.Project != nil || bool(in.ReplaceChecklist) || in.Since != nil || len(list(in.RemoveLabels)) > 0 {
+		return result, errOneTask
+	}
+	var tasks []vikunja.Task
+	var within int64 // The project of all tasks: in another one, the name of a lane or a person can mean another.
+	for _, ref := range in.TaskID {
+		current, err := s.Task(ctx, ref)
+		if err == nil && slices.ContainsFunc(tasks, func(one vikunja.Task) bool { return one.ID == current.ID }) {
+			continue
+		}
+		if err == nil {
+			within = cmp.Or(within, current.ProjectID)
+			_, err = planUpdate(ctx, s, in, body, current, within)
+		}
+		if err != nil {
+			return result, fmt.Errorf("no task was changed, because of %s: %w", ref, err)
+		}
+		tasks = append(tasks, current)
+	}
+	for i, one := range tasks {
+		// One turn at a time: two calls that each keep turns could wait for each other for ever.
+		changed, err := updateOne(ctx, s, in, body, args.Ref(strconv.FormatInt(one.ID, 10)), within)
+		if err != nil {
+			return result, stoppedAt(tasks, i, err)
+		}
+		result.Tasks = append(result.Tasks, changedRow(changed.Task))
+	}
+	return result, nil
+}
+
+// stoppedAt explains an error at one of several tasks, and names those before and after it. It has a
+// task_id only when a part of the call is done, as every error.
+func stoppedAt(tasks []vikunja.Task, at int, err error) error {
+	names := func(some []vikunja.Task) (refs []taskName, text string) {
+		refs, words := []taskName{}, []string{}
+		for _, one := range some {
+			refs, words = append(refs, taskName{one.ID, one.Identifier}), append(words, one.Identifier)
+		}
+		return refs, strings.Join(words, ", ")
+	}
+	finished, before := names(tasks[:at])
+	missing, after := names(tasks[at+1:])
+	fields := map[string]any{"identifier": tasks[at].Identifier, "finished": finished, "not_reached": missing}
+	if half, ok := errors.AsType[*partialError](err); ok {
+		maps.Copy(fields, half.fields)
+	} else if at > 0 {
+		maps.Copy(fields, partial(tasks[at], "task", err).fields)
+	}
+	err = fmt.Errorf("stopped at %s: %w", tasks[at].Identifier, err)
+	if before != "" {
+		err = fmt.Errorf("%w. Finished before it: %s", err, before)
+	}
+	if after != "" {
+		err = fmt.Errorf("%w. Not reached: %s. Call again for these", err, after)
+	}
+	return &partialError{err, fields}
+}
+
+func updateOne(ctx context.Context, s *board.Session, in updateTaskArgs, body changes, ref args.Ref, within int64) (updateTaskResult, error) {
+	current, done, err := s.TaskInTurn(ctx, ref)
 	if err != nil {
-		return result, err
+		return updateTaskResult{}, err
 	}
 	defer done()
 	if err := unchangedSince(current, in.Since); err != nil {
-		return result, err
+		return updateTaskResult{}, err
+	}
+	plan, err := planUpdate(ctx, s, in, body, current, within)
+	if err != nil {
+		return updateTaskResult{}, err
+	}
+	return plan.write(ctx, s, in)
+}
+
+// taskUpdate is what a call is going to write to one task.
+type taskUpdate struct {
+	current vikunja.Task
+	body    changes
+	people  []vikunja.User
+	lane    *board.Lane
+	leaving []vikunja.Label
+	labels  []vikunja.Label
+}
+
+// planUpdate makes every check that needs the task, and writes nothing. The task has to be in the
+// project within, unless that is 0.
+func planUpdate(ctx context.Context, s *board.Session, in updateTaskArgs, body changes, current vikunja.Task, within int64) (taskUpdate, error) {
+	plan := taskUpdate{current: current, body: body}
+	if within != 0 && current.ProjectID != within {
+		return plan, errProjects
 	}
 	projectID := current.ProjectID
 	if in.Project != nil {
 		target, err := s.OpenProject(ctx, *in.Project)
 		if err != nil {
-			return result, err
+			return plan, err
 		}
-		projectID, body.ProjectID = target.ID, &target.ID
+		projectID, plan.body.ProjectID = target.ID, &target.ID
 	}
 	if in.Description != nil {
 		if err := s.CheckDescription(current); err != nil {
-			return result, err
+			return plan, err
 		}
 		if !in.ReplaceChecklist && len(richtext.Checklist(current.Description)) > 0 {
-			return result, errTaskList
+			return plan, errTaskList
 		}
 		description := richtext.WriteOver(current.Description, *in.Description)
-		body.Description = &description
+		plan.body.Description = &description
 	}
+	added, removed := list(in.Labels), list(in.RemoveLabels)
 	leaving := map[int64]bool{}
 	for _, title := range removed {
 		for _, one := range board.LabelsLike(current.Labels, title) {
@@ -390,72 +497,83 @@ func runUpdateTask(ctx context.Context, s *board.Session, in updateTaskArgs) (re
 	}
 	var kept []string
 	for _, one := range current.Labels {
-		if !leaving[one.ID] {
+		if leaving[one.ID] {
+			plan.leaving = append(plan.leaving, one)
+		} else {
 			kept = append(kept, one.Title)
 		}
 	}
 	// A label that the task has is no guess, also when another label has the same title.
 	missing := slices.DeleteFunc(slices.Clone(added), func(title string) bool { return slices.Contains(kept, title) })
-	labels, err := s.Labels(ctx, projectID, missing)
-	if err != nil {
-		return result, err
+	var err error
+	if plan.labels, err = s.Labels(ctx, projectID, missing); err != nil {
+		return plan, err
 	}
-	people, lane, err := peopleAndLane(ctx, s, projectID, in.Assignees, in.Lane, board.HasLabel(append(kept, added...), s.Policy.Labels.Bug))
-	if err != nil {
-		return result, err
+	plan.people, plan.lane, err = peopleAndLane(ctx, s, projectID, in.Assignees, in.Lane, board.HasLabel(append(kept, added...), s.Policy.Labels.Bug))
+	if err != nil || plan.lane == nil {
+		return plan, err
 	}
+	if err := checkClosing(ctx, s, current, *plan.lane); err != nil {
+		return plan, err
+	}
+	if in.several() && plan.lane.Closes && !current.Done && repeats(current, plan.body) {
+		return plan, errRepeats
+	}
+	if priority := s.LanePriority(*plan.lane); priority != 0 {
+		plan.body.Priority = &priority
+	}
+	return plan, nil
+}
 
-	if lane != nil {
-		if err := checkClosing(ctx, s, current, *lane); err != nil {
-			return result, err
-		}
-		if priority := s.LanePriority(*lane); priority != 0 {
-			body.Priority = &priority
-		}
-	}
+// repeats reports whether a task starts over instead of closing, once body is written.
+func repeats(current vikunja.Task, body changes) bool {
+	after, mode := cmp.Or(body.RepeatAfter, &current.RepeatAfter), cmp.Or(body.RepeatMode, &current.RepeatMode)
+	return *after > 0 || *mode == repeatModes["monthly"]
+}
+
+// write makes the planned change. The caller has the turn of the task.
+func (p taskUpdate) write(ctx context.Context, s *board.Session, in updateTaskArgs) (result updateTaskResult, err error) {
+	id := p.current.ID
 	var made []string
 	step := "fields"
-	defer func() { err = stopped(current, step, made, err) }()
-	if body != (changes{}) {
-		if err := s.Write(ctx, vikunja.PatchTask.With(current.ID), body, nil); err != nil {
+	defer func() { err = stopped(p.current, step, made, err) }()
+	if p.body != (changes{}) {
+		if err := s.Write(ctx, vikunja.PatchTask.With(id), p.body, nil); err != nil {
 			return result, err
 		}
 		made = append(made, step)
 	}
-	if people != nil {
+	if p.people != nil {
 		step = "assignees"
 		s.Step()
-		if err := s.Write(ctx, vikunja.SetAssignees.With(current.ID), map[string]any{"assignees": idsOf(people)}, nil); err != nil {
+		if err := s.Write(ctx, vikunja.SetAssignees.With(id), map[string]any{"assignees": idsOf(p.people)}, nil); err != nil {
 			return result, err
 		}
-		result.Assignees = &assigneeChange{"set", board.Usernames(people)}
+		result.Assignees = &assigneeChange{"set", board.Usernames(p.people)}
 		made = append(made, step)
 	}
-	if lane != nil {
+	if p.lane != nil {
 		step = "lane"
 		s.Step()
-		if err := s.Move(ctx, current.ID, *lane); err != nil {
+		if err := s.Move(ctx, id, *p.lane); err != nil {
 			return result, err
 		}
 		made = append(made, step)
 	}
 	step = "labels"
 	s.Step()
-	if len(removed) > 0 {
+	if len(list(in.RemoveLabels)) > 0 {
 		result.Detached = &[]string{}
 	}
-	for _, one := range current.Labels {
-		if !leaving[one.ID] {
-			continue
-		}
-		if err := s.Write(ctx, vikunja.DetachLabel.With(current.ID, one.ID), nil, nil); err != nil {
+	for _, one := range p.leaving {
+		if err := s.Write(ctx, vikunja.DetachLabel.With(id, one.ID), nil, nil); err != nil {
 			return result, err
 		}
 		*result.Detached = append(*result.Detached, one.Title)
 		made = append(made, "without the label "+one.Title)
 	}
-	if len(added) > 0 {
-		result.Labels, err = s.Attach(ctx, current.ID, labels)
+	if len(list(in.Labels)) > 0 {
+		result.Labels, err = s.Attach(ctx, id, p.labels)
 		for _, one := range result.Labels {
 			made = append(made, "with the label "+one.Title)
 		}
@@ -465,9 +583,9 @@ func runUpdateTask(ctx context.Context, s *board.Session, in updateTaskArgs) (re
 	}
 	step = "read"
 	s.Step()
-	changed, err := s.TaskByID(ctx, current.ID)
+	changed, err := s.TaskByID(ctx, id)
 	result.Task = confirm(s, changed)
-	if lane != nil {
+	if p.lane != nil {
 		result.Lane = cmp.Or(result.Task.Lane, new(stated))
 	}
 	return result, err
