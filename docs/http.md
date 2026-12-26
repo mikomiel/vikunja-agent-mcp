@@ -30,7 +30,7 @@ A client entry, here for Claude Code (`.mcp.json`):
 ## Security
 
 - Over HTTP, everyone who can call the server acts with its Vikunja token. `VIKUNJA_MCP_AUTH_TOKEN` is one token for all callers: it does not tell them apart.
-- With `VIKUNJA_MCP_AUTH_TOKEN` set, every request but [`GET /healthz`](#health-and-readiness) needs `Authorization: Bearer <that token>`, on loopback too. Without it, every program on the machine can use the server.
+- With `VIKUNJA_MCP_AUTH_TOKEN` set, every request but `GET` and `HEAD` of [`/healthz`](#health-and-readiness) needs `Authorization: Bearer <that token>`, on loopback too. Without it, every program on the machine can use the server.
 - Without `VIKUNJA_MCP_AUTH_TOKEN`, the server starts only when `VIKUNJA_MCP_HOST` is `localhost` or a loopback IP address and the address that it then listens on is loopback.
 - `VIKUNJA_MCP_AUTH_TOKEN_FILE` gives the same token [as a file](configuration.md#tokens-from-files). Prefer a file on a host that you share with other people or services.
 - The server speaks plain HTTP. Outside loopback, put a proxy with TLS in front of it.
