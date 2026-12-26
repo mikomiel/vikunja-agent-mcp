@@ -52,8 +52,7 @@ type relateTasksResult struct {
 var relateTasks = tool[relateTasksArgs, relateTasksResult]{
 	name: "vikunja_relate_tasks",
 	description: `Link two tasks, or unlink them with remove=true.
-
-kind is related, blocking, blocked, duplicateof, subtask or parenttask. blocking, blocked and duplicateof read from left to right: task_id is blocking other_task_id. subtask makes other_task_id a subtask of task_id, and parenttask makes other_task_id the parent of task_id. Except for related, a second call with the ids swapped adds the opposite link.`,
+kind is related, blocking, blocked, duplicateof, subtask or parenttask. blocking, blocked and duplicateof read left to right: task_id is blocking other_task_id. subtask makes other_task_id a subtask of task_id, and parenttask makes other_task_id the parent of task_id. Except for related, swapping the ids adds the opposite link.`,
 	effect:   replacesOnce,
 	defaults: relateTasksArgs{Kind: "related"},
 	run:      runRelateTasks,

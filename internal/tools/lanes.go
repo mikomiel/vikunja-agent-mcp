@@ -73,12 +73,10 @@ type moveTaskResult struct {
 }
 
 var moveTask = tool[moveTaskArgs, moveTaskResult]{
-	name: "vikunja_move_task",
-	description: `Move a task into a kanban lane.
-
-lane is the id or name of a lane of project, or else of the board. The task has to be in that project. The lane of a severity also sets the priority, and can be for bugs only.`,
-	effect: replaces,
-	run:    runMoveTask,
+	name:        "vikunja_move_task",
+	description: `Move a task into a kanban lane. lane is an id or name in project, or else in the board. The lane of a severity also sets the priority.`,
+	effect:      replaces,
+	run:         runMoveTask,
 }
 
 func runMoveTask(ctx context.Context, s *board.Session, in moveTaskArgs) (moveTaskResult, error) {

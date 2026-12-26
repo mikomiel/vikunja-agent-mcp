@@ -71,13 +71,11 @@ type pair struct {
 }
 
 var findDuplicates = tool[findDuplicatesArgs, findDuplicatesResult]{
-	name: "vikunja_find_duplicates",
-	description: `Find open bugs like yours before you file it: pass title for up to 10 that share words with it, the closest first.
-
-Without title, it lists the pairs of bugs that are most alike, max_pairs (1 to 60) at a time, from offset on. label looks at the tasks with another label. Read a bug before you call it a duplicate. Compare scores only within one answer. duplicates_partial says that not all bugs were read or compared.`,
-	readOnly: true,
-	defaults: findDuplicatesArgs{MaxPairs: 30},
-	run:      runFindDuplicates,
+	name:        "vikunja_find_duplicates",
+	description: `Before you file a bug, pass title for up to 10 open bugs that share words with it, closest first. Without title: the most alike pairs of bugs, max_pairs (up to 60) from offset. label searches tasks with another label. Read a bug before you call it a duplicate.`,
+	readOnly:    true,
+	defaults:    findDuplicatesArgs{MaxPairs: 30},
+	run:         runFindDuplicates,
 }
 
 func runFindDuplicates(ctx context.Context, s *board.Session, in findDuplicatesArgs) (findDuplicatesResult, error) {
