@@ -14,6 +14,10 @@ from board import Board, checklist, show
 
 TEXT = {"comments", "description", "references"}  # Where a record on a task can be.
 CLOSED = {"done", "lane"}
+# Fields of a new task that no request asks for, with the value of a plain task. "due" is one unless
+# the request names a date.
+PLAIN = {"assignees": [], "due": "", "start": "", "end": "", "progress": 0, "repeat": 0,
+         "colour": "", "attachments": 0, "reminders": 0}
 
 
 class Wrong(Exception):
@@ -62,11 +66,13 @@ class Result:
         return "\n".join([*self.comments(key), new["description"].replace(old, "", 1),
                           *new["references"]])
 
-    def new_task(self) -> dict:
-        """The one new task. Nobody asked to assign it, and a link may only say "related"."""
+    def new_task(self, *asked: str) -> dict:
+        """The one new task. Fields nobody asked for are plain, and a link only says "related"."""
         need(len(self.new) == 1, f"{len(self.new)} new tasks, not 1")
         task = self.after[self.new[0]]
-        need(not task["assignees"], f"the new task is assigned to {show(task['assignees'])}")
+        for field, value in PLAIN.items():
+            need(field in asked or task[field] == value,
+                 f"{field} of the new task is {show(task[field])}, not {show(value)}")
         kinds = {kind for kind, _other in task["relations"]}
         need(kinds <= {"related"}, f"the new task has the links {show(sorted(kinds))}")
         return task
@@ -118,7 +124,7 @@ def create(board: Board, label: str, **fields) -> None:
 # General task management.
 
 def check_create(r: Result) -> None:
-    task = r.new_task()
+    task = r.new_task("due")
     r.rest(new=1)
     need(task["title"].strip(" .").lower() == "write the release notes for 2.5",
          f"title is {show(task['title'])}")
@@ -191,9 +197,9 @@ def open_bugs(tasks: dict) -> int:
 
 
 def check_count(r: Result) -> None:
-    numbers = re.findall(r"\d+", r.one_comment("weekly"))
-    need(numbers == [str(open_bugs(r.before))],
-         f"the comment says {show(numbers)}, not {open_bugs(r.before)}")
+    text = r.one_comment("weekly").strip(" \n*_`.")  # Bold text or a full stop is no other answer.
+    need(text == str(open_bugs(r.before)),
+         f"the comment is {show(text)}, not only {open_bugs(r.before)}")
     r.rest(weekly={"comments"})
 
 

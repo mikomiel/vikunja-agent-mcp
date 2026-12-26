@@ -30,7 +30,7 @@ import threading
 import time
 import urllib.parse
 
-from board import SEED, Board, vikunja
+from board import Board, vikunja
 from prove import prove
 from servers import ARMS, HERE, ask, server_config, write_private
 from tasks import TASKS, verdict
@@ -209,10 +209,10 @@ def setups(args) -> dict[tuple[str, str], dict]:
                           capture_output=True, check=True).stdout
     vikunja_version = vikunja.request(args.url, "GET", "/api/v1/info")["version"]
     program = hashlib.sha256(pathlib.Path(args.server).read_bytes()).hexdigest()[:12]
-    shared = [(HERE / name).read_text() for name in ("rules.md", "board.toml")]
+    shared = [(HERE / name).read_text() for name in ("rules.md", "board.toml", "board.py")]
 
     def digest(prompt: str) -> str:
-        return hashlib.sha256(json.dumps([shared, SEED, prompt]).encode()).hexdigest()[:12]
+        return hashlib.sha256(json.dumps([shared, prompt]).encode()).hexdigest()[:12]
 
     return {
         (arm, task.name): {
