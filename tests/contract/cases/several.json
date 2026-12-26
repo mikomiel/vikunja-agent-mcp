@@ -201,6 +201,17 @@
       "after": "unchanged"
     },
     {
+      "name": "a name that means another person in the project of another task changes no task",
+      "account": "user",
+      "config": ["[actors.first]", "username = \"${me}\"", "display_name = \"${other}\"", "token_env = \"VIKUNJA_TOKEN\""],
+      "board": {"tasks": [{"title": "One"}], "projects": [{"title": "Garden", "identifier": "GRD", "shared": false, "tasks": [{"title": "Two"}]}]},
+      "steps": [
+        {"tool": "vikunja_update_task", "args": {"task_id": ["DEMO-1", "GRD-1"], "assignees": ["${other}"]}, "error": ["no task was changed", "GRD-1", "another person"],
+         "expect": {"code": "ambiguous", "write": "not_sent"}}
+      ],
+      "after": "unchanged"
+    },
+    {
       "name": "several tasks get no next dates from the lane for closed tasks, because a repeated call would move them again",
       "board": {"tasks": [{"title": "Work"}, {"title": "Water", "repeat_after": 86400, "due_date": "2031-05-01T09:00:00Z"}]},
       "steps": [

@@ -383,13 +383,19 @@ func updateSeveral(ctx context.Context, s *board.Session, in updateTaskArgs, bod
 		return result, errOneTask
 	}
 	var tasks []vikunja.Task
+	var people []vikunja.User
 	for _, ref := range in.TaskID {
 		current, err := s.Task(ctx, ref)
 		if err == nil && slices.ContainsFunc(tasks, func(one vikunja.Task) bool { return one.ID == current.ID }) {
 			continue
 		}
 		if err == nil {
-			_, err = planUpdate(ctx, s, in, body, current)
+			var plan taskUpdate
+			plan, err = planUpdate(ctx, s, in, body, current)
+			if err == nil && tasks != nil && !slices.Equal(idsOf(plan.people), idsOf(people)) {
+				err = errPeople
+			}
+			people = plan.people
 		}
 		if err != nil {
 			return result, fmt.Errorf("no task was changed, because of %s: %w", ref, err)

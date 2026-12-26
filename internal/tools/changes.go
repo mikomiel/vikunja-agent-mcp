@@ -151,6 +151,7 @@ var (
 	errOneTask  = errors.New("title, description, project, remove_labels, replace_checklist and if_unchanged_since are for one task: leave them out, or make one call for each task")
 	errRepeats  = board.Fail(board.Refused, "the task repeats, so this lane gives it its next dates instead of closing it, and a repeated call would do that again. "+
 		"Close it with vikunja_complete_task")
+	errPeople   = board.Fail(board.Ambiguous, "a name in assignees means another person in the project of this task: name the tasks of each project in a call of their own")
 	errVersion  = errors.New("if_unchanged_since is blank: pass the updated that vikunja_get_task returned")
 	errTaskList = board.Fail(board.Refused, "CHECKLIST_OVERWRITE_REFUSED: this task has a checklist, which a new description would replace. "+
 		"Tick single items with vikunja_check_item, or pass replace_checklist=true to replace it")
