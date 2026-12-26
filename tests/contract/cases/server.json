@@ -344,6 +344,17 @@
       ]
     },
     {
+      "name": "HTTP on loopback takes an allowed host, but not without the token",
+      "account": "user",
+      "transport": "http",
+      "env": {"VIKUNJA_MCP_AUTH_TOKEN": "synthetic-token", "VIKUNJA_MCP_ALLOWED_HOSTS": "mcp.example.com"},
+      "steps": [
+        {"http": {"Host": "mcp.example.com"}, "status": [200]},
+        {"http": {"Host": "mcp.example.com", "Authorization": null}, "status": [401]},
+        {"http": {"Host": "evil.example"}, "status": [403]}
+      ]
+    },
+    {
       "name": "HTTP on another address needs a token",
       "account": "user",
       "transport": "http",

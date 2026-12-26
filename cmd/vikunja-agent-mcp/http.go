@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -24,6 +25,7 @@ const (
 	readTimeout       = 30 * time.Second
 	writeMargin       = 30 * time.Second // For the answer of a tool call that took as long as it can.
 	idleTimeout       = 2 * time.Minute
+	refusalInterval   = time.Second // Between two log lines about refused requests, for each reason.
 )
 
 // listen opens the address of the settings. An IPv4 address is served on IPv4 only: Go would serve
@@ -49,7 +51,7 @@ func longestCall(settings config.Settings) time.Duration {
 
 func newHTTPServer(server *service, settings config.Settings, log *slog.Logger) *http.Server {
 	return &http.Server{
-		Handler:           httpHandler(server, settings.AuthToken),
+		Handler:           httpHandler(server, settings, log),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      readTimeout + longestCall(settings),
@@ -92,42 +94,84 @@ func serveHTTP(ctx context.Context, listener net.Listener, server *service, sett
 	return nil
 }
 
-// httpHandler puts the checks of a request in front of MCP. A request from a page of another origin
-// is refused here, and a foreign Host on a loopback address is refused by the SDK.
-func httpHandler(server *service, token string) http.Handler {
+// httpHandler puts the checks of a request in front of the routes: its Host, then its origin, then
+// its token.
+func httpHandler(server *service, settings config.Settings, log *slog.Logger) http.Handler {
 	routes := http.NewServeMux()
 	routes.Handle(mcpPath, mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return server.Server },
-		&mcp.StreamableHTTPOptions{Stateless: true, MaxRequestBodyBytes: maxRequestBytes}))
-	routes.Handle("GET "+readyPath, onlyLocalHost(server.ready)) // Behind the token: it asks Vikunja.
+		&mcp.StreamableHTTPOptions{Stateless: true, MaxRequestBodyBytes: maxRequestBytes,
+			DisableLocalhostProtection: true})) // Its check of Host takes no other name: onlyKnownHosts makes it.
+	routes.Handle("GET "+readyPath, server.ready) // Behind the token: it asks Vikunja.
 	var handler http.Handler = routes
-	if token != "" {
-		handler = withToken(token, handler)
+	if settings.AuthToken != "" {
+		handler = withToken(settings.AuthToken, log, handler)
 	}
 	// Health is in front of the token, because it says only that the process serves. No ServeMux
 	// picks it out: one would redirect an unclean path before the token is checked.
-	alive := onlyLocalHost(http.HandlerFunc(healthy))
-	return http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	open := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == healthPath && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
-			alive.ServeHTTP(w, r)
+			healthy(w, r)
 			return
 		}
 		handler.ServeHTTP(w, r)
-	}))
+	})
+	return onlyKnownHosts(settings, log, http.NewCrossOriginProtection().Handler(open))
+}
+
+// onlyKnownHosts gives nothing to a page that a browser was led to by DNS rebinding: a request that
+// arrives on a loopback address must name this machine or an allowed host. With allowed hosts, a
+// request on any other address must too. A probe of 127.0.0.1 or localhost names this machine.
+func onlyKnownHosts(settings config.Settings, log *slog.Logger, next http.Handler) http.Handler {
+	refused := refusals{log: log, reason: "invalid_host"}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		local, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+		checked := len(settings.AllowedHosts) > 0 || ok && config.IsLoopback(local.String())
+		if checked && !settings.Allows(r.Host) {
+			refused.add(r)
+			http.Error(w, "Forbidden: invalid Host header", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // withToken lets through only a request with the token. Both sides are hashed, so that the time of
 // the comparison says nothing about the token.
-func withToken(token string, next http.Handler) http.Handler {
+func withToken(token string, log *slog.Logger, next http.Handler) http.Handler {
 	want := sha256.Sum256([]byte(token))
+	refused := refusals{log: log, reason: "unauthorized"}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		scheme, given, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 		got := sha256.Sum256([]byte(strings.TrimSpace(given)))
 		if !strings.EqualFold(scheme, "Bearer") || subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
+			refused.add(r)
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			http.Error(w, "a valid bearer token is required", http.StatusUnauthorized)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// refusals logs the requests that one check refuses. Anybody can send them, so a line holds only the
+// start of the path, which the log escapes, and there is at most one line in refusalInterval.
+type refusals struct {
+	log    *slog.Logger
+	reason string
+
+	lock    sync.Mutex
+	logged  time.Time
+	omitted int // Refusals without a line since the last line.
+}
+
+func (r *refusals) add(request *http.Request) {
+	r.lock.Lock()
+	defer r.lock.Unlock()
+	if !r.logged.IsZero() && time.Since(r.logged) < refusalInterval {
+		r.omitted++
+		return
+	}
+	r.log.Warn("request refused", "path", fmt.Sprintf("%.100s", request.URL.Path), "reason", r.reason, "omitted", r.omitted)
+	r.logged, r.omitted = time.Now(), 0
 }
