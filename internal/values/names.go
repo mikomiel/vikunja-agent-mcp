@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
@@ -62,6 +63,9 @@ func RelationKind(text string) (kind, inverse string, err error) {
 // FoldLabel is the key of a label title: two titles with one key are one label.
 // Case, compatibility forms and optional marks make no difference.
 func FoldLabel(title string) string {
+	if !strings.ContainsFunc(title, func(r rune) bool { return r >= utf8.RuneSelf }) {
+		return strings.ToLower(strings.TrimSpace(title)) // The steps below give ASCII the same key, but slowly.
+	}
 	var b strings.Builder
 	var marked rune
 	for _, r := range norm.NFKD.String(strings.TrimSpace(title)) {

@@ -187,7 +187,9 @@ func openBugs(ctx context.Context, s *board.Session, projectID int64, label stri
 	if err != nil {
 		return nil, false, err
 	}
-	query.Set("expand", "buckets")
+	if lanes {
+		query.Set("expand", "buckets")
+	}
 	query.Set("sort_by", "id")       // The newest first: when the read is cut short, those are the likely ones.
 	reading, stop := part(ctx, 3, 4) // The rest is for the ranking, also of what a slow board gave until then.
 	defer stop()
