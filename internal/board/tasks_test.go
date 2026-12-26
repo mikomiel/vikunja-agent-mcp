@@ -37,8 +37,12 @@ func TestATaskNamedByItsNumberInItsProject(t *testing.T) {
 			s, paths := found(t, func(w http.ResponseWriter, r *http.Request) {
 				switch strings.TrimPrefix(r.URL.Path, "/api/v2") {
 				case "/projects":
-					count := strings.Count(c.projects, `"id"`)
-					_, _ = fmt.Fprintf(w, `{"items":[%s],"page":1,"per_page":50,"total":%d,"total_pages":1}`, c.projects, count)
+					listed := c.projects
+					if r.URL.Query().Get("is_archived") != "true" { // Vikunja leaves the archived ones out.
+						listed, _, _ = strings.Cut(listed, `,{"id":4,`)
+					}
+					count := strings.Count(listed, `"id"`)
+					_, _ = fmt.Fprintf(w, `{"items":[%s],"page":1,"per_page":50,"total":%d,"total_pages":1}`, listed, count)
 				case "/projects/3":
 					_, _ = fmt.Fprint(w, one)
 				case read:
