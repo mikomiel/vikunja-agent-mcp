@@ -30,13 +30,11 @@ type checkItemResult struct {
 }
 
 var checkItem = tool[checkItemArgs, checkItemResult]{
-	name: "vikunja_check_item",
-	description: `Tick one checklist item of a task, or open it again with checked=false.
-
-item is its index in vikunja_get_task, or a text that only one item has. if_unchanged_since, the updated that you read, refuses a task changed since then, but a change within the same second is not seen.`,
-	effect:   replacesOnce,
-	defaults: checkItemArgs{Checked: true},
-	run:      runCheckItem,
+	name:        "vikunja_check_item",
+	description: `Tick a checklist item, or reopen it with checked=false. item is its index in vikunja_get_task, or text that only one item has. if_unchanged_since refuses a task changed since you read it, but not within the same second.`,
+	effect:      replacesOnce,
+	defaults:    checkItemArgs{Checked: true},
+	run:         runCheckItem,
 }
 
 // unchangedSince refuses a write to a task that is not at the version that the caller has read.

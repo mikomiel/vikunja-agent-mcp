@@ -33,13 +33,11 @@ type manageLabelsResult struct {
 }
 
 var manageLabels = tool[manageLabelsArgs, manageLabelsResult]{
-	name: "vikunja_manage_labels",
-	description: `List, attach, detach or delete labels, as action says. attach and detach need task_id.
-
-attach creates a missing label. delete removes a label from every task that has it, so it needs confirm=true and labels as a JSON list of exact titles: ["docs"].`,
-	effect:   replaces, // A repeated detach can take the label in another spelling.
-	defaults: manageLabelsArgs{Action: "list"},
-	run:      runManageLabels,
+	name:        "vikunja_manage_labels",
+	description: `List, attach, detach or delete labels, by action. attach and detach need task_id; attach creates a missing label. delete removes a label from every task that has it, so it needs confirm=true and labels as a JSON list of exact titles.`,
+	effect:      replaces, // A repeated detach can take the label in another spelling.
+	defaults:    manageLabelsArgs{Action: "list"},
+	run:         runManageLabels,
 }
 
 func runManageLabels(ctx context.Context, s *board.Session, in manageLabelsArgs) (manageLabelsResult, error) {

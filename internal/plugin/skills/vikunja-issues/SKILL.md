@@ -26,13 +26,13 @@ Severities, lanes and labels differ from board to board. Use the names that the 
 
 File a defect that you found and do not fix now. When you fix it in the same piece of work, there is nothing to file. Use `vikunja_create_task` for a wish, a question or planned work, and pass `project`: without it, the task goes to the pinned project or the Inbox of the person, not to the board of the config file.
 
-1. Search with `vikunja_find_duplicates` and the title you have in mind. It compares open bugs only.
+1. Search with `vikunja_find_duplicates` and the title you have in mind. It compares open bugs only. Its scores compare only within one answer.
 2. Search again with `vikunja_list_bugs`, with `search`, `ready_only` set to false and `include_done` set to true, so that you also find bugs that are blocked, in progress or closed. `search` is one piece of text in the title. An error that there is no bug label means that no bug has been filed yet: go on.
 3. Open the likely hits with `vikunja_get_task`. Shared words are a lead and no proof. Two reports are one defect when one fix would end both.
 4. If the defect is there already, add only what is new with `vikunja_comment`, and stop. If it was closed and is back, use `vikunja_resolve_bug` with `reopen` set to true and the new evidence as `resolution`.
 5. If not, call `vikunja_file_bug` once for each defect:
    - `component`: the short name of the broken part, as other bugs of that part have it.
-   - `summary`: what goes wrong and when, not a guess at the cause.
+   - `summary`: what goes wrong and when, not a guess at the cause. The title is `component: summary`, at most 120 characters.
    - `severity`: see below.
    - `found_while`: what you were doing when you found it.
    - `evidence`: what you ran, what you expected, what happened, and the version or commit. Quote the few lines that matter. Mark what you did not check.
@@ -96,4 +96,4 @@ Close only what you have evidence for: a check that failed before and passes now
 - Bug: `vikunja_resolve_bug` with `resolution`, `resolution_kind` (`fixed`, `wontfix`, `duplicate`, `notabug` or `obsolete`) and, if there is one, `pr`. For `duplicate`, pass `duplicate_of`.
 - Other task: `vikunja_complete_task` with `comment` and `pr`.
 
-If open subtasks stop you, finish or unlink them first. Do not force it. `vikunja_delete_task` is only for a task that should never have been there.
+If open subtasks stop you, finish or unlink them first. Do not force it. `vikunja_delete_task` is only for a task that should never have been there; a person can restore it from the trash for a while.

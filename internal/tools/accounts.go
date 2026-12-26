@@ -42,7 +42,7 @@ type account struct {
 
 var whoami = tool[struct{}, whoamiResult]{
 	name:        "vikunja_whoami",
-	description: `Show the person that an actor stands for, the account that writes for them, and whether the token works. board.problem says why the rules of the config file do not work.`,
+	description: `Show whom an actor stands for, the account that writes, and whether the token works.`,
 	readOnly:    true,
 	run: func(ctx context.Context, s *board.Session, _ struct{}) (whoamiResult, error) {
 		token, err := s.Actors.Token(s.Actor)

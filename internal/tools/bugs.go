@@ -70,13 +70,11 @@ type bug struct {
 }
 
 var listBugs = tool[listBugsArgs, listBugsResult]{
-	name: "vikunja_list_bugs",
-	description: `List the open bugs that can be worked on now, worst first. Blocked ones, those in progress and assessments are left out: skipped_blocked names the worst 10, skipped_total counts them. ready_only=false lists them too.
-
-severity, component and search (a text in the title) narrow the list. by_severity counts every bug that was read; by_severity_partial says that the board has more.`,
-	readOnly: true,
-	defaults: listBugsArgs{Page: 1, Limit: vikunja.PerPage, ReadyOnly: true},
-	run:      runListBugs,
+	name:        "vikunja_list_bugs",
+	description: `List open bugs ready to work on, worst first. Blocked ones, those in progress and assessments are left out (skipped_blocked names the worst 10); ready_only=false lists them too. search matches text in the title. by_severity ignores the filters; by_severity_partial: the board has more than it counts.`,
+	readOnly:    true,
+	defaults:    listBugsArgs{Page: 1, Limit: vikunja.PerPage, ReadyOnly: true},
+	run:         runListBugs,
 }
 
 func runListBugs(ctx context.Context, s *board.Session, in listBugsArgs) (listBugsResult, error) {

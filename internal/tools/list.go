@@ -57,11 +57,9 @@ type skipped struct {
 
 var listTasks = tool[listTasksArgs, listTasksResult]{
 	name: "vikunja_list_tasks",
-	description: `List tasks, in all projects or in one. blocked_by names open blockers; the description, lane, other relations and checklist are in vikunja_get_task.
+	description: `List tasks of all projects or one. vikunja_get_task has the description, lane, checklist and other relations.
 
-filter takes the syntax of Vikunja, such as "priority >= 3", and is combined with the other arguments. parent lists the subtasks of a task, also those in other projects.
-
-ready_only leaves out what nobody can take now: blocked tasks, tasks in progress, and epics and assessments unless label asks for them. skipped_blocked says why. Without project, parent or a pinned project, lane is refused and ready_only keeps tasks in progress. With parent, both see only its project.`,
+filter is Vikunja syntax, such as priority >= 3. parent lists subtasks, in any project. ready_only leaves out blocked tasks, tasks in progress, and epics and assessments unless label asks for them. Without project, parent or a pinned project, ready_only keeps tasks in progress. With parent, both lane and ready_only see only the project of the parent.`,
 	readOnly: true,
 	defaults: listTasksArgs{SortBy: "due_date", Page: 1, Limit: vikunja.PerPage},
 	run:      runListTasks,
@@ -247,11 +245,9 @@ type getTaskResult struct {
 }
 
 var getTask = tool[taskArgs, getTaskResult]{
-	name: "vikunja_get_task",
-	description: `Read one task in full, with its description, lane, relations and checklist.
-
-task_id is an identifier such as DEMO-12, or the id, which is another number than that 12. Pass updated as if_unchanged_since to vikunja_check_item or vikunja_update_task.`,
-	readOnly: true,
+	name:        "vikunja_get_task",
+	description: `Read one task in full: description, lane, relations and checklist. task_id is an identifier (DEMO-12) or the id, which is not that 12. Pass updated as if_unchanged_since to vikunja_check_item or vikunja_update_task; your own comment changes it.`,
+	readOnly:    true,
 	run: func(ctx context.Context, s *board.Session, in taskArgs) (getTaskResult, error) {
 		found, err := s.Task(ctx, in.TaskID)
 		if err != nil {
@@ -306,7 +302,7 @@ type author struct {
 
 var listComments = tool[listCommentsArgs, listCommentsResult]{
 	name:        "vikunja_list_comments",
-	description: `Read the comments of a task, oldest first. truncated says that there is another page.`,
+	description: `Read the comments of a task, oldest first.`,
 	readOnly:    true,
 	defaults:    listCommentsArgs{Page: 1, Limit: vikunja.PerPage},
 	run: func(ctx context.Context, s *board.Session, in listCommentsArgs) (listCommentsResult, error) {

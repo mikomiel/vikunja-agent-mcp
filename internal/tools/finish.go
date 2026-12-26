@@ -27,13 +27,11 @@ type completeTaskResult struct {
 }
 
 var completeTask = tool[completeTaskArgs, completeTaskResult]{
-	name: "vikunja_complete_task",
-	description: `Close a task, or open it again with done=false.
-
-comment and pr (owner/repository#7 or its address) go into a comment. With open subtasks this needs force=true. A task that repeats stays open and gets its next dates, so do not repeat a call that succeeded.`,
-	effect:   replaces,
-	defaults: completeTaskArgs{Done: true},
-	run:      runCompleteTask,
+	name:        "vikunja_complete_task",
+	description: `Close a task, or reopen it with done=false. comment and pr (owner/repository#7 or URL) go into a comment. Open subtasks need force=true. A repeating task stays open with new dates, so do not repeat a successful call.`,
+	effect:      replaces,
+	defaults:    completeTaskArgs{Done: true},
+	run:         runCompleteTask,
 }
 
 func runCompleteTask(ctx context.Context, s *board.Session, in completeTaskArgs) (completeTaskResult, error) {
@@ -143,7 +141,7 @@ type deleteTaskResult struct {
 
 var deleteTask = tool[deleteTaskArgs, deleteTaskResult]{
 	name:        "vikunja_delete_task",
-	description: `Move a task that should never have been there to the trash, where a person can restore it for a while. Needs confirm=true. Close finished work with vikunja_complete_task.`,
+	description: `Trash a task that should never have been there. Needs confirm=true. Close finished work with vikunja_complete_task.`,
 	effect:      replacesOnce,
 	run: func(ctx context.Context, s *board.Session, in deleteTaskArgs) (deleteTaskResult, error) {
 		if !in.Confirm {
@@ -171,7 +169,7 @@ type assignResult struct {
 
 var assign = tool[assignArgs, assignResult]{
 	name:        "vikunja_assign",
-	description: `Change the people of a task. mode is add, remove or set; set replaces all, and with an empty list removes all. A new person needs access to the project first.`,
+	description: `Change the people of a task. mode is add, remove or set; set replaces all, so set with an empty list removes all.`,
 	effect:      replaces, // A repeated remove can take a person whose username is spelled in another case.
 	defaults:    assignArgs{Mode: "add"},
 	run:         runAssign,

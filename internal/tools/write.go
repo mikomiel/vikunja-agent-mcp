@@ -84,12 +84,10 @@ func relate(ctx context.Context, s *board.Session, link relation) error {
 }
 
 var createTask = tool[createTaskArgs, createTaskResult]{
-	name: "vikunja_create_task",
-	description: `Create a task. checklist adds open items to its Markdown description.
-
-Without project, it goes to the pinned project or the Inbox of the person. priority is 0 to 5 (most urgent), high, or P1. parent makes it a subtask. create_project_if_missing needs the full project name.`,
-	effect: adds,
-	run:    runCreateTask,
+	name:        "vikunja_create_task",
+	description: `Create a task. checklist adds open items to the Markdown description. Without project, it goes to the pinned project or the person's Inbox. priority is 0 to 5 (most urgent), high, or P1. create_project_if_missing needs the full project name.`,
+	effect:      adds,
+	run:         runCreateTask,
 }
 
 func runCreateTask(ctx context.Context, s *board.Session, in createTaskArgs) (createTaskResult, error) {
@@ -348,7 +346,7 @@ var updateTask = tool[updateTaskArgs, updateTaskResult]{
 	name: "vikunja_update_task",
 	description: `Change a task, or up to 25 of one project alike (not title, description, project, remove_labels or if_unchanged_since). What you omit stays. description is Markdown and replaces the old one; over a checklist it needs replace_checklist=true.
 
-"none" clears a date or repeat_every. A date alone gets 09:00 in the server's zone. project moves the task. assignees replaces the people; [] changes nobody: vikunja_assign removes them. reminders and remind_before_due together replace all. labels only adds. priority is 0 to 5 (most urgent), high, or P1. if_unchanged_since, the updated that you read, refuses a task changed since, but can miss a lane move. Finish with vikunja_complete_task.`,
+"none" clears a date or repeat_every. A date alone gets 09:00 server time. project moves the task. assignees replaces the people; [] changes nobody: vikunja_assign removes them. reminders and remind_before_due together replace all. labels only adds. priority is 0 to 5 (most urgent), high, or P1. if_unchanged_since refuses a task changed since you read it, but can miss a lane move. Close with vikunja_complete_task.`,
 	effect: replaces,
 	run:    runUpdateTask,
 }
