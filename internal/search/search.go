@@ -5,7 +5,6 @@
 package search
 
 import (
-	"cmp"
 	"iter"
 	"math"
 	"slices"
@@ -103,16 +102,20 @@ func (x *Index) Shares(query string) []float64 {
 	return shares
 }
 
-// Best returns the places of the highest scores, without those that are 0.
+// Best returns the places of the highest scores, without those that are 0. Of equal ones the first comes
+// first. It does not sort all scores, because the limit is small and a board is compared once for each bug.
 func Best(scores []float64, limit int) []int {
 	var found []int
 	for i, score := range scores {
-		if score > 0 {
-			found = append(found, i)
+		at := len(found)
+		for at > 0 && scores[found[at-1]] < score {
+			at--
+		}
+		if score > 0 && at < limit {
+			found = slices.Insert(found[:min(len(found), limit-1)], at, i)
 		}
 	}
-	slices.SortStableFunc(found, func(a, b int) int { return cmp.Compare(scores[b], scores[a]) })
-	return found[:min(len(found), limit)]
+	return found
 }
 
 // Letters that Unicode does not take apart into a letter and an accent.
