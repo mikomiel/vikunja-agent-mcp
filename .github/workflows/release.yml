@@ -22,7 +22,7 @@ jobs:
       version: ${{ steps.verify.outputs.version }}
     steps:
       - id: verify
-        uses: mikomiel/merge-guard/actions/release-verify@99f827bc0f3b9b09609351eef50427e0e9c8a35d  # v0.10.0
+        uses: mikomiel/merge-guard/actions/release-verify@35aa15cb9630eb4698ac233ae2d7bfdfe3d69af6  # v0.19.0
 
   wheels:
     needs: verify
@@ -139,7 +139,7 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: mikomiel/merge-guard/actions/release-finalize@99f827bc0f3b9b09609351eef50427e0e9c8a35d  # v0.10.0
+      - uses: mikomiel/merge-guard/actions/release-finalize@35aa15cb9630eb4698ac233ae2d7bfdfe3d69af6  # v0.19.0
         with:
           pypi-project: vikunja-agent-mcp
 
