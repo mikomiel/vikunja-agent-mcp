@@ -42,6 +42,8 @@ func TestSettingsThatAreRefused(t *testing.T) {
 		{map[string]string{"VIKUNJA_TIMEOUT": "1e-10"}, "VIKUNJA_TIMEOUT"},
 		{map[string]string{"VIKUNJA_DEADLINE": "NaN"}, "VIKUNJA_DEADLINE"},
 		{map[string]string{"VIKUNJA_MCP_ADMIN_TOOLS": "maybe"}, "VIKUNJA_MCP_ADMIN_TOOLS"},
+		{map[string]string{"VIKUNJA_MCP_READ_ONLY": "maybe"}, "VIKUNJA_MCP_READ_ONLY"},
+		{map[string]string{"VIKUNJA_MCP_READ_ONLY": "true", "VIKUNJA_MCP_ADMIN_TOOLS": "true"}, "cannot both be true"},
 		{map[string]string{"VIKUNJA_MCP_TRANSPORT": "sse"}, "VIKUNJA_MCP_TRANSPORT"},
 		{map[string]string{"VIKUNJA_MCP_PORT": "70000"}, "VIKUNJA_MCP_PORT"},
 		{map[string]string{"VIKUNJA_MCP_TRANSPORT": "http", "VIKUNJA_MCP_HOST": "0.0.0.0"}, "VIKUNJA_MCP_AUTH_TOKEN"},
