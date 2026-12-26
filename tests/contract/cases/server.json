@@ -13,6 +13,26 @@
       ]
     },
     {
+      "name": "a read-only server needs only the read permissions",
+      "env": {"VIKUNJA_MCP_READ_ONLY": "true"},
+      "board": {"tasks": [
+        {"title": "importer: crash", "labels": ["bug", "P1"], "lane": "Doing", "comments": ["<p>Hello</p>"]}
+      ], "projects": [{"title": "Old", "is_archived": true}]},
+      "steps": [
+        {"tool": "vikunja_whoami", "expect": {"account": {"username": "${account}"}}},
+        {"tool": "vikunja_list_projects", "expect": {"projects": [{"title": "Demo"}]}},
+        {"tool": "vikunja_list_lanes", "args": {"project": "Demo"}, "expect": {"project_id": "${Demo}"}},
+        {"tool": "vikunja_list_tasks", "args": {"project": "Demo", "label": "bug", "lane": "Doing"}, "expect": {"tasks": [{"identifier": "DEMO-1"}]}},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"task": {"title": "importer: crash", "lane": "Doing"}}},
+        {"tool": "vikunja_get_task", "args": {"task_id": "${DEMO-1}"}, "expect": {"task": {"identifier": "DEMO-1"}}},
+        {"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1"}, "expect": {"comments": [{"comment": "Hello"}]}},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "ready_only": false}, "expect": {"count": 1}},
+        {"tool": "vikunja_find_duplicates", "args": {"project": "Demo", "title": "importer: crash"}, "expect": {"candidates": [{"identifier": "DEMO-1"}]}},
+        {"tool": "vikunja_list_tasks", "args": {"project": "${Old}"}, "expect": {"count": 0}}
+      ],
+      "after": "unchanged"
+    },
+    {
       "name": "whoami names the account and never shows the token",
       "steps": [{"tool": "vikunja_whoami", "expect": {"actor": {"$any": true}, "vikunja_username": "${me}", "display_name": {"$any": true}, "secret_key": "VIKUNJA_TOKEN", "token_source": "environment", "token_length": {"$any": true}, "projects_visible": {"$any": true}, "vikunja_url": "${vikunja}"}}]
     },

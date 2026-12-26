@@ -105,6 +105,8 @@ class Vikunja:
             return account.admin_token if case.get("admin") or change else account.token
         documented = json.loads((HERE / "permissions.json").read_text())
         sets = ["workflow", "admin"] if case.get("admin") else ["workflow"]
+        if case.get("env", {}).get("VIKUNJA_MCP_READ_ONLY") == "true":
+            sets = ["read_only"]
         names = {
             f"{group}.{one}"
             for key in sets

@@ -17,7 +17,7 @@ The server needs Vikunja 2.7.1 or later and is tested with 2.9.1. It reads envir
 | `VIKUNJA_MCP_PINNED_PROJECT` | none | Limit the tools to the tasks of this project (id, identifier or title). Labels belong to the account and not to a project, so `vikunja_manage_labels` [lists all titles](../README.md#security) |
 | `VIKUNJA_MCP_PINNED_ACTOR` | none | Act as this actor in every call |
 | `VIKUNJA_MCP_ADMIN_TOOLS` | `false` | Offer the tools that create and share projects and manage teams. `create_project_if_missing` of `vikunja_create_task` does not depend on it, but on the [token](#token-permissions) |
-| `VIKUNJA_MCP_READ_ONLY` | `false` | Offer only the eight tools that read the board. This is a defense-in-depth limit for review or triage agents; the token still needs read permission. Cannot be combined with `VIKUNJA_MCP_ADMIN_TOOLS` |
+| `VIKUNJA_MCP_READ_ONLY` | `false` | Offer only the eight tools that read the board. This is a second limit for review or triage agents: also give the server a [token that can only read](#token-permissions). Cannot be combined with `VIKUNJA_MCP_ADMIN_TOOLS` |
 | `VIKUNJA_MCP_CONFIG` | none | Path to the config file |
 | `VIKUNJA_MCP_TRANSPORT` | `stdio` | `stdio` or [`http`](http.md) |
 | `VIKUNJA_MCP_HOST` | `127.0.0.1` | Address that the HTTP server listens on |
@@ -248,7 +248,18 @@ Tick only these. The names are those of `GET /api/v1/routes`. Against Vikunja 2.
 | `tasks_labels` | `create`, `delete` |
 | `tasks_relations` | `create`, `delete` |
 
-With `VIKUNJA_MCP_ADMIN_TOOLS` turned on, add:
+With `VIKUNJA_MCP_READ_ONLY` turned on, these are enough. Then Vikunja itself refuses a write, whatever runs with the token:
+
+| Group | Permissions |
+|---|---|
+| `labels` | `read_all` |
+| `other` | `user` |
+| `projects` | `read_all`, `read_one`, `tasks_by_index`, `views_buckets_tasks` |
+| `projects_views` | `read_all` |
+| `tasks` | `read_all`, `read_one` |
+| `tasks_comments` | `read_all` |
+
+With `VIKUNJA_MCP_ADMIN_TOOLS` turned on, add to the first table:
 
 | Group | Permissions |
 |---|---|

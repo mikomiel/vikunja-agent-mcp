@@ -7,7 +7,7 @@ language passes when `run.py` passes.
 |---|---|
 | `tools.json` | The tools, their arguments (types, defaults), their hints and the fields of their results |
 | `cases/*.json` | Board before, tool calls, expected results, board after |
-| `permissions.json` | The permissions that the API token of the server needs, and those of the admin tools |
+| `permissions.json` | The permissions that the API token of the server needs, those of a read-only server, and those of the admin tools |
 | `fake_vikunja.py` | A small Vikunja over HTTP, in its own process |
 | `run.py` | The driver: seeds the board, starts the server, calls the tools, compares |
 | `measure.py` | What a tool call costs on a large board; no case and no check |
@@ -60,7 +60,7 @@ The *person* is the one a call serves: `${me}`. The *account* is the one that wr
 Each case runs twice: with a token of the person, and with a token of a bot that the person owns
 and shares the projects with. `--account user` or `--account bot` runs one of the two.
 
-The token has the permissions of `permissions.json` and no more. Vikunja gives the same 401 to a
+The token has the permissions of `permissions.json` and no more. With `VIKUNJA_MCP_READ_ONLY` in the `env` of a case, the fake gives it the set `read_only`. Vikunja gives the same 401 to a
 bad token and to one that lacks a permission, and so does the fake.
 
 Every case gets its own server process, so no case depends on what another one left in a cache.
