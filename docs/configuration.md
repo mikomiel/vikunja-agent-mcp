@@ -24,10 +24,11 @@ The server needs Vikunja 2.7.1 or later and is tested with 2.9.1. It reads envir
 | `VIKUNJA_MCP_PORT` | `8000` | Port that the HTTP server listens on |
 | `VIKUNJA_MCP_AUTH_TOKEN` | none | Token that every HTTP request must send; [required outside loopback](http.md) |
 | `VIKUNJA_MCP_AUTH_TOKEN_FILE` | none | [File with that token](#tokens-from-files), instead of `VIKUNJA_MCP_AUTH_TOKEN` |
+| `VIKUNJA_MCP_ALLOWED_HOSTS` | none | Host names, with commas between them, that a request can name in `Host` besides loopback names, for a [reverse proxy](http.md#reverse-proxy). Needs an auth token |
 
 `VIKUNJA_TIMEOUT` and `VIKUNJA_DEADLINE` take a number of seconds, such as `30` or `1.5`, or a time with its unit, such as `500ms`, `30s` or `2m`.
 
-A variable that is set but blank counts as not set. The server does not start with a blank `VIKUNJA_CA_FILE`, `VIKUNJA_MCP_PINNED_PROJECT`, `VIKUNJA_MCP_PINNED_ACTOR`, `VIKUNJA_MCP_AUTH_TOKEN` or `VIKUNJA_MCP_CONFIG`, so that a template without its value cannot switch off a limit or the rules of the board. The auth token may be blank next to `VIKUNJA_MCP_AUTH_TOKEN_FILE`, and the other way round.
+A variable that is set but blank counts as not set. The server does not start with a blank `VIKUNJA_CA_FILE`, `VIKUNJA_MCP_PINNED_PROJECT`, `VIKUNJA_MCP_PINNED_ACTOR`, `VIKUNJA_MCP_AUTH_TOKEN`, `VIKUNJA_MCP_ALLOWED_HOSTS` or `VIKUNJA_MCP_CONFIG`, so that a template without its value cannot switch off a limit or the rules of the board. The auth token may be blank next to `VIKUNJA_MCP_AUTH_TOKEN_FILE`, and the other way round.
 
 The server reads its settings, the config file, the CA file and every token once, at the start. After a change, such as a new API token, restart it.
 
@@ -212,7 +213,11 @@ The level says who has to act:
 
 A code that is not in this table is logged as `ERROR`.
 
-A failed check of [`/readyz`](http.md#health-and-readiness) writes a line with `msg="not ready"`, the `code`, the `setting` of the token and, for a 401, the `reason`. Its level is that of the code in the table, but at least `WARN`. Other lines with `level=ERROR` report a token file that gave no token at the start, a tool that crashed, or an error of the HTTP server.
+A failed check of [`/readyz`](http.md#health-and-readiness) writes a line with `msg="not ready"`, the `code`, the `setting` of the token and, for a 401, the `reason`. Its level is that of the code in the table, but at least `WARN`.
+
+An HTTP request that the server refuses for its `Host` header (403) or its token (401) writes a line with `level=WARN`, `msg="request refused"`, the first 100 characters of the `path`, and the `reason`: `invalid_host` or `unauthorized`. It holds no token and no header. For each reason there is at most one line in a second; `omitted` counts the refusals without a line since the last one.
+
+Other lines with `level=ERROR` report a token file that gave no token at the start, a tool that crashed, or an error of the HTTP server.
 
 A sample alert, as a rule of the Loki ruler. Replace the label selector with the one of your logs:
 
