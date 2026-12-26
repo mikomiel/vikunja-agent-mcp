@@ -6,7 +6,7 @@
       "difference": 71,
       "env": {"VIKUNJA_TZ": "Europe/Berlin"},
       "board": {"labels": ["docs"], "tasks": [
-        {"title": "One", "labels": ["old"], "due_date": "2031-05-01T00:00:00Z", "reminders": [{"reminder": "2031-01-01T08:00:00Z"}]},
+        {"title": "One", "due_date": "2031-05-01T00:00:00Z", "reminders": [{"reminder": "2031-01-01T08:00:00Z"}]},
         {"title": "Two", "labels": ["docs"], "assignees": ["${me}"]},
         {"title": "Three", "description": "<p>Keep me</p>", "lane": "Doing"},
         {"title": "Four", "priority": 1}
@@ -14,7 +14,7 @@
       "steps": [
         {"tool": "vikunja_update_task", "args": {
           "task_id": ["DEMO-1", "${DEMO-2}", "DEMO-3"], "due_date": "2031-05-09", "start_date": "2031-05-08T10:00:00Z", "priority": "high", "percent_done": 10,
-          "repeat_every": "1d", "clear_reminders": true, "remind_before_due": "1h", "labels": ["docs", "fresh"], "remove_labels": ["old"], "assignees": ["${other}"], "lane": "Doing"
+          "repeat_every": "1d", "clear_reminders": true, "remind_before_due": "1h", "labels": ["docs", "fresh"], "assignees": ["${other}"], "lane": "Doing"
         }, "expect": {
           "task": {"$absent": true}, "lane": {"$absent": true}, "labels": {"$absent": true}, "assignees": {"$absent": true}, "detached": {"$absent": true},
           "tasks": {"$exact": [
@@ -26,7 +26,7 @@
         }},
         {"tool": "vikunja_update_task", "args": {
           "task_id": "DEMO-1, ${DEMO-2}, DEMO-3", "due_date": "2031-05-09", "start_date": "2031-05-08T10:00:00Z", "priority": "high", "percent_done": 10,
-          "repeat_every": "1d", "clear_reminders": true, "remind_before_due": "1h", "labels": ["docs", "fresh"], "remove_labels": ["old"], "assignees": ["${other}"], "lane": "Doing"
+          "repeat_every": "1d", "clear_reminders": true, "remind_before_due": "1h", "labels": ["docs", "fresh"], "assignees": ["${other}"], "lane": "Doing"
         }, "expect": {"tasks": {"$length": 3}}}
       ],
       "after": {"tasks": {
@@ -120,6 +120,7 @@
         {"tool": "vikunja_update_task", "args": {"task_id": [1, 2], "project": "Demo"}, "error": ["for one task"]},
         {"tool": "vikunja_update_task", "args": {"task_id": [1, 2], "priority": 1, "replace_checklist": true}, "error": ["for one task"]},
         {"tool": "vikunja_update_task", "args": {"task_id": [1, 2], "priority": 1, "if_unchanged_since": "2031-01-02T03:04:05Z"}, "error": ["for one task"]},
+        {"tool": "vikunja_update_task", "args": {"task_id": [1, 2], "priority": 1, "remove_labels": ["docs"]}, "error": ["for one task"]},
         {"tool": "vikunja_update_task", "args": {"task_id": [1, 2]}, "error": ["nothing to update"]},
         {"tool": "vikunja_update_task", "args": {"task_id": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26], "priority": 1}, "error": ["26", "25"]},
         {"tool": "vikunja_update_task", "args": {"task_id": [], "priority": 1}, "error": ["task_id"]}
@@ -134,10 +135,10 @@
       "faults": [{"method": "PATCH", "path": "/tasks/\\d+", "skip": 1, "status": 403, "body": {"detail": "no write access"}}],
       "steps": [
         {"tool": "vikunja_update_task", "args": {"task_id": ["DEMO-1", "DEMO-2", "DEMO-3", "DEMO-4"], "priority": 3, "labels": ["docs"]},
-         "error": ["DEMO-2", "no write access", "Changed before it: DEMO-1", "Not reached: DEMO-3, DEMO-4"],
+         "error": ["DEMO-2", "no write access", "Finished before it: DEMO-1", "Not reached: DEMO-3, DEMO-4"],
          "expect": {
            "code": "http_403", "write": "refused", "task_id": "${DEMO-2}", "identifier": "DEMO-2", "failed_step": "task",
-           "changed": {"$exact": [{"id": "${DEMO-1}", "identifier": "DEMO-1"}]}, "not_reached": {"$exact": [{"id": "${DEMO-3}"}, {"id": "${DEMO-4}"}]}
+           "finished": {"$exact": [{"id": "${DEMO-1}", "identifier": "DEMO-1"}]}, "not_reached": {"$exact": [{"id": "${DEMO-3}"}, {"id": "${DEMO-4}"}]}
          }},
         {"tool": "vikunja_list_tasks", "args": {"project": "Demo", "label": "docs"}, "expect": {"tasks": {"$exact": [{"identifier": "DEMO-1"}]}}},
         {"tool": "vikunja_update_task", "args": {"task_id": ["DEMO-1", "DEMO-2", "DEMO-3", "DEMO-4"], "priority": 3, "labels": ["docs"]}, "expect": {"tasks": {"$length": 4}}}
@@ -153,7 +154,7 @@
       "faults": [{"method": "PUT", "path": "/projects/\\d+/views/\\d+/buckets/\\d+/tasks", "skip": 1, "status": 500, "body": {"detail": "database is locked"}}],
       "steps": [
         {"tool": "vikunja_update_task", "args": {"task_id": ["DEMO-1", "DEMO-2", "DEMO-3"], "priority": 3, "lane": "Doing"}, "error": ["DEMO-2 was changed (fields)", "database is locked"],
-         "expect": {"write": "maybe_made", "task_id": "${DEMO-2}", "failed_step": "lane", "changed": {"$exact": [{"identifier": "DEMO-1"}]}, "not_reached": {"$exact": [{"identifier": "DEMO-3"}]}}}
+         "expect": {"write": "maybe_made", "task_id": "${DEMO-2}", "failed_step": "lane", "finished": {"$exact": [{"identifier": "DEMO-1"}]}, "not_reached": {"$exact": [{"identifier": "DEMO-3"}]}}}
       ],
       "after": {"tasks": {"DEMO-1": {"priority": 3, "lane": "Doing"}, "DEMO-2": {"priority": 3, "lane": "To-Do"}, "DEMO-3": {"priority": 0, "lane": "To-Do"}}}
     },
@@ -163,7 +164,7 @@
       "faults": [{"method": "PATCH", "path": "/tasks/\\d+", "status": 403, "body": {"detail": "no write access"}}],
       "steps": [
         {"tool": "vikunja_update_task", "args": {"task_id": ["DEMO-1", "DEMO-2"], "priority": 3}, "error": ["DEMO-1", "Not reached: DEMO-2"],
-         "expect": {"write": "refused", "identifier": "DEMO-1", "task_id": {"$absent": true}, "failed_step": {"$absent": true}, "changed": {"$exact": []}, "not_reached": {"$exact": [{"identifier": "DEMO-2"}]}}}
+         "expect": {"write": "refused", "identifier": "DEMO-1", "task_id": {"$absent": true}, "failed_step": {"$absent": true}, "finished": {"$exact": []}, "not_reached": {"$exact": [{"identifier": "DEMO-2"}]}}}
       ],
       "after": "unchanged"
     },
@@ -174,7 +175,7 @@
       "faults": [{"method": "PATCH", "path": "/tasks/\\d+", "skip": 1, "delay": 1.5}],
       "steps": [
         {"tool": "vikunja_update_task", "args": {"task_id": ["DEMO-1", "DEMO-2", "DEMO-3"], "priority": 3}, "error": ["DEMO-2 was changed (fields)", "deadline"],
-         "expect": {"code": "timeout", "write": "not_sent", "failed_step": "read", "changed": {"$exact": [{"identifier": "DEMO-1"}]}, "not_reached": {"$exact": [{"identifier": "DEMO-3"}]}}}
+         "expect": {"code": "timeout", "write": "not_sent", "failed_step": "read", "finished": {"$exact": [{"identifier": "DEMO-1"}]}, "not_reached": {"$exact": [{"identifier": "DEMO-3"}]}}}
       ],
       "after": {"tasks": {"DEMO-1": {"priority": 3}, "DEMO-2": {"priority": 3}, "DEMO-3": {"priority": 0}}}
     },
@@ -185,18 +186,19 @@
       "faults": [{"method": "PATCH", "path": "/tasks/\\d+", "meanwhile": {"method": "DELETE", "path": "/tasks/${DEMO-2}/labels/${label bug}"}}],
       "steps": [
         {"tool": "vikunja_update_task", "args": {"task_id": ["DEMO-1", "DEMO-2"], "lane": "P1"}, "error": ["DEMO-2", "P_LANE_BUG_ONLY"],
-         "expect": {"code": "refused", "write": "not_sent", "failed_step": "task", "changed": {"$exact": [{"identifier": "DEMO-1"}]}}}
+         "expect": {"code": "refused", "write": "not_sent", "failed_step": "task", "finished": {"$exact": [{"identifier": "DEMO-1"}]}}}
       ],
       "after": {"tasks": {"DEMO-1": {"lane": "P1", "priority": 3}, "DEMO-2": {"lane": "To-Do", "priority": 0}}}
     },
     {
-      "name": "a repeated call for several tasks takes no label in another spelling",
-      "board": {"tasks": [{"title": "One", "labels": ["docs", "Docs"]}, {"title": "Two", "labels": ["docs"]}]},
+      "name": "a task that had the label already is finished, and the error does not say that it was changed",
+      "board": {"tasks": [{"title": "One", "labels": ["docs"]}, {"title": "Two"}]},
+      "faults": [{"method": "POST", "path": "/tasks/\\d+/labels", "status": 403, "body": {"detail": "no write access"}}],
       "steps": [
-        {"tool": "vikunja_update_task", "args": {"task_id": ["DEMO-1", "DEMO-2"], "remove_labels": ["docs"]}, "expect": {"tasks": {"$exact": [{"labels": {"$exact": ["Docs"]}}, {"labels": {"$absent": true}}]}}},
-        {"tool": "vikunja_update_task", "args": {"task_id": ["DEMO-1", "DEMO-2"], "remove_labels": ["docs"]}, "expect": {"tasks": {"$length": 2}}}
+        {"tool": "vikunja_update_task", "args": {"task_id": ["DEMO-1", "DEMO-2"], "labels": ["docs"]}, "error": ["DEMO-2", "Finished before it: DEMO-1"],
+         "expect": {"write": "refused", "finished": {"$exact": [{"identifier": "DEMO-1"}]}, "changed": {"$absent": true}}}
       ],
-      "after": {"tasks": {"DEMO-1": {"labels": {"$exact": ["Docs"]}}, "DEMO-2": {"labels": []}}}
+      "after": "unchanged"
     },
     {
       "name": "several tasks get no next dates from the lane for closed tasks, because a repeated call would move them again",

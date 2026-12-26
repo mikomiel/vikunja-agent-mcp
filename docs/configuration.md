@@ -46,11 +46,11 @@ A read that fails because of the network, a timeout or HTTP 429, 502, 503 or 504
 
 `vikunja_update_task` takes one task in `task_id`, or a list with up to 25 entries to change them all in the same way. A task that is in the list twice, by its id and by its identifier, counts once. With several tasks:
 
-- `title`, `description`, `project`, `replace_checklist` and `if_unchanged_since` are refused.
+- `title`, `description`, `project`, `remove_labels`, `replace_checklist` and `if_unchanged_since` are refused. A title in `remove_labels` can mean another label for each task, so take labels away one task at a time.
 - The server reads and checks every task before the first write: the pinned project, the labels, the lane, the people and open subtasks. If one task fails a check, no task changes and the error names it.
-- Then it changes one task after the other, and checks each again just before its own write, because somebody else can change a task in between. Lanes, people and labels are read once for the call. A change by somebody else after the last check is not seen.
-- It stops at the first failure. `changed` lists the tasks before it, and `not_reached` those after it. `task_id`, `failed_step` and `write` are about the task where it stopped: `failed_step` is `task` when no step of that task is known to be done, and there is no `task_id` when no part of the call is known to be done. If the deadline passes in the middle, the error says the same.
-- The same call again is safe, but `+3d` and similar dates count from the time of each call. So that it stays safe, a title in `remove_labels` means one label for all tasks, the one with exactly this title if there is one, and a lane that closes tasks refuses a task that repeats.
+- Then it changes one task after the other, and checks each again just before its own write, because somebody else can change a task in between. People and labels are read once for the call, and so are lanes when all tasks are in one project. A change by somebody else after the last check is not seen.
+- It stops at the first failure. `finished` lists the tasks before it, which now have what you asked for, also when nothing had to change. `not_reached` lists those after it. `task_id`, `failed_step` and `write` are about the task where it stopped: `failed_step` is `task` when no step of that task is known to be done, and there is no `task_id` when no part of the call is known to be done. If the deadline passes in the middle, the error says the same.
+- The same call again is safe, but `+3d` and similar dates count from the time of each call. So that it stays safe, a lane that closes tasks refuses a task that repeats.
 - `tasks` in the answer has a short row for each task and leaves out empty fields.
 
 Each task takes three reads and its writes, so a new due date for 25 tasks takes about 100 requests. With a slow Vikunja, or one with a rate limit, name fewer tasks.

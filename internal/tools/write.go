@@ -346,7 +346,7 @@ const maxTasks = 25
 
 var updateTask = tool[updateTaskArgs, updateTaskResult]{
 	name: "vikunja_update_task",
-	description: `Change a task, or up to 25 alike (not title, description, project or if_unchanged_since). What you omit stays. description is Markdown and replaces the old one; over a checklist it needs replace_checklist=true.
+	description: `Change a task, or up to 25 alike (not title, description, project, remove_labels or if_unchanged_since). What you omit stays. description is Markdown and replaces the old one; over a checklist it needs replace_checklist=true.
 
 "none" clears a date or repeat_every. A date without a time gets 09:00 in the server's zone. project moves the task. assignees replaces the people; an empty list changes nobody: vikunja_assign removes them. reminders and remind_before_due together replace all. labels only adds. priority is 0 to 5 (most urgent), high, or P1. if_unchanged_since, the updated that you read, refuses a task changed since, but can miss a lane move. Finish with vikunja_complete_task.`,
 	effect: replaces,
@@ -379,7 +379,7 @@ func updateSeveral(ctx context.Context, s *board.Session, in updateTaskArgs, bod
 	if len(in.TaskID) > maxTasks {
 		return result, fmt.Errorf("task_id has %d entries, and one call changes at most %d tasks", len(in.TaskID), maxTasks)
 	}
-	if in.Title != nil || in.Description != nil || in.Project != nil || bool(in.ReplaceChecklist) || in.Since != nil {
+	if in.Title != nil || in.Description != nil || in.Project != nil || bool(in.ReplaceChecklist) || in.Since != nil || len(list(in.RemoveLabels)) > 0 {
 		return result, errOneTask
 	}
 	var tasks []vikunja.Task
@@ -417,9 +417,9 @@ func stoppedAt(tasks []vikunja.Task, at int, err error) error {
 		}
 		return refs, strings.Join(words, ", ")
 	}
-	changed, before := names(tasks[:at])
+	finished, before := names(tasks[:at])
 	missing, after := names(tasks[at+1:])
-	fields := map[string]any{"identifier": tasks[at].Identifier, "changed": changed, "not_reached": missing}
+	fields := map[string]any{"identifier": tasks[at].Identifier, "finished": finished, "not_reached": missing}
 	if half, ok := errors.AsType[*partialError](err); ok {
 		maps.Copy(fields, half.fields)
 	} else if at > 0 {
@@ -427,7 +427,7 @@ func stoppedAt(tasks []vikunja.Task, at int, err error) error {
 	}
 	err = fmt.Errorf("stopped at %s: %w", tasks[at].Identifier, err)
 	if before != "" {
-		err = fmt.Errorf("%w. Changed before it: %s", err, before)
+		err = fmt.Errorf("%w. Finished before it: %s", err, before)
 	}
 	if after != "" {
 		err = fmt.Errorf("%w. Not reached: %s. Call again for these", err, after)
@@ -482,18 +482,10 @@ func planUpdate(ctx context.Context, s *board.Session, in updateTaskArgs, body c
 		description := richtext.WriteOver(current.Description, *in.Description)
 		plan.body.Description = &description
 	}
-	added, removed, among := list(in.Labels), list(in.RemoveLabels), current.Labels
-	if in.several() && len(removed) > 0 {
-		// A title means the same label for every task, and still does when the call is repeated: a task
-		// that lost docs then keeps Docs.
-		var err error
-		if among, err = s.KnownLabels(ctx, removed...); err != nil {
-			return plan, err
-		}
-	}
+	added, removed := list(in.Labels), list(in.RemoveLabels)
 	leaving := map[int64]bool{}
 	for _, title := range removed {
-		for _, one := range board.LabelsLike(among, title) {
+		for _, one := range board.LabelsLike(current.Labels, title) {
 			leaving[one.ID] = true
 		}
 	}

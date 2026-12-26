@@ -148,7 +148,7 @@ var (
 	errNoTitle  = errors.New("title is required and cannot be empty")
 	errReminder = errors.New("reminders takes dates. To remove the reminders of a task, use vikunja_update_task with clear_reminders=true")
 	errPercent  = errors.New("percent_done must be between 0 and 100")
-	errOneTask  = errors.New("title, description, project, replace_checklist and if_unchanged_since are for one task: leave them out, or make one call for each task")
+	errOneTask  = errors.New("title, description, project, remove_labels, replace_checklist and if_unchanged_since are for one task: leave them out, or make one call for each task")
 	errRepeats  = board.Fail(board.Refused, "the task repeats, so this lane gives it its next dates instead of closing it, and a repeated call would do that again. "+
 		"Close it with vikunja_complete_task")
 	errVersion  = errors.New("if_unchanged_since is blank: pass the updated that vikunja_get_task returned")
