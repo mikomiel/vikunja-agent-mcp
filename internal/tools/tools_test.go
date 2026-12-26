@@ -373,3 +373,43 @@ func TestDefinitionsStaySmall(t *testing.T) {
 		}
 	}
 }
+
+func TestReadOnlyModeExposesOnlyReadTools(t *testing.T) {
+	session := logged(t, nil, slog.DiscardHandler, http.NotFound, func(s *config.Settings) {
+		s.ReadOnlyTools = true
+	})
+	listed, err := session.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := make([]string, 0, len(listed.Tools))
+	for _, tool := range listed.Tools {
+		got = append(got, tool.Name)
+		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
+			t.Errorf("%s is not marked read-only", tool.Name)
+		}
+	}
+	slices.Sort(got)
+	want := []string{
+		"vikunja_find_duplicates",
+		"vikunja_get_task",
+		"vikunja_list_bugs",
+		"vikunja_list_comments",
+		"vikunja_list_lanes",
+		"vikunja_list_projects",
+		"vikunja_list_tasks",
+		"vikunja_whoami",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("read-only tools: got %v, want %v", got, want)
+	}
+
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{
+		Name:      "vikunja_create_task",
+		Arguments: map[string]any{"title": "must not be callable"},
+	})
+	if err == nil && !result.IsError {
+		t.Fatal("a write tool was callable in read-only mode")
+	}
+}
