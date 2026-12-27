@@ -123,14 +123,11 @@ func TestClaimReadsAgainWhenACommentArrivesDuringTheRead(t *testing.T) {
 	}
 }
 
-// Without a kanban view, only the assignee shows that the one who had a claim has taken it up again.
-func TestClaimIsGivenUpWhenTheReplacedOneComesBack(t *testing.T) {
+// Somebody can release a claim while its call is still assigning. The call then undoes what it did.
+func TestClaimReleasedMidwayIsUndone(t *testing.T) {
 	var mu sync.Mutex
 	var written []string
-	comment := func(id int, body string, made time.Time) string {
-		return fmt.Sprintf(`{"id":%d,"comment":%q,"created":%q,"author":{"id":1,"username":"alex"}}`,
-			id, body, made.UTC().Format(time.RFC3339))
-	}
+	var assigned, removed bool
 	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -148,16 +145,29 @@ func TestClaimIsGivenUpWhenTheReplacedOneComesBack(t *testing.T) {
 			}
 			written = append(written, sent.Comment)
 			w.WriteHeader(http.StatusCreated)
-			fmt.Fprint(w, comment(len(written)+1, sent.Comment, time.Now()))
-		case r.Method != http.MethodGet:
-			t.Errorf("%s %s was sent", r.Method, r.URL.Path)
+			fmt.Fprint(w, `{"id":1}`)
+		case r.Method == http.MethodPost:
+			assigned = true
+			w.WriteHeader(http.StatusCreated)
+			fmt.Fprint(w, `{"user_id":1}`)
+		case r.Method == http.MethodDelete:
+			removed = true
+			w.WriteHeader(http.StatusNoContent)
 		default:
-			rows := []string{comment(1, fmt.Sprintf(claimForm, "demo-agent"), time.Now().Add(-time.Hour))}
-			for at, body := range written {
-				rows = append(rows, comment(at+2, body, time.Now()))
+			rows := []string{}
+			for _, body := range written {
+				rows = append(rows, body)
+				if assigned { // Released while the account was being assigned.
+					ref := body[strings.LastIndex(body, "Reference: ")+len("Reference: "):][:12]
+					rows = append(rows, "<h3>Release</h3><p>This ends the claim with the reference "+ref+"</p>")
+				}
+			}
+			for at, body := range rows {
+				rows[at] = fmt.Sprintf(`{"id":%d,"comment":%q,"created":%q,"author":{"id":1,"username":"alex"}}`,
+					at+1, body, time.Now().UTC().Format(time.RFC3339))
 			}
 			assignees := ""
-			if len(written) > 0 { // The first one has assigned the account meanwhile.
+			if assigned && !removed {
 				assignees = `{"id":1,"username":"alex"}`
 			}
 			fmt.Fprintf(w, `{"id":7,"identifier":"DEMO-1","comment_count":%d,"comments":[%s],"assignees":[%s]}`,
@@ -165,15 +175,14 @@ func TestClaimIsGivenUpWhenTheReplacedOneComesBack(t *testing.T) {
 		}
 	})
 	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_claim_task",
-		Arguments: map[string]any{"task_id": 7, "worker": "second-agent"}})
+		Arguments: map[string]any{"task_id": 7, "worker": "demo-agent"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	said := result.Content[0].(*mcp.TextContent).Text
 	mu.Lock()
 	defer mu.Unlock()
-	if !result.IsError || !strings.Contains(said, "demo-agent took DEMO-1 up again") ||
-		len(written) != 2 || !strings.Contains(written[1], "gives up") {
-		t.Errorf("got %s after writing %q", said, written)
+	if !result.IsError || !strings.Contains(said, "does not hold any more: it was released") || !removed {
+		t.Errorf("got %s, and removed=%t", said, removed)
 	}
 }

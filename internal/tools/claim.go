@@ -23,9 +23,12 @@ import (
 
 const maxWorker = 80
 
-func claimHTML(worker, ref string, old *claim) string {
+func claimHTML(worker, ref string, old, own *claim) string {
 	body := fmt.Sprintf("<h3>Claim</h3><p>%s takes this task. Reference: %s</p>", html.EscapeString(worker), ref)
-	if old != nil {
+	switch {
+	case own != nil:
+		body += "<p>It continues the claim with the reference " + own.ref + "</p>"
+	case old != nil:
 		body += fmt.Sprintf("<p>It replaces a claim that %s left over. Reference: %s</p>", html.EscapeString(old.worker), old.ref)
 	}
 	return body
@@ -149,9 +152,13 @@ func runClaimTask(ctx context.Context, s *board.Session, in claimTaskArgs) (clai
 		return none, err
 	}
 	if ref == "" {
-		return c.take(ctx, current, known.holder, worker)
+		return c.take(ctx, current, known.holder, nil, worker)
 	}
 	mine := known.byRef[ref]
+	if mine != nil {
+		mine = known.latest(mine)
+		ref, c.ref = mine.ref, mine.ref
+	}
 	switch {
 	case mine == nil:
 		return none, board.Fail(board.NotFound, "%s has no claim with this claim_id. To claim it, leave claim_id out", current.Identifier)
@@ -207,9 +214,9 @@ type claiming struct {
 	me     vikunja.User
 	lane   *board.Lane // For work in progress. Nil without a kanban view.
 	back   int64       // The lane that this call took the task from.
-	ref    string
+	ref    string      // Of the claim that this call writes or releases.
+	kept   string      // Of the claim that a repeat started from.
 	made   []string
-	step   string // The one that Vikunja refused.
 	advice string // What to do after a failure in the middle, when it is not to repeat the call.
 }
 
@@ -252,23 +259,36 @@ func (c *claiming) obstacle(ctx context.Context, task vikunja.Task, lane string)
 	return nil
 }
 
-// take makes a new claim. holder is the claim that nobody ended.
-func (c *claiming) take(ctx context.Context, before vikunja.Task, holder *claim, worker string) (claimTaskResult, error) {
+// laneToCheck is the lane that can keep this call from the task. Who repeats a claim is the one who can
+// be working in the lane for work in progress.
+func (c *claiming) laneToCheck(task vikunja.Task) string {
+	if lane := laneTitle(task); c.kept == "" || !c.InProgress(lane) {
+		return lane
+	}
+	return ""
+}
+
+// take makes a new claim. holder is the claim that nobody ended, and own the one that this call repeats.
+func (c *claiming) take(ctx context.Context, before vikunja.Task, holder, own *claim, worker string) (claimTaskResult, error) {
 	var none claimTaskResult
-	if holder != nil && holder.inForce(c.Session, before) {
+	if holder != nil && holder != own && holder.inForce(c.Session, before) {
 		return none, heldBy(holder, board.Fail(board.Conflict, "%s has %s since %s, with the account %s. If that is you, pass the claim_id of the claim",
 			holder.worker, before.Identifier, holder.comment.Created, holder.account().Username))
 	}
-	if err := c.obstacle(ctx, before, laneTitle(before)); err != nil {
+	if own != nil {
+		c.kept = own.ref
+	}
+	if err := c.obstacle(ctx, before, c.laneToCheck(before)); err != nil {
 		return none, err
 	}
 	c.ref = strings.ToLower(rand.Text()[:12]) // Known before the write, so that a lost answer does not lose it.
-	if _, err := c.CommentHTML(ctx, before.ID, claimHTML(worker, c.ref, holder)); err != nil {
+	if _, err := c.CommentHTML(ctx, before.ID, claimHTML(worker, c.ref, holder, own)); err != nil {
 		if step, _ := c.Outcome(); step == vikunja.MaybeMade {
-			if holder != nil {
-				return none, c.withdraw(ctx, before, err)
+			advice := "If the claim was made, the same call with this claim_id goes on with it"
+			if own != nil {
+				advice += ". If it is not found, your earlier claim_id still works"
 			}
-			err = &partialError{fmt.Errorf("%w. If the claim was made, the same call with this claim_id goes on with it", err),
+			err = &partialError{fmt.Errorf("%w. %s", err, advice),
 				map[string]any{"claim_id": c.ref}}
 		}
 		return none, err
@@ -281,20 +301,13 @@ func (c *claiming) take(ctx context.Context, before vikunja.Task, holder *claim,
 		err = &vikunja.Error{Kind: vikunja.Incomplete, Message: "the comments do not show the new claim"}
 	}
 	if err != nil {
-		if holder != nil {
-			return none, c.withdraw(ctx, before, err)
-		}
 		return none, c.stopped(before, "read", err)
 	}
 	if mine.ended != "" {
 		return none, c.lose(ctx, current, known.holder)
 	}
 	// The task came with the comments, so this also sees what changed since the first read.
-	err = c.obstacle(ctx, current, laneTitle(current))
-	// Without a lane, obstacle does not see that the one who had the replaced claim has taken it up again.
-	if err == nil && mine.over != nil && mine.over.inForce(c.Session, current) {
-		err = board.Fail(board.Conflict, "%s took %s up again meanwhile", mine.over.worker, before.Identifier)
-	}
+	err = c.obstacle(ctx, current, c.laneToCheck(current))
 	if err == nil {
 		current, err = c.finish(ctx, current, before.Assignees)
 	}
@@ -308,22 +321,10 @@ func (c *claiming) take(ctx context.Context, before vikunja.Task, holder *claim,
 		return none, err
 	}
 	result := c.result(current, mine)
-	if holder != nil {
+	if holder != nil && holder != own {
 		result.Replaced = holder.show()
 	}
 	return result, nil
-}
-
-// withdraw gives up a claim that replaces another one and could not be checked. A repeat would not do the
-// check, and the one who had the task can have taken it up again.
-func (c *claiming) withdraw(ctx context.Context, task vikunja.Task, why error) error {
-	c.Step()
-	if _, err := c.CommentHTML(ctx, task.ID, endHTML("gives up", c.ref)); err != nil {
-		return &partialError{fmt.Errorf("%w. The claim could not be checked, and giving it up failed: %v. "+
-			"End it with this claim_id and release=true, and claim again", why, err), map[string]any{"claim_id": c.ref}}
-	}
-	return &partialError{fmt.Errorf("%w. The claim was to replace another one and could not be checked, "+
-		"so it was given up: claim again", why), nil}
 }
 
 // giveUp ends a new claim that does not stand, and undoes what the call changed.
@@ -340,6 +341,10 @@ func (c *claiming) giveUp(ctx context.Context, task vikunja.Task, why error) err
 		return undoFailed(why, err)
 	}
 	c.Step()
+	if c.kept != "" {
+		return &partialError{fmt.Errorf("the repeat did not go through: %w. Your earlier claim still holds: repeat with this "+
+			"claim_id, or give the task back with release=true", why), map[string]any{"claim_id": c.kept}}
+	}
 	return &partialError{fmt.Errorf("the claim was given up again: %w", why), nil}
 }
 
@@ -364,23 +369,21 @@ func (c *claiming) lose(ctx context.Context, task vikunja.Task, winner *claim) e
 	return heldBy(winner, board.Fail(board.Conflict, "%s was claimed first by %s. This claim was given up%s", task.Identifier, name, left))
 }
 
-// resume repeats a claim that holds.
+// resume repeats a claim that holds. When the task has to change for it, that takes a new claim: somebody
+// else can be replacing this one, and the order of the comments says which of the two was first.
 func (c *claiming) resume(ctx context.Context, current vikunja.Task, mine *claim) (claimTaskResult, error) {
-	switch lane := laneTitle(current); {
+	lane := laneTitle(current)
+	switch {
 	case current.Done:
 		return claimTaskResult{}, board.Fail(board.Refused, "%s is done", current.Identifier)
 	case c.NotReady(lane) && !c.InProgress(lane):
 		result := c.result(current, mine)
 		result.Note = fmt.Sprintf("The task has moved on to the lane %s, so nothing was changed.", lane)
 		return result, nil
-	case len(current.Assignees) > 0 && !has(current, c.me.ID):
-		return claimTaskResult{}, c.obstacle(ctx, current, "")
+	case has(current, c.me.ID) && (c.lane == nil || c.InProgress(lane)):
+		return c.result(current, mine), nil
 	}
-	current, err := c.finish(ctx, current, current.Assignees)
-	if _, named := err.(*partialError); !named {
-		err = c.stopped(current, cmp.Or(c.step, "check"), err)
-	}
-	return c.result(current, mine), err
+	return c.take(ctx, current, mine, mine, mine.worker)
 }
 
 // finish assigns the account and moves the task, unless that is done, and reads what is there then. An
@@ -438,7 +441,6 @@ const alreadyAssigned = 4021
 // denied leaves the error of a step that Vikunja refused as it is, because a repeat would not help.
 func (c *claiming) denied(task vikunja.Task, step string, err error) error {
 	if outcome, _ := c.Outcome(); outcome == vikunja.Denied {
-		c.step = step
 		return err
 	}
 	return c.stopped(task, step, err)
@@ -459,16 +461,7 @@ func (c *claiming) lost(ctx context.Context, task vikunja.Task, known claims) er
 		}
 		c.Step()
 	}
-	named := heldBy(known.holder, err)
-	// The claim that replaced this one can still be given up, and then this one counts again.
-	if failed, ok := named.(*partialError); ok && known.byRef[c.ref] != nil && known.byRef[c.ref].ended == claimReplaced {
-		failed.cause = fmt.Errorf("%w. If the other claim is given up, this one counts again: repeat the call with this claim_id to see", err)
-		if failed.fields == nil {
-			failed.fields = map[string]any{}
-		}
-		failed.fields["claim_id"] = c.ref
-	}
-	return named
+	return heldBy(known.holder, err)
 }
 
 // undo takes back the lane and the assignee, as far as this call changed them.

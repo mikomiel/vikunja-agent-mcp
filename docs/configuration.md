@@ -80,7 +80,7 @@ Vikunja sends the oldest 50 comments with a task. For a longer history the serve
 
 A claim is a comment that says who works on a task, so that two agents do not work on the same one. The server counts only a comment in one of these whole forms, whoever wrote it: a heading, and then the paragraph. In a quotation, a list or a code block it does not count. A reference is 12 characters from `a` to `z` and `2` to `7`.
 
-- "Claim", then "demo-agent takes this task. Reference: abcdefgh2345". A second paragraph can say "It replaces a claim that old-agent left over. Reference: abcdefgh2346".
+- "Claim", then "demo-agent takes this task. Reference: abcdefgh2345". A second paragraph can say "It replaces a claim that old-agent left over. Reference: abcdefgh2346". Or it says "It continues the claim with the reference abcdefgh2346", when the same worker repeated its call.
 - "Release", then "This ends the claim with the reference abcdefgh2345".
 - "Release", then "This gives up the claim with the reference abcdefgh2345". The claim that it had replaced counts again.
 
@@ -99,14 +99,16 @@ A claim is an agreement and no lock. It blocks no writes, and people and other t
 
 The answer has `claim_id`, the reference of the claim. The one who has the task passes it back:
 
-- A repeat with `claim_id` does only what is missing, for example after an error. It does not check again whether the task is blocked, an epic or an unconfirmed finding. A task that has moved on to a lane of `lanes.blocking` stays there. List the lanes that come after the work there, such as "Review": from any other lane, a repeat moves the task back to `lanes.in_progress`.
+- A repeat with `claim_id` does only what is missing, for example after an error. When the account is assigned and the task is in `lanes.in_progress`, nothing is missing. When the task has to change, the repeat makes a new claim that replaces the old one, with all the checks of a claim but the one for the lane for work in progress. The comment says "It continues the claim with the reference …", and the answer has a new `claim_id`. The older one still works, so a lost answer does no harm. So a repeat and another agent that replaces the old claim are two claims, and the first comment wins. A task that has moved on to a lane of `lanes.blocking` stays there. List the lanes that come after the work there, such as "Review": from any other lane, a repeat moves the task back to `lanes.in_progress`.
 - `release: true` gives the task back. A bug goes to the lane of its severity, if the board has one, and another task to the default lane of the view. The priority stays. The account is taken off the task, also when it was assigned before the claim. A task that is closed or that is assigned only to others keeps its lane and its people, and one that is not in `lanes.in_progress` keeps its lane.
 
 `claim_id` is no secret, because the comment shows it. It only guards against mistakes. An error states it when the claim was made or may have been made.
 
 The call is refused for a task that is done, blocked, an epic, an unconfirmed finding or in a lane of `lanes.blocking`, that is assigned only to others, that somebody else has claimed (`held_by` says who), or that is in `lanes.in_progress` without a claim that counts, because a person can be working on it. When two claims come at the same moment, the first comment wins. The other call gives up its own claim, changes nothing else and names the winner. A new claim is also given up, and what the call changed is undone, when Vikunja refuses the move or the assignment, or when somebody else changes the task meanwhile.
 
-A claim that does not count any more is left over. The next claim replaces it and says so in its comment. When such a claim cannot be checked after its comment, such as after a lost answer, it is given up at once.
+Without a kanban view only the assignee shows who works: when somebody else assigns the shared account during a call, a claim that replaces a left-over one can still go through.
+
+A claim that does not count any more is left over. The next claim replaces it and says so in its comment.
 
 A claim never expires, and there is no way to take one over yet. The claim of an agent that crashed stays until somebody moves the task out of `lanes.in_progress`. Take its account off the task too, if another account is to claim it.
 

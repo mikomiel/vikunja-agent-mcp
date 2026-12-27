@@ -18,7 +18,7 @@ const claimGrace = time.Minute
 // A claim and its end are ordinary comments. Only this whole form counts, as the reader sees it.
 var (
 	claimText = regexp.MustCompile(`^Claim\n+(.+) takes this task\. Reference: ([a-z2-7]{12})` +
-		`(?:\n+It replaces a claim that .+ left over\. Reference: ([a-z2-7]{12}))?$`)
+		`(?:\n+(?:It replaces a claim that .+ left over\. Reference:|(It continues the claim with the reference)) ([a-z2-7]{12}))?$`)
 	releaseText = regexp.MustCompile(`^Release\n+This (ends|gives up) the claim with the reference ([a-z2-7]{12})\.?$`)
 )
 
@@ -33,6 +33,7 @@ const (
 // claim is a comment that takes a task. Its reference guards against mistakes and is no secret.
 type claim struct {
 	worker, ref, replaces string
+	continues             bool // The same worker repeated its call.
 	comment               vikunja.Comment
 	ended                 string // Why it does not hold, or nothing.
 	over                  *claim // The one that it replaced.
@@ -45,7 +46,7 @@ func readRecord(stored string) (made *claim, ref, ended string) {
 	}
 	shown := strings.Join(richtext.HeadedParagraphs(stored), "\n")
 	if parts := claimText.FindStringSubmatch(shown); parts != nil {
-		return &claim{worker: parts[1], ref: parts[2], replaces: parts[3]}, "", ""
+		return &claim{worker: parts[1], ref: parts[2], replaces: parts[4], continues: parts[3] != ""}, "", ""
 	}
 	if parts := releaseText.FindStringSubmatch(shown); parts != nil {
 		return nil, parts[2], map[string]string{"ends": claimReleased, "gives up": claimGivenUp}[parts[1]]
@@ -93,6 +94,20 @@ func (c *claims) add(made *claim) {
 		old.ended, made.over = claimReplaced, old
 	}
 	c.holder = made
+}
+
+// latest returns the claim that goes on with mine: its worker repeated a call, which made a new claim.
+// So the claim_id of an answer that got lost is not needed.
+func (c *claims) latest(mine *claim) *claim {
+	for one := c.holder; one != nil && one.continues && one.over != nil; one = one.over {
+		if one.account().ID != one.over.account().ID {
+			break
+		}
+		if one.over == mine {
+			return c.holder
+		}
+	}
+	return mine
 }
 
 // inForce reports whether somebody still works under a claim that nobody ended. Otherwise it is left over.
