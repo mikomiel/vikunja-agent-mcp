@@ -63,6 +63,19 @@ A task that repeats stays open after `vikunja_complete_task` and gets its next d
 
 The server connects to `VIKUNJA_URL` directly: it ignores proxy variables and does not follow redirects. If Vikunja answers only through a redirect, set the final address.
 
+### Handoffs
+
+`vikunja_comment` with `kind` set to `handoff` writes an ordinary comment that people can read too: the heading "Handoff", then `next` under "Next", `where` under "Where", `not_checked` under "Not checked" and `comment` under "Done", last, so that a cut takes the history first. An empty part is left out. `next` must not be blank, and `next`, `not_checked` and `where` are refused without `kind`.
+
+A comment is a handoff when it starts with a heading "Handoff", whoever wrote it. `comments` in the answer of `vikunja_get_task` has:
+
+- `total`: how many comments the task has. It is missing when that is not known.
+- `handoff`: the newest one, with `id`, `author`, `created`, and its `text` as Markdown. After 4,000 characters the text is cut, and `truncated` is true.
+- `newer`: how many comments came after it.
+- `partial`: not all comments were read, so a handoff can be missing. `unread` says why when a read failed, such as for a token without the permission `tasks_comments.read_all`.
+
+Vikunja sends the oldest 50 comments with a task. For a longer history the server makes one more request, for the newest 50. When the comments cannot come with the task, such as for a history that is too large or too slow to arrive in half the time of the call, the server asks for the newest 50 alone. With more than 100 comments, or more than 50 when they cannot come with the task, a handoff that is not among the newest 50 is not found, and `partial` is true: read `vikunja_list_comments` then. The oldest second of those 50 does not count either, because Vikunja sorts by the second only and a newer comment of it can be missing.
+
 ## Private certificate authority
 
 When the certificate of Vikunja comes from an authority of your own, such as the local one of Caddy or mkcert, set `VIKUNJA_CA_FILE` to a PEM file with the certificate of that authority. The file can hold several certificates, at most 1 MiB. They count in addition to the authorities that the host trusts. The server does not start when the file cannot be read, is too large or holds no certificate. The check of certificates cannot be turned off.

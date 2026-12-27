@@ -73,6 +73,10 @@ type Task struct {
 	Related     map[string][]Task `json:"related_tasks"`
 	// Buckets is only there when the read asked for `expand=buckets`.
 	Buckets []Bucket `json:"buckets"`
+	// Comments has the oldest comments at most, and only for `expand=comments`.
+	Comments []Comment `json:"comments"`
+	// CommentCount is only there for `expand=comment_count`.
+	CommentCount *int `json:"comment_count"`
 }
 
 type Comment struct {

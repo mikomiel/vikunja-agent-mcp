@@ -242,14 +242,15 @@ type getTaskResult struct {
 	Checklist         []richtext.Item      `json:"checklist,omitempty"`
 	ChecklistProgress string               `json:"checklist_progress,omitempty"`
 	Updated           string               `json:"updated,omitempty"`
+	Comments          commentSummary       `json:"comments"`
 }
 
 var getTask = tool[taskArgs, getTaskResult]{
 	name:        "vikunja_get_task",
-	description: `Read one task in full: description, lane, relations and checklist. task_id is an identifier (DEMO-12) or the id, which is not that 12. Pass updated as if_unchanged_since to vikunja_check_item or vikunja_update_task; your own comment changes it.`,
+	description: `Read one task in full: description, lane, relations, checklist and last handoff. task_id is an identifier (DEMO-12) or the id, which is not that 12. Pass updated as if_unchanged_since to vikunja_check_item or vikunja_update_task; your own comment changes it.`,
 	readOnly:    true,
 	run: func(ctx context.Context, s *board.Session, in taskArgs) (getTaskResult, error) {
-		found, err := s.Task(ctx, in.TaskID)
+		found, unread, err := readWithComments(ctx, s, in.TaskID)
 		if err != nil {
 			return getTaskResult{}, err
 		}
@@ -268,6 +269,7 @@ var getTask = tool[taskArgs, getTaskResult]{
 		if items := richtext.Checklist(found.Description); len(items) > 0 {
 			result.Checklist, result.ChecklistProgress = items, richtext.Progress(items)
 		}
+		result.Comments = summarize(ctx, s, found, unread)
 		return result, nil
 	},
 }

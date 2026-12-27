@@ -301,8 +301,13 @@ func (s *Session) Move(ctx context.Context, taskID int64, lane Lane) error {
 
 // Comment writes a comment in Markdown and returns its id.
 func (s *Session) Comment(ctx context.Context, taskID int64, markdown string) (int64, error) {
+	return s.CommentHTML(ctx, taskID, richtext.ToHTML(markdown))
+}
+
+// CommentHTML adds a comment that is HTML already, and returns its id.
+func (s *Session) CommentHTML(ctx context.Context, taskID int64, body string) (int64, error) {
 	var made vikunja.Comment
-	err := s.Write(ctx, vikunja.CreateComment.With(taskID), map[string]string{"comment": richtext.ToHTML(markdown)}, &made)
+	err := s.Write(ctx, vikunja.CreateComment.With(taskID), map[string]string{"comment": body}, &made)
 	return made.ID, err
 }
 

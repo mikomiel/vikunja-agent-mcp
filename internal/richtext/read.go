@@ -84,6 +84,54 @@ func ToMarkdown(document string) string {
 	return joined(r.escape("", whole, ""))
 }
 
+// plainMarks are the elements beyond marks that only format words.
+var plainMarks = map[string]bool{"a": true, "code": true, "span": true, "u": true}
+
+// formats reports whether an element only formats words.
+func formats(name string) bool { return marks[name] != "" || plainMarks[name] }
+
+// FirstHeading returns the words of the heading that a stored text starts with. It returns nothing for a
+// text that starts in another way, or whose heading holds more than formatted words, such as a mention or
+// an image. Empty paragraphs and headings before it do not count, as in ToMarkdown.
+func FirstHeading(document string) string {
+	z := html.NewTokenizer(strings.NewReader(document))
+	var b strings.Builder
+	var hidden hiding
+	inside := false
+	for kind := z.Next(); kind != html.ErrorToken; kind = z.Next() {
+		token := z.Token()
+		if hidden.hides(z, kind, token) {
+			continue
+		}
+		heading := slices.Contains(headings, token.Data)
+		opens := kind == html.StartTagToken || kind == html.SelfClosingTagToken
+		switch {
+		case kind == html.TextToken && inside:
+			b.WriteString(token.Data)
+		case kind == html.TextToken && strings.TrimSpace(token.Data) != "":
+			return ""
+		case opens && !inside:
+			switch {
+			case heading:
+				inside = true
+			case token.Data != "p" && token.Data != "div" && token.Data != "br" && !formats(token.Data):
+				return ""
+			}
+		case inside && (heading && (kind == html.EndTagToken || opens)):
+			if title := strings.TrimSpace(b.String()); title != "" {
+				return title
+			}
+			inside = opens
+			b.Reset()
+		case inside && (blockTags[token.Data] || token.Data == "br"):
+			b.WriteByte(' ')
+		case inside && opens && !formats(token.Data):
+			return ""
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
 // plain returns the text of a document, with a line break at the edge of each
 // block. Mentions and the names of images are text too.
 func plain(document string) string {

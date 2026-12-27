@@ -165,6 +165,8 @@ The cost: it is a second process to install and update, and it does not cover ev
 | Board | `vikunja_whoami`, `vikunja_list_projects`, `vikunja_list_lanes`, `vikunja_move_task`, `vikunja_manage_labels` |
 | Administration, off unless `VIKUNJA_MCP_ADMIN_TOOLS` is on | `vikunja_create_project`, `vikunja_share_project`, `vikunja_manage_team` |
 
+To hand work over, an agent calls `vikunja_comment` with `kind` set to `handoff`. The next one gets the newest [handoff](docs/configuration.md#handoffs) with `vikunja_get_task`.
+
 Set `VIKUNJA_MCP_READ_ONLY=true` to expose only the board-reading tools to a review or triage agent, and give it a [token that can only read](docs/configuration.md#token-permissions). It cannot be combined with `VIKUNJA_MCP_ADMIN_TOOLS`.
 
 ## Documentation

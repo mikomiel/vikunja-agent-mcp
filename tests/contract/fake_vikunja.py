@@ -383,7 +383,21 @@ class Vikunja:
                 for (task_id, _), bucket in self.in_bucket.items()
                 if task_id == task["id"]
             ]
+        if "comments" in query.get("expand", []):  # The oldest 50 only, never the newest.
+            if rows := self.comments_of(task["id"])[:MAX_PER_PAGE]:
+                shown["comments"] = rows
+        if "comment_count" in query.get("expand", []):
+            shown["comment_count"] = len(self.comments_of(task["id"]))
         return shown
+
+    def comments_of(self, task_id: int) -> list[dict[str, Any]]:
+        """Oldest first, by the time in seconds."""
+        rows = [dict(one) for one in self.comments.values() if one["task_id"] == task_id]
+        rows.sort(key=lambda one: one["id"], reverse=True)
+        rows.sort(key=lambda one: one["created"])  # Vikunja promises no order within a second.
+        for row in rows:
+            del row["task_id"]
+        return rows
 
     def show_bucket(self, bucket_id: int) -> dict[str, Any]:
         count = sum(at == bucket_id for at in self.in_bucket.values())
@@ -821,14 +835,9 @@ class Vikunja:
 
     @route("GET", "/tasks/{task}/comments", "tasks_comments.read_all")
     def list_comments(self, user: Any, query: Any, body: Any, task: str) -> Any:
-        number = self.task(user, task)["id"]
-        rows = [dict(one) for one in self.comments.values() if one["task_id"] == number]
-        rows.sort(key=lambda one: one["id"], reverse=True)
-        rows.sort(key=lambda one: one["created"])  # Vikunja promises no order within a second.
+        rows = self.comments_of(self.task(user, task)["id"])
         if query.get("order_by") == ["desc"]:
             rows.reverse()
-        for row in rows:
-            del row["task_id"]
         return page_of(rows, query)
 
     @route("POST", "/tasks/{task}/comments", "tasks_comments.create")
