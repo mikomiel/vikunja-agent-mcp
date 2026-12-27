@@ -95,7 +95,7 @@ A claim is an agreement and no lock. It blocks no writes, and people and other t
 
 #### Taking a task
 
-`vikunja_claim_task` writes a claim, assigns the account of the call, and moves the task to `lanes.in_progress`. It reads all comments of the task first, and refuses when it cannot, such as with more than about 2,000. `worker` is one line that says who works, such as the name of a session: several agents can share one account. Without a kanban view there is no lane, and the answer says so. A board with a kanban view needs that lane, or the call is refused.
+`vikunja_claim_task` writes a claim, assigns the account of the call, and moves the task to `lanes.in_progress`. It reads all comments of the task first, and refuses when it cannot, such as with more than about 2,000. A claim that takes a task over that number cannot be released with this tool: move the task out of `lanes.in_progress` yourself. `worker` is one line that says who works, such as the name of a session: several agents can share one account. Without a kanban view there is no lane, and the answer says so. A board with a kanban view needs that lane, or the call is refused.
 
 The answer has `claim_id`, the reference of the claim. The one who has the task passes it back:
 

@@ -148,6 +148,11 @@ func runClaimTask(ctx context.Context, s *board.Session, in claimTaskArgs) (clai
 	if err != nil {
 		return none, err
 	}
+	if c.lane != nil && !c.InProgress(laneTitle(current)) { // The claim will move it there.
+		if err := s.CheckLane(ctx, *c.lane, board.HasLabel(board.Titles(current.Labels), s.Policy.Labels.Bug)); err != nil {
+			return none, err
+		}
+	}
 	if ref == "" {
 		return c.take(ctx, current, known.holder, worker)
 	}
@@ -281,6 +286,10 @@ func (c *claiming) take(ctx context.Context, before vikunja.Task, holder *claim,
 	}
 	// The task came with the comments, so this also sees what changed since the first read.
 	err = c.obstacle(ctx, current, laneTitle(current))
+	// Without a lane, obstacle does not see that the one who had the replaced claim has taken it up again.
+	if err == nil && mine.over != nil && mine.over.inForce(c.Session, current) {
+		err = board.Fail(board.Conflict, "%s took %s up again meanwhile", mine.over.worker, before.Identifier)
+	}
 	if err == nil {
 		current, err = c.finish(ctx, current, before.Assignees)
 	}
@@ -505,8 +514,17 @@ func (c *claiming) readyLane(ctx context.Context, task vikunja.Task) (lane board
 	err = board.Fail(board.NotFound, "no severity")
 	if board.HasLabel(board.Titles(task.Labels), c.Policy.Labels.Bug) {
 		for name, severity := range c.Policy.Severities {
-			if severity.Priority == task.Priority {
-				lane, err = c.PolicyLane(ctx, task.ProjectID, cmp.Or(severity.Lane, name))
+			if severity.Priority != task.Priority {
+				continue
+			}
+			// The lane that the config names, or else one with the name of the severity.
+			for _, title := range []string{cmp.Or(severity.Lane, name), name} {
+				if lane, err = c.PolicyLane(ctx, task.ProjectID, title); codeOf(err) != board.NotFound {
+					break
+				}
+			}
+			if codeOf(err) != board.NotFound {
+				break
 			}
 		}
 	}

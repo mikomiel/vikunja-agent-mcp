@@ -164,6 +164,22 @@
       "after": "unchanged"
     },
     {
+      "name": "a task that is no bug is not claimed into the lane of a severity",
+      "config": ["project = 'Demo'", "[lanes]", "severity_needs_bug = true", "[severities.P1]", "priority = 3", "lane = 'Doing'"],
+      "board": {"tasks": [{"title": "Idea"}]},
+      "steps": [{"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "demo-agent"}, "error": ["P_LANE_BUG_ONLY"], "expect": {"write": "not_sent"}}],
+      "after": "unchanged"
+    },
+    {
+      "name": "a released bug finds the lane with the name of its severity",
+      "config": ["project = 'Demo'", "[severities.P1]", "priority = 3", "lane = 'Urgent'"],
+      "board": {"lanes": ["P1"], "tasks": [{"title": "demo: it fails", "labels": ["bug"], "priority": 3}]},
+      "steps": [
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "demo-agent"}, "save": "mine"},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "release": true}, "expect": {"task": {"lane": "P1"}}}
+      ]
+    },
+    {
       "name": "without a kanban view a claim is the comment and the assignee",
       "board": {"tasks": [{"title": "Work"}]},
       "faults": [

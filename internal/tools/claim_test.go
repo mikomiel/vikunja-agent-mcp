@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -119,5 +120,60 @@ func TestClaimReadsAgainWhenACommentArrivesDuringTheRead(t *testing.T) {
 	})
 	if code != "conflict" || worker != "demo-agent" {
 		t.Errorf("got %q held by %q (%s)", code, worker, said)
+	}
+}
+
+// Without a kanban view, only the assignee shows that the one who had a claim has taken it up again.
+func TestClaimIsGivenUpWhenTheReplacedOneComesBack(t *testing.T) {
+	var mu sync.Mutex
+	var written []string
+	comment := func(id int, body string, made time.Time) string {
+		return fmt.Sprintf(`{"id":%d,"comment":%q,"created":%q,"author":{"id":1,"username":"alex"}}`,
+			id, body, made.UTC().Format(time.RFC3339))
+	}
+	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/user"):
+			fmt.Fprint(w, `{"id":1,"username":"alex"}`)
+		case strings.HasSuffix(r.URL.Path, "/views"):
+			fmt.Fprint(w, `{"items":[],"page":1,"per_page":50,"total":0,"total_pages":0}`)
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/comments"):
+			var sent struct {
+				Comment string `json:"comment"`
+			}
+			if err := json.UnmarshalRead(r.Body, &sent); err != nil {
+				t.Error(err)
+			}
+			written = append(written, sent.Comment)
+			w.WriteHeader(http.StatusCreated)
+			fmt.Fprint(w, comment(len(written)+1, sent.Comment, time.Now()))
+		case r.Method != http.MethodGet:
+			t.Errorf("%s %s was sent", r.Method, r.URL.Path)
+		default:
+			rows := []string{comment(1, fmt.Sprintf(claimForm, "demo-agent"), time.Now().Add(-time.Hour))}
+			for at, body := range written {
+				rows = append(rows, comment(at+2, body, time.Now()))
+			}
+			assignees := ""
+			if len(written) > 0 { // The first one has assigned the account meanwhile.
+				assignees = `{"id":1,"username":"alex"}`
+			}
+			fmt.Fprintf(w, `{"id":7,"identifier":"DEMO-1","comment_count":%d,"comments":[%s],"assignees":[%s]}`,
+				len(rows), strings.Join(rows, ","), assignees)
+		}
+	})
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_claim_task",
+		Arguments: map[string]any{"task_id": 7, "worker": "second-agent"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := result.Content[0].(*mcp.TextContent).Text
+	mu.Lock()
+	defer mu.Unlock()
+	if !result.IsError || !strings.Contains(said, "demo-agent took DEMO-1 up again") ||
+		len(written) != 2 || !strings.Contains(written[1], "gives up") {
+		t.Errorf("got %s after writing %q", said, written)
 	}
 }
