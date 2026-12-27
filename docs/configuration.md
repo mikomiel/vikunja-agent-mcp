@@ -74,7 +74,7 @@ A comment is a handoff when it starts with a heading "Handoff", whoever wrote it
 - `newer`: how many comments came after it.
 - `partial`: not all comments were read, so a handoff can be missing. `unread` says why when a read failed, such as for a token without the permission `tasks_comments.read_all`.
 
-Vikunja sends the oldest 50 comments with a task. For a longer history the server makes one more request, for the newest 50. When the comments cannot come with the task, such as for a history that is too large, the server asks for the newest 50 alone. With more than 100 comments, a handoff that is not among the newest 50 is not found, and `partial` is true: read `vikunja_list_comments` then.
+Vikunja sends the oldest 50 comments with a task. For a longer history the server makes one more request, for the newest 50. When the comments cannot come with the task, such as for a history that is too large, the server asks for the newest 50 alone. With more than 100 comments, a handoff that is not among the newest 50 is not found, and `partial` is true: read `vikunja_list_comments` then. The oldest second of those 50 does not count either, because Vikunja sorts by the second only and a newer comment of it can be missing.
 
 ## Private certificate authority
 

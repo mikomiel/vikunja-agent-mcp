@@ -120,12 +120,12 @@ func summarize(ctx context.Context, s *board.Session, task vikunja.Task, unread 
 		both = slices.CompactFunc(both, func(a, b vikunja.Comment) bool { return a.ID == b.ID })
 		// With a gap between the two, only the newest ones say which handoff is the last.
 		if rows = both; len(both) < total {
-			rows, result.Partial = newest.Rows, true
+			rows, result.Partial = wholeSeconds(newest.Rows), true
 		}
 	}
 	slices.SortFunc(rows, func(a, b vikunja.Comment) int { return cmp.Compare(a.ID, b.ID) })
 	for i, one := range slices.Backward(rows) {
-		if richtext.FirstHeading(one.Comment) != handoffTitle {
+		if !isHandoff(one.Comment) {
 			continue
 		}
 		shown, newer := showComment(one), len(rows)-1-i
@@ -137,4 +137,22 @@ func summarize(ctx context.Context, s *board.Session, task vikunja.Task, unread 
 		break
 	}
 	return result
+}
+
+// wholeSeconds drops from the newest page its oldest second. Vikunja sorts by the second only, so the
+// page can have one comment of it and miss a newer one.
+func wholeSeconds(page []vikunja.Comment) []vikunja.Comment {
+	if len(page) == 0 {
+		return page
+	}
+	first := slices.MinFunc(page, func(a, b vikunja.Comment) int { return cmp.Compare(a.ID, b.ID) }).Created
+	return slices.DeleteFunc(slices.Clone(page), func(one vikunja.Comment) bool { return one.Created == first })
+}
+
+// isHandoff reports whether a stored comment reads as one that starts with the heading of a handoff,
+// with nothing else in that heading. It goes by the Markdown, which is what the reader gets to see.
+func isHandoff(comment string) bool {
+	line, _, _ := strings.Cut(richtext.ToMarkdown(comment), "\n")
+	rest := strings.TrimLeft(line, "#")
+	return rest != line && rest == " "+handoffTitle
 }

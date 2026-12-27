@@ -11,6 +11,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// The comments sharedSecond and the one after it of a thread have the same time.
+const sharedSecond = 81
+
 // thread answers for a task with the comments 1 to total. The task brings the oldest 50 of them, and
 // the list the newest 50. The comment with the id handoffAt is a handoff.
 func thread(total, handoffAt int, listStatus int) http.HandlerFunc {
@@ -21,7 +24,12 @@ func thread(total, handoffAt int, listStatus int) http.HandlerFunc {
 			if id == handoffAt {
 				body = "<h3>Handoff</h3><h3>Next</h3><p>ship it</p>"
 			}
-			all = append(all, fmt.Sprintf(`{"id":%d,"comment":%q,"author":{"id":1,"username":"alex"}}`, id, body))
+			second := id
+			if id == sharedSecond+1 {
+				second = sharedSecond
+			}
+			all = append(all, fmt.Sprintf(`{"id":%d,"comment":%q,"created":"2026-01-01T10:%02d:%02dZ","author":{"id":1,"username":"alex"}}`,
+				id, body, second/60, second%60))
 		}
 		return strings.Join(all, ",")
 	}
@@ -79,6 +87,9 @@ func TestGetTaskFindsTheNewestHandoff(t *testing.T) {
 		"both reads together have all":     {70, 3, 0, `{"handoff":3,"newer":67,"total":70}`},
 		"a gap, and the handoff after it":  {130, 100, 0, `{"handoff":100,"newer":30,"partial":true,"total":130}`},
 		"a gap, and the handoff before it": {130, 3, 0, `{"partial":true,"total":130}`},
+		// A newer one of the same second can be missing from the page, so none of that second counts.
+		"a gap, and a shared first second": {130, sharedSecond, 0, `{"partial":true,"total":130}`},
+		"a gap, and the second after it":   {130, sharedSecond + 2, 0, `{"handoff":83,"newer":47,"partial":true,"total":130}`},
 		"the newest ones cannot be read":   {70, 3, http.StatusTeapot, `{"partial":true,"total":70,"unread":"reading the comments failed: http_418"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -195,6 +206,30 @@ func TestCommentRefusesHalfAHandoff(t *testing.T) {
 		arguments["task_id"], arguments["comment"] = 7, "Done"
 		if text := refusal(t, session, "vikunja_comment", arguments); !strings.Contains(text, want) {
 			t.Errorf("%q is missing in %s", want, text)
+		}
+	}
+}
+
+// Only a heading "Handoff" and nothing more in it starts a handoff, as the reader sees the comment.
+func TestGetTaskRecognisesAHandoff(t *testing.T) {
+	for comment, found := range map[string]bool{
+		"<h3>Handoff</h3><p>x</p>":                                      true,
+		"<p></p><p><br></p><h3>Handoff</h3>":                            true,
+		"<h1> Handoff </h1>":                                            true,
+		"<h3>Handoff notes</h3>":                                        false,
+		`<h3>Handoff <mention-user data-id="alex"></mention-user></h3>`: false,
+		`<h3>Handoff <img src="a.png" alt="a"></h3>`:                    false,
+		"<h3><script>Handoff</script></h3><p>x</p>":                     false,
+		"<p>Handoff</p>":                                                false,
+		"<p>### Handoff</p>":                                            false,
+		"<p>Note</p><h3>Handoff</h3>":                                   false,
+		"<blockquote><h3>Handoff</h3></blockquote>":                     false,
+	} {
+		got := commentsOf(t, func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprintf(w, `{"id":7,"comment_count":1,"comments":[{"id":1,"comment":%q}]}`, comment)
+		})
+		if strings.Contains(got, `"handoff"`) != found {
+			t.Errorf("%s: got %s", comment, got)
 		}
 	}
 }

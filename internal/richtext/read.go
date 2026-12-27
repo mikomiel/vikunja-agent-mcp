@@ -84,36 +84,6 @@ func ToMarkdown(document string) string {
 	return joined(r.escape("", whole, ""))
 }
 
-// FirstHeading returns the text of the heading that a stored text starts with, and nothing for a text
-// that starts in another way. Empty paragraphs before it do not count, as in ToMarkdown.
-func FirstHeading(document string) string {
-	z := html.NewTokenizer(strings.NewReader(document))
-	var b strings.Builder
-	var hidden hiding
-	inside := false
-	for kind := z.Next(); kind != html.ErrorToken; kind = z.Next() {
-		token := z.Token()
-		if hidden.hides(z, kind, token) {
-			continue
-		}
-		heading := slices.Contains(headings, token.Data)
-		switch {
-		case kind == html.TextToken && inside:
-			b.WriteString(token.Data)
-		case kind == html.TextToken && strings.TrimSpace(token.Data) != "":
-			return ""
-		case kind == html.StartTagToken && !inside && token.Data != "p" && token.Data != "div" && token.Data != "br":
-			if !heading {
-				return ""
-			}
-			inside = true
-		case inside && (kind == html.EndTagToken && heading || kind == html.StartTagToken && blockTags[token.Data]):
-			return strings.TrimSpace(b.String())
-		}
-	}
-	return strings.TrimSpace(b.String())
-}
-
 // plain returns the text of a document, with a line break at the edge of each
 // block. Mentions and the names of images are text too.
 func plain(document string) string {
