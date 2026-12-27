@@ -91,6 +91,15 @@ func foldClaims(comments []vikunja.Comment) claims {
 				continue
 			}
 			one.ended = ended
+			if ended == claimGivenUp && one == one.first.now {
+				prev := one.over
+				for prev != nil && prev.ended == claimGivenUp {
+					prev = prev.over
+				}
+				if prev != nil && prev.first == one.first {
+					one.first.now = prev
+				}
+			}
 			if one == found.holder {
 				found.holder = nil
 				// A claim that did not go through leaves things as they were before it.
@@ -99,10 +108,7 @@ func foldClaims(comments []vikunja.Comment) claims {
 					old = old.over
 				}
 				if ended == claimGivenUp && old != nil && old.ended == claimReplaced {
-					old.ended, found.holder = "", old
-					if one.first == old.first {
-						one.first.now = old
-					}
+					old.ended, found.holder, old.first.now = "", old, old
 				}
 			}
 		}
@@ -110,15 +116,16 @@ func foldClaims(comments []vikunja.Comment) claims {
 	return found
 }
 
-// newestUntil is when the last of these comments was written or changed, leaving out what came later than
-// until. So an edit of an old comment does not change what a later claim was written after.
+// newestUntil is when the last of these comments was written or changed. A lower id was committed before
+// until, so its created time always counts; updated leaves out edits that came later than until.
 func newestUntil(comments []vikunja.Comment, until string) (newest time.Time) {
 	end, _ := time.Parse(time.RFC3339, until)
 	for _, comment := range comments {
-		for _, stamp := range []string{comment.Created, comment.Updated} {
-			if at, _ := time.Parse(time.RFC3339, stamp); at.After(newest) && !at.After(end) {
-				newest = at
-			}
+		if at, _ := time.Parse(time.RFC3339, comment.Created); at.After(newest) {
+			newest = at
+		}
+		if at, _ := time.Parse(time.RFC3339, comment.Updated); at.After(newest) && !at.After(end) {
+			newest = at
 		}
 	}
 	return newest

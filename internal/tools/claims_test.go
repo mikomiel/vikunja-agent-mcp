@@ -6,8 +6,12 @@ import (
 	"html"
 	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const claimForm = "<h3>Claim</h3><p>%s takes this task. Reference: abcdefgh2345</p>"
@@ -96,15 +100,208 @@ func TestWhichClaimHolds(t *testing.T) {
 		"b>a c>a":     "b",
 		// Both of two that replaced one another are given up.
 		"a b>a c>b ~b ~c": "a",
+		// A continuation and the claim that replaced it are both given up.
+		"a b+a c>b ~b ~c": "a",
+		"a b+a c>b ~c ~b": "a",
 	} {
 		t.Run(history, func(t *testing.T) {
 			var newestFirst []string
 			for short := range strings.FieldsSeq(history) {
-				newestFirst = append([]string{record(short)}, newestFirst...)
+				var body string
+				if name, old, cont := strings.Cut(short, "+"); cont {
+					body = fmt.Sprintf("<h3>Claim</h3><p>%s takes this task. Reference: abcdefgh234%s</p><p>It continues the claim with the reference abcdefgh234%s</p>",
+						name, name, old)
+				} else {
+					body = record(short)
+				}
+				newestFirst = append([]string{body}, newestFirst...)
 			}
 			if got := claimant(t, newestFirst...); got != want {
 				t.Errorf("%q has the task, want %q", got, want)
 			}
 		})
 	}
+}
+
+// A continuation followed by a replacing claim that are both given up must restore A as releasable.
+func TestFoldClaimsContinuationRollbackAllowsRelease(t *testing.T) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	rows := []string{
+		fmt.Sprintf(`{"id":1,"comment":%q,"created":%q,"author":{"id":1,"username":"alex"}}`,
+			"<h3>Claim</h3><p>a takes this task. Reference: abcdefgh234a</p>", now),
+		fmt.Sprintf(`{"id":2,"comment":%q,"created":%q,"author":{"id":1,"username":"alex"}}`,
+			"<h3>Claim</h3><p>a takes this task. Reference: abcdefgh234b</p><p>It continues the claim with the reference abcdefgh234a</p>", now),
+		fmt.Sprintf(`{"id":3,"comment":%q,"created":%q,"author":{"id":1,"username":"alex"}}`,
+			"<h3>Claim</h3><p>c takes this task. Reference: abcdefgh234c</p><p>It replaces a claim that a left over. Reference: abcdefgh234b</p>", now),
+		fmt.Sprintf(`{"id":4,"comment":%q,"created":%q,"author":{"id":1,"username":"alex"}}`,
+			"<h3>Release</h3><p>This gives up the claim with the reference abcdefgh234b</p>", now),
+		fmt.Sprintf(`{"id":5,"comment":%q,"created":%q,"author":{"id":1,"username":"alex"}}`,
+			"<h3>Release</h3><p>This gives up the claim with the reference abcdefgh234c</p>", now),
+	}
+	var ended atomic.Bool
+	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/user"):
+			fmt.Fprint(w, `{"id":1,"username":"alex"}`)
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/comments"):
+			var body struct {
+				Comment string `json:"comment"`
+			}
+			if err := json.UnmarshalRead(r.Body, &body); err != nil {
+				t.Error(err)
+			}
+			if strings.Contains(body.Comment, "This ends the claim with the reference abcdefgh234a") {
+				ended.Store(true)
+			}
+			w.WriteHeader(http.StatusCreated)
+			fmt.Fprint(w, `{"id":6}`)
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			fmt.Fprintf(w, `{"id":7,"identifier":"DEMO-1","project_id":3,"assignees":[{"id":1,"username":"alex"}],"comment_count":%d,"comments":[%s]}`,
+				len(rows), strings.Join(rows, ","))
+		}
+	})
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_claim_task",
+		Arguments: map[string]any{"task_id": 7, "claim_id": "abcdefgh234a", "release": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.IsError || !ended.Load() {
+		t.Fatalf("got %s, ended=%t, want released claim a", result.Content[0].(*mcp.TextContent).Text, ended.Load())
+	}
+}
+
+// A lane move from Doing to a ready lane between the first read and the takeover comment aborts the takeover.
+func TestTakeoverGivenUpOnInterveningLaneMove(t *testing.T) {
+	old := time.Now().UTC().Add(-48 * time.Hour).Format(time.RFC3339)
+	var mu sync.Mutex
+	var reads int
+	var comments []string
+	var moved, gaveUp bool
+	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/user"):
+			fmt.Fprint(w, `{"id":2,"username":"bot"}`)
+		case strings.HasSuffix(r.URL.Path, "/views"):
+			fmt.Fprint(w, `{"items":[{"id":10,"view_kind":"kanban","default_bucket_id":1,"done_bucket_id":3}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+		case strings.HasSuffix(r.URL.Path, "/buckets/tasks"):
+			fmt.Fprint(w, `{"items":[{"id":1,"title":"To-Do","project_view_id":10,"tasks":[]},{"id":2,"title":"Doing","project_view_id":10,"tasks":[]}]}`)
+		case r.Method == http.MethodPut:
+			moved = true
+			fmt.Fprint(w, `{"task_id":7,"bucket_id":2}`)
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/comments"):
+			var body struct {
+				Comment string `json:"comment"`
+			}
+			if err := json.UnmarshalRead(r.Body, &body); err != nil {
+				t.Error(err)
+			}
+			if strings.Contains(body.Comment, "This gives up") {
+				gaveUp = true
+			}
+			comments = append(comments, body.Comment)
+			w.WriteHeader(http.StatusCreated)
+			fmt.Fprintf(w, `{"id":%d}`, len(comments)+1)
+		default:
+			reads++
+			bucket := `{"id":2,"title":"Doing","project_view_id":10,"count":1}`
+			if reads >= 3 { // After the takeover comment: somebody moved the task back to To-Do.
+				bucket = `{"id":1,"title":"To-Do","project_view_id":10,"count":1}`
+			}
+			all := []string{fmt.Sprintf(`{"id":1,"comment":%q,"created":%q,"author":{"id":1,"username":"alex"}}`, fmt.Sprintf(claimForm, "demo-agent"), old)}
+			for i, c := range comments {
+				all = append(all, fmt.Sprintf(`{"id":%d,"comment":%q,"created":%q,"author":{"id":2,"username":"bot"}}`, i+2, c, time.Now().UTC().Format(time.RFC3339)))
+			}
+			fmt.Fprintf(w, `{"id":7,"identifier":"DEMO-1","project_id":3,"updated":%q,"buckets":[%s],"assignees":[{"id":1,"username":"alex"}],"comment_count":%d,"comments":[%s]}`,
+				old, bucket, len(all), strings.Join(all, ","))
+		}
+	})
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_claim_task",
+		Arguments: map[string]any{"task_id": 7, "worker": "second-agent", "take_over": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := result.Content[0].(*mcp.TextContent).Text
+	mu.Lock()
+	defer mu.Unlock()
+	if !result.IsError || !strings.Contains(said, "meanwhile") || !gaveUp || moved {
+		t.Fatalf("got %s, gaveUp=%t, moved=%t", said, gaveUp, moved)
+	}
+}
+
+// An edit to a related task must not abort a takeover, and an unparseable updated time must not print 0001-01-01.
+func TestTakeoverIgnoresRelatedUpdateAndBadTimestamp(t *testing.T) {
+	old := time.Now().UTC().Add(-48 * time.Hour).Format(time.RFC3339)
+	t.Run("related task updated", func(t *testing.T) {
+		var mu sync.Mutex
+		var reads int
+		var comments []string
+		session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/user"):
+				fmt.Fprint(w, `{"id":1,"username":"alex"}`)
+			case strings.HasSuffix(r.URL.Path, "/views"):
+				fmt.Fprint(w, `{"items":[{"id":10,"view_kind":"kanban","default_bucket_id":1,"done_bucket_id":3}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+			case strings.HasSuffix(r.URL.Path, "/buckets/tasks"):
+				fmt.Fprint(w, `{"items":[{"id":1,"title":"To-Do","project_view_id":10,"tasks":[]},{"id":2,"title":"Doing","project_view_id":10,"tasks":[]}]}`)
+			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/comments"):
+				var body struct {
+					Comment string `json:"comment"`
+				}
+				if err := json.UnmarshalRead(r.Body, &body); err != nil {
+					t.Error(err)
+				}
+				comments = append(comments, body.Comment)
+				w.WriteHeader(http.StatusCreated)
+				fmt.Fprintf(w, `{"id":%d}`, len(comments)+1)
+			default:
+				reads++
+				relUpdated := old
+				if reads >= 3 {
+					relUpdated = time.Now().UTC().Format(time.RFC3339)
+				}
+				all := []string{fmt.Sprintf(`{"id":1,"comment":%q,"created":%q,"author":{"id":1,"username":"alex"}}`, fmt.Sprintf(claimForm, "demo-agent"), old)}
+				for i, c := range comments {
+					all = append(all, fmt.Sprintf(`{"id":%d,"comment":%q,"created":%q,"author":{"id":1,"username":"alex"}}`, i+2, c, time.Now().UTC().Format(time.RFC3339)))
+				}
+				fmt.Fprintf(w, `{"id":7,"identifier":"DEMO-1","project_id":3,"updated":%q,"buckets":[{"id":2,"title":"Doing","project_view_id":10,"count":%d}],"assignees":[{"id":1,"username":"alex"}],"related_tasks":{"parenttask":[{"id":9,"updated":%q}]},"comment_count":%d,"comments":[%s]}`,
+					old, reads, relUpdated, len(all), strings.Join(all, ","))
+			}
+		})
+		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_claim_task",
+			Arguments: map[string]any{"task_id": 7, "worker": "second-agent", "take_over": true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.IsError {
+			t.Fatalf("unexpected error: %s", result.Content[0].(*mcp.TextContent).Text)
+		}
+	})
+	t.Run("unparseable updated", func(t *testing.T) {
+		session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/user"):
+				fmt.Fprint(w, `{"id":1,"username":"alex"}`)
+			case strings.HasSuffix(r.URL.Path, "/views"):
+				fmt.Fprint(w, `{"items":[],"page":1,"per_page":50,"total":0,"total_pages":0}`)
+			default:
+				fmt.Fprintf(w, `{"id":7,"identifier":"DEMO-1","project_id":3,"updated":"not-a-date","assignees":[{"id":1,"username":"alex"}],"comment_count":1,"comments":[{"id":1,"comment":%q,"created":%q,"author":{"id":1,"username":"alex"}}]}`,
+					fmt.Sprintf(claimForm, "demo-agent"), old)
+			}
+		})
+		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_claim_task",
+			Arguments: map[string]any{"task_id": 7, "worker": "second-agent", "take_over": true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		said := result.Content[0].(*mcp.TextContent).Text
+		if !result.IsError || strings.Contains(said, "0001-01-01") || !strings.Contains(said, "did not state when") {
+			t.Fatalf("got %s", said)
+		}
+	})
 }

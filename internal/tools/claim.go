@@ -180,7 +180,7 @@ func runClaimTask(ctx context.Context, s *board.Session, in claimTaskArgs) (clai
 			err = fmt.Errorf("%w. To claim it again, leave claim_id out", err)
 		}
 		return none, heldBy(known.holder, err)
-	case mine.first.takesOver && mine.first.early(c.Policy.Claims.QuietAfter):
+	case mine == mine.first && mine.first.takesOver && mine.first.early(c.Policy.Claims.QuietAfter):
 		// The call that wrote it stopped before it could see this and give it up.
 		return none, c.giveUp(ctx, current, meanwhile(current))
 	case bool(in.Release):
@@ -315,15 +315,16 @@ func (c *claiming) mayTake(ctx context.Context, task vikunja.Task, known claims)
 	if c.repeat || !c.takeOver {
 		return other
 	}
-	last, err := time.Parse(time.RFC3339, task.Updated)
+	last, parseErr := time.Parse(time.RFC3339, task.Updated)
 	if known.newest.After(last) {
 		last = known.newest
 	}
-	quiet := err == nil && c.Now().Sub(last) >= c.Policy.Claims.QuietAfter
+	quiet := parseErr == nil && c.Now().Sub(last) >= c.Policy.Claims.QuietAfter
 	if asked && quiet {
 		c.from = holder
 		return other
 	}
+	var err error
 	if c.takeOver = false; held {
 		err = board.Fail(board.Conflict, "%s has %s since %s, with the account %s. If that is you, pass the claim_id of the claim",
 			holder.worker, task.Identifier, holder.comment.Created, holder.account().Username)
@@ -332,6 +333,8 @@ func (c *claiming) mayTake(ctx context.Context, task vikunja.Task, known claims)
 	}
 	switch {
 	case other != nil: // Then no takeover would help.
+	case asked && parseErr != nil:
+		err = fmt.Errorf("%w. It cannot be taken over yet: Vikunja did not state when the task was last changed", err)
 	case asked:
 		err = fmt.Errorf("%w. It cannot be taken over yet: that takes %s without a change or a comment, and the last was at %s",
 			err, c.Policy.Claims.QuietAfter, last.Format(time.RFC3339))
@@ -407,11 +410,46 @@ func meanwhile(task vikunja.Task) error {
 	return board.Fail(board.Conflict, "somebody wrote a comment on %s or changed it meanwhile", task.Identifier)
 }
 
+// bucketID is the lane id of a task read alone, or 0 when none is known.
+func bucketID(task vikunja.Task) int64 {
+	if len(task.Buckets) == 0 {
+		return 0
+	}
+	return task.Buckets[0].ID
+}
+
+// relatedIDs reduces related tasks to their relation kinds and ids, so changes on other tasks do not look
+// like an edit of this one.
+func relatedIDs(related map[string][]vikunja.Task) map[string][]int64 {
+	if len(related) == 0 {
+		return nil
+	}
+	out := make(map[string][]int64, len(related))
+	for kind, tasks := range related {
+		if len(tasks) == 0 {
+			continue
+		}
+		ids := make([]int64, len(tasks))
+		for i, one := range tasks {
+			ids[i] = one.ID
+		}
+		slices.Sort(ids)
+		out[kind] = ids
+	}
+	return out
+}
+
 // edited reports whether the task itself differs between two reads. A new comment changes `updated` too,
 // so that says nothing.
 func edited(before, after vikunja.Task) bool {
+	if bucketID(before) != bucketID(after) {
+		return true
+	}
+	if !maps.EqualFunc(relatedIDs(before.Related), relatedIDs(after.Related), slices.Equal) {
+		return true
+	}
 	for _, task := range []*vikunja.Task{&before, &after} {
-		task.Updated, task.Comments, task.CommentCount, task.Buckets = "", nil, nil, nil
+		task.Updated, task.Comments, task.CommentCount, task.Buckets, task.Related = "", nil, nil, nil, nil
 	}
 	return !reflect.DeepEqual(before, after)
 }
@@ -433,8 +471,12 @@ func (c *claiming) takeOff(ctx context.Context, task vikunja.Task) (vikunja.Task
 
 // giveUp ends a new claim that does not stand, and undoes what the call changed.
 func (c *claiming) giveUp(ctx context.Context, task vikunja.Task, why error) error {
-	c.advice = "The claim is still there. To end it, call again with this claim_id and release=true. That also moves " +
-		"the task out of the lane for work in progress and takes the account off, so read the task first"
+	if len(c.made) == 0 {
+		c.advice = "The claim is still there. To end it, call again with this claim_id and release=true"
+	} else {
+		c.advice = "The claim is still there. To end it, call again with this claim_id and release=true. That also moves " +
+			"the task out of the lane for work in progress and takes the account off, so read the task first"
+	}
 	err := c.undo(ctx, task)
 	if err == nil {
 		c.Step()
@@ -443,7 +485,13 @@ func (c *claiming) giveUp(ctx context.Context, task vikunja.Task, why error) err
 			c.advice = "The claim may or may not have ended: call again with this claim_id and release=true, which ends " +
 				"what is left of it"
 		}
-		err = c.stopped(task, "release", err)
+		if err != nil && len(c.made) == 0 {
+			failed := partial(task, "release", fmt.Errorf("the step \"release\" failed: %w. %s", err, c.advice))
+			failed.fields["claim_id"] = c.id
+			err = failed
+		} else {
+			err = c.stopped(task, "release", err)
+		}
 	}
 	if err != nil {
 		return undoFailed(why, err)

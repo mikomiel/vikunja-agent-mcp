@@ -325,6 +325,38 @@
       "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${me}"]}}}
     },
     {
+      "name": "a failed give-up on an early takeover repeat still names the reason and recovery",
+      "account": "bot", "board": {"tasks": [{"title": "Work", "lane": "Doing", "assignees": ["${me}"], "comments": ["<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"]}]},
+      "faults": [
+        {"method": "POST", "path": "/tasks/\\d+/comments", "meanwhile": {"method": "POST", "path": "/tasks/${DEMO-1}/comments", "body": {"comment": "<p>Still on it</p>"}}, "drop": true},
+        {"method": "POST", "path": "/tasks/\\d+/comments", "status": 500, "body": {"detail": "database is locked"}}
+      ],
+      "steps": [
+        {"later": 100000},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["claim_id"], "expect": {"claim_id": {"$any": true}}, "save": "mine"},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "take_over": true}, "error": ["meanwhile", "release=true"], "expect": {"failed_step": "release", "claim_id": "${mine.claim_id}", "task_id": "${DEMO-1}"}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "take_over": true}, "error": ["meanwhile", "given up"]},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"comments": {"claim": {"worker": "demo-agent"}}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${me}"]}}}
+    },
+    {
+      "name": "a claim whose continuation and replacing claim were both given up can still be released",
+      "account": "user", "board": {"tasks": [{"title": "Work", "lane": "Doing", "assignees": ["${account}"], "comments": [
+        "<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh234a</p>",
+        "<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh234b</p><p>It continues the claim with the reference abcdefgh234a</p>",
+        "<h3>Claim</h3><p>second-agent takes this task. Reference: abcdefgh234c</p><p>It replaces a claim that demo-agent left over. Reference: abcdefgh234b</p>",
+        "<h3>Release</h3><p>This gives up the claim with the reference abcdefgh234b</p>",
+        "<h3>Release</h3><p>This gives up the claim with the reference abcdefgh234c</p>"
+      ]}]},
+      "steps": [
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"comments": {"claim": {"worker": "demo-agent"}}}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "abcdefgh234a", "release": true}, "expect": {"released": true, "task": {"lane": "To-Do", "assignees": {"$absent": true}}}},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"comments": {"claim": {"$absent": true}}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "To-Do", "assignees": [], "comments": {"$length": 6}}}}
+    },
+    {
       "name": "a takeover is given up when the task is changed just before its comment",
       "account": "bot", "board": {"tasks": [{"title": "Work", "lane": "Doing", "assignees": ["${me}"], "comments": ["<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"]}]},
       "faults": [{"method": "POST", "path": "/tasks/\\d+/comments", "meanwhile": {"method": "PATCH", "path": "/tasks/${DEMO-1}", "body": {"description": "<p>Half done</p>"}}}],
