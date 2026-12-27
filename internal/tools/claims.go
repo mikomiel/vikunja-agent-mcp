@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,7 +19,8 @@ const claimGrace = time.Minute
 // A claim and its end are ordinary comments. Only this whole form counts, as the reader sees it.
 var (
 	claimText = regexp.MustCompile(`^Claim\n+(.+) takes this task\. Reference: ([a-z2-7]{12})` +
-		`(?:\n+(?:(It takes over a task that nobody had claimed)|(?:It replaces a claim that .+ left over\. Reference:|` +
+		`(?:\n+(?:(It takes over a task that nobody had claimed)(?:\. Assignees: ([0-9]+(?:, [0-9]+)*))?|` +
+		`(?:It replaces a claim that .+ left over\. Reference:|` +
 		`(It takes over from) .+\. Reference:|(It continues the claim with the reference)) ([a-z2-7]{12})))?$`)
 	releaseText = regexp.MustCompile(`^Release\n+This (ends|gives up) the claim with the reference ([a-z2-7]{12})\.?$`)
 )
@@ -37,12 +39,31 @@ const (
 type claim struct {
 	worker, ref, replaces string
 	continues, takesOver  bool
+	assigned              []int64 // Positive account ids recorded by an unclaimed takeover.
 	comment               vikunja.Comment
 	before                time.Time // When the newest comment before it was written, as it was then.
 	ended                 string    // Why it does not hold, or nothing.
 	over                  *claim    // The one that it replaced.
 	first                 *claim    // Of the same claim.
 	now                   *claim    // On the first only: the latest that was not given up.
+}
+
+// parseIDs parses a comma-space list of positive account ids into a sorted, deduplicated slice.
+func parseIDs(raw string) ([]int64, bool) {
+	if raw == "" {
+		return nil, true
+	}
+	parts := strings.Split(raw, ", ")
+	ids := make([]int64, len(parts))
+	for i, part := range parts {
+		id, err := strconv.ParseInt(part, 10, 64)
+		if err != nil || id <= 0 {
+			return nil, false
+		}
+		ids[i] = id
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids), true
 }
 
 // readRecord reads a comment as a claim, or as the end of the claim with the reference ref.
@@ -52,8 +73,12 @@ func readRecord(stored string) (made *claim, ref, ended string) {
 	}
 	shown := strings.Join(richtext.HeadedParagraphs(stored), "\n")
 	if parts := claimText.FindStringSubmatch(shown); parts != nil {
-		return &claim{worker: parts[1], ref: parts[2], replaces: parts[6], continues: parts[5] != "",
-			takesOver: parts[3]+parts[4] != ""}, "", ""
+		assigned, ok := parseIDs(parts[4])
+		if !ok {
+			return nil, "", ""
+		}
+		return &claim{worker: parts[1], ref: parts[2], replaces: parts[7], continues: parts[6] != "",
+			takesOver: parts[3]+parts[5] != "", assigned: assigned}, "", ""
 	}
 	if parts := releaseText.FindStringSubmatch(shown); parts != nil {
 		return nil, parts[2], map[string]string{"ends": claimReleased, "gives up": claimGivenUp}[parts[1]]

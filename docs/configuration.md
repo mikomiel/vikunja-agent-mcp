@@ -80,7 +80,7 @@ Vikunja sends the oldest 50 comments with a task. For a longer history the serve
 
 A claim is a comment that says who works on a task, so that two agents do not work on the same one. The server counts only a comment in one of these whole forms, whoever wrote it: a heading, and then the paragraph. In a quotation, a list or a code block it does not count. A reference is 12 characters from `a` to `z` and `2` to `7`.
 
-- "Claim", then "demo-agent takes this task. Reference: abcdefgh2345". A second paragraph can say "It replaces a claim that old-agent left over. Reference: abcdefgh2346". Or it says "It continues the claim with the reference abcdefgh2346", when the same worker repeated its call. After a [takeover](#taking-over-a-task) it says "It takes over from old-agent. Reference: abcdefgh2346", or "It takes over a task that nobody had claimed". A release can name any of the references of a claim.
+- "Claim", then "demo-agent takes this task. Reference: abcdefgh2345". A second paragraph can say "It replaces a claim that old-agent left over. Reference: abcdefgh2346". Or it says "It continues the claim with the reference abcdefgh2346", when the same worker repeated its call. After a [takeover](#taking-over-a-task) it says "It takes over from old-agent. Reference: abcdefgh2346", or "It takes over a task that nobody had claimed" (followed by ". Assignees: 1, 2" with the numeric account ids when people were already assigned). A release can name any of the references of a claim.
 - "Release", then "This ends the claim with the reference abcdefgh2345".
 - "Release", then "This gives up the claim with the reference abcdefgh2345". The claim that it had replaced counts again.
 

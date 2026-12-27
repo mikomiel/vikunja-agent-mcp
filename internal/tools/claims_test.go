@@ -47,16 +47,20 @@ func TestOnlyTheWholeFormIsAClaim(t *testing.T) {
 		"the words of the form":      {form("x takes this task. Reference: y"), "x takes this task. Reference: y"},
 		"a replacing one": {form("demo-agent") + "<p>It replaces a claim that old left over. Reference: abcdefgh2346</p>",
 			"demo-agent"},
-		"takes over":          {form("demo-agent") + "<p>It takes over from old. Reference: abcdefgh2346</p>", "demo-agent"},
-		"takes over no claim": {form("demo-agent") + "<p>It takes over a task that nobody had claimed</p>", "demo-agent"},
-		"without a reference": {form("demo-agent") + "<p>It takes over from old.</p>", ""},
-		"quoted":              {strings.Replace(form("demo-agent"), "<p>", "<blockquote><p>", 1) + "</blockquote>", ""},
-		"as code":             {"<pre><code>" + form("demo-agent") + "</code></pre>", ""},
-		"in a list":           {"<ul><li>" + form("demo-agent") + "</li></ul>", ""},
-		"text after it":       {form("demo-agent") + "<p>But not today.</p>", ""},
-		"another heading":     {strings.ReplaceAll(form("demo-agent"), "Claim", "Claims"), ""},
-		"no reference":        {"<h3>Claim</h3><p>demo-agent takes this task.</p>", ""},
-		"an ordinary comment": {"<h3>Claim</h3><p>The customer wants a refund.</p>", ""},
+		"takes over":                             {form("demo-agent") + "<p>It takes over from old. Reference: abcdefgh2346</p>", "demo-agent"},
+		"takes over no claim":                    {form("demo-agent") + "<p>It takes over a task that nobody had claimed</p>", "demo-agent"},
+		"takes over no claim with assignees":     {form("demo-agent") + "<p>It takes over a task that nobody had claimed. Assignees: 1, 2</p>", "demo-agent"},
+		"takes over no claim with zero assignee": {form("demo-agent") + "<p>It takes over a task that nobody had claimed. Assignees: 0</p>", ""},
+		"takes over no claim with overflow":      {form("demo-agent") + "<p>It takes over a task that nobody had claimed. Assignees: 999999999999999999999</p>", ""},
+		"takes over no claim with mixed zero":    {form("demo-agent") + "<p>It takes over a task that nobody had claimed. Assignees: 1, 0</p>", ""},
+		"without a reference":                    {form("demo-agent") + "<p>It takes over from old.</p>", ""},
+		"quoted":                                 {strings.Replace(form("demo-agent"), "<p>", "<blockquote><p>", 1) + "</blockquote>", ""},
+		"as code":                                {"<pre><code>" + form("demo-agent") + "</code></pre>", ""},
+		"in a list":                              {"<ul><li>" + form("demo-agent") + "</li></ul>", ""},
+		"text after it":                          {form("demo-agent") + "<p>But not today.</p>", ""},
+		"another heading":                        {strings.ReplaceAll(form("demo-agent"), "Claim", "Claims"), ""},
+		"no reference":                           {"<h3>Claim</h3><p>demo-agent takes this task.</p>", ""},
+		"an ordinary comment":                    {"<h3>Claim</h3><p>The customer wants a refund.</p>", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := claimant(t, one.comment); got != one.want {
@@ -468,6 +472,8 @@ func TestTakeoverRepeatRefusesReassignedTask(t *testing.T) {
 		taken)
 	takeUnclaimed := fmt.Sprintf(`{"id":2,"comment":"<h3>Claim</h3><p>second-agent takes this task. Reference: abcdefgh2346</p><p>It takes over a task that nobody had claimed</p>","created":%q,"author":{"id":3,"username":"bot-example"}}`,
 		taken)
+	takeUnclaimedAlex := fmt.Sprintf(`{"id":2,"comment":"<h3>Claim</h3><p>second-agent takes this task. Reference: abcdefgh2346</p><p>It takes over a task that nobody had claimed. Assignees: 1</p>","created":%q,"author":{"id":3,"username":"bot-example"}}`,
+		taken)
 	for _, tc := range []struct {
 		name      string
 		kanban    bool
@@ -496,6 +502,33 @@ func TestTakeoverRepeatRefusesReassignedTask(t *testing.T) {
 			want:      "sam",
 		},
 		{
+			name:      "unclaimed takeover reassigned in Doing",
+			kanban:    true,
+			lane:      `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees: `[{"id":2,"username":"sam"}]`,
+			comments:  takeUnclaimedAlex,
+			count:     1,
+			want:      "sam",
+		},
+		{
+			name:      "unclaimed takeover extra assignee added in Doing",
+			kanban:    true,
+			lane:      `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees: `[{"id":1,"username":"alex"},{"id":2,"username":"sam"}]`,
+			comments:  takeUnclaimedAlex,
+			count:     1,
+			want:      "sam",
+		},
+		{
+			name:      "unclaimed takeover without recorded assignees fails closed in Doing",
+			kanban:    true,
+			lane:      `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees: `[{"id":2,"username":"sam"}]`,
+			comments:  takeUnclaimed,
+			count:     1,
+			want:      "sam",
+		},
+		{
 			name:      "no kanban view reassigned exclusively to sam",
 			kanban:    false,
 			lane:      `[]`,
@@ -513,6 +546,9 @@ func TestTakeoverRepeatRefusesReassignedTask(t *testing.T) {
 					return
 				}
 				switch {
+				case strings.HasSuffix(r.URL.Path, "/comments"):
+					t.Errorf("unexpected comments read %s", r.URL.Path)
+					w.WriteHeader(http.StatusTeapot)
 				case strings.HasSuffix(r.URL.Path, "/user"):
 					fmt.Fprint(w, `{"id":3,"username":"bot-example","bot_owner_id":1}`)
 				case strings.HasSuffix(r.URL.Path, "/views"):
