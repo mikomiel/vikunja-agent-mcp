@@ -256,6 +256,18 @@
       "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${other}"]}}}
     },
     {
+      "name": "a release whose answer got lost still says that the lane stays",
+      "board": {"tasks": [{"title": "Work"}]},
+      "faults": [{"method": "POST", "path": "/tasks/\\d+/comments", "skip": 1, "drop": true}],
+      "steps": [
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "demo-agent"}, "save": "mine"},
+        {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${other}"], "mode": "set"}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "release": true}, "error": ["read before you try again"]},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "release": true}, "expect": {"released": true, "note": {"$contains": "vikunja_move_task"}, "task": {"lane": "Doing"}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${other}"]}}}
+    },
+    {
       "name": "without a kanban view a claim is the comment and the assignee",
       "board": {"tasks": [{"title": "Work"}]},
       "faults": [

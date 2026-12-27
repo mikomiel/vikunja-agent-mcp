@@ -154,7 +154,7 @@ func runClaimTask(ctx context.Context, s *board.Session, in claimTaskArgs) (clai
 	if ref == "" {
 		return c.take(ctx, current, known.holder, nil, worker)
 	}
-	mine, note := known.byRef[ref], ""
+	mine := known.byRef[ref]
 	if mine != nil {
 		mine = mine.first.now
 		c.id, c.ref = mine.first.ref, mine.ref
@@ -175,16 +175,21 @@ func runClaimTask(ctx context.Context, s *board.Session, in claimTaskArgs) (clai
 		if current, err = c.release(ctx, current); err != nil {
 			return none, err
 		}
-		// A person can have taken the task over. A release that stopped halfway can also have left it in
-		// this lane. The two look the same, so the lane stays and the answer says so.
-		if lane := laneTitle(current); !current.Done && s.InProgress(lane) {
-			note = fmt.Sprintf("Only others are assigned, so the task stays in the lane %s. If nobody works on it, "+
-				"move it with vikunja_move_task.", lane)
-		}
 	default:
 		return c.resume(ctx, current, mine)
 	}
-	return claimTaskResult{ClaimID: c.id, Claim: mine.show(), Released: true, Note: note, Task: confirm(s, current)}, nil
+	return claimTaskResult{ClaimID: c.id, Claim: mine.show(), Released: true, Note: c.leftNote(current), Task: confirm(s, current)}, nil
+}
+
+// leftNote says that a released task is still in the lane for work in progress, with only others on it. A
+// person can have taken it over, or a release stopped halfway. The two look the same, so the lane stays.
+func (c *claiming) leftNote(task vikunja.Task) string {
+	lane := laneTitle(task)
+	if task.Done || !c.InProgress(lane) || has(task, c.me.ID) || len(task.Assignees) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("Only others are assigned, so the task stays in the lane %s. If nobody works on it, "+
+		"move it with vikunja_move_task.", lane)
 }
 
 // workLane is the lane for work in progress, or nothing for a project without a kanban view.
