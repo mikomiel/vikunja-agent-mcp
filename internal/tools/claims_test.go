@@ -43,6 +43,9 @@ func TestOnlyTheWholeFormIsAClaim(t *testing.T) {
 		"the words of the form":      {form("x takes this task. Reference: y"), "x takes this task. Reference: y"},
 		"a replacing one": {form("demo-agent") + "<p>It replaces a claim that old left over. Reference: abcdefgh2346</p>",
 			"demo-agent"},
+		"takes over":          {form("demo-agent") + "<p>It takes over from old. Reference: abcdefgh2346</p>", "demo-agent"},
+		"takes over no claim": {form("demo-agent") + "<p>It takes over a task that nobody had claimed</p>", "demo-agent"},
+		"without a reference": {form("demo-agent") + "<p>It takes over from old.</p>", ""},
 		"quoted":              {strings.Replace(form("demo-agent"), "<p>", "<blockquote><p>", 1) + "</blockquote>", ""},
 		"as code":             {"<pre><code>" + form("demo-agent") + "</code></pre>", ""},
 		"in a list":           {"<ul><li>" + form("demo-agent") + "</li></ul>", ""},
@@ -91,6 +94,8 @@ func TestWhichClaimHolds(t *testing.T) {
 		"a c>b":       "a", // A wrong reference takes nothing,
 		"a -a c>b":    "c", // but a task that nobody has is free.
 		"b>a c>a":     "b",
+		// Both of two that replaced one another are given up.
+		"a b>a c>b ~b ~c": "a",
 	} {
 		t.Run(history, func(t *testing.T) {
 			var newestFirst []string

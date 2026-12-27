@@ -153,6 +153,8 @@ func TestPolicy(t *testing.T) {
 		name, file, err string
 	}{
 		{"a full file", "project = 'Demo'\n[lanes]\n[labels]\nallowed = ['docs']\nimmutable = []\n[severities.p1]\npriority = 4\nlane = 'Urgent'", ""},
+		{"a quiet time that is too short", "[claims]\nquiet_after = '59s'", "claims.quiet_after must be a time of at least one minute"},
+		{"a quiet time without a unit", "[claims]\nquiet_after = 24", "claims.quiet_after must be a time of at least one minute"},
 		{"an unknown key", "[labels]\nbugs = 'x'", "unknown key in the config file: labels.bugs"},
 		{"another type", "project = 5", "read the config file"},
 		{"no TOML", "project", "read the config file"},

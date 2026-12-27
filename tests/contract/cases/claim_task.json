@@ -293,6 +293,26 @@
       ]
     },
     {
+      "name": "a release names who is still assigned to a task that left the lane",
+      "board": {"tasks": [{"title": "Work"}]},
+      "steps": [
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "demo-agent"}, "save": "mine"},
+        {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${other}"]}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "release": true}, "expect": {"released": true, "note": {"$contains": "vikunja_assign"}, "task": {"lane": "To-Do"}}}
+      ]
+    },
+    {
+      "name": "a takeover is given up when the holder writes just before its comment",
+      "account": "bot", "board": {"tasks": [{"title": "Work", "lane": "Doing", "assignees": ["${me}"], "comments": ["<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"]}]},
+      "faults": [{"method": "POST", "path": "/tasks/\\d+/comments", "meanwhile": {"method": "POST", "path": "/tasks/${DEMO-1}/comments", "body": {"comment": "<p>Still on it</p>"}}}],
+      "steps": [
+        {"later": 100000},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["meanwhile", "given up"]},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"comments": {"claim": {"worker": "demo-agent"}}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${me}"]}}}
+    },
+    {
       "name": "without a kanban view a claim is the comment and the assignee",
       "board": {"tasks": [{"title": "Work"}]},
       "faults": [
@@ -465,6 +485,246 @@
         {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent"}, "expect": {"replaced": {"worker": "demo-agent"}}}
       ],
       "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${account}"], "comments": {"$length": 2}}}}
+    },
+    {
+      "name": "a quiet claim is taken over only on request, and the comment names the earlier holder",
+      "board": {"tasks": [{"title": "Work"}]},
+      "steps": [
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "demo-agent"}, "save": "first"},
+        {"later": 86000},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["demo-agent", "taken over yet"], "expect": {"code": "conflict", "write": "not_sent", "held_by": {"worker": "demo-agent"}}},
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "comment": "Still on it"}},
+        {"later": 86000},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["taken over yet"], "expect": {"code": "conflict"}},
+        {"later": 401},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent"}, "error": ["demo-agent", "take_over=true"], "expect": {"code": "conflict", "write": "not_sent", "held_by": {"worker": "demo-agent"}}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "expect": {"replaced": {"worker": "demo-agent", "account": "${account}"}, "claim": {"worker": "second-agent"}, "task": {"lane": "Doing"}}, "save": "mine"},
+        {"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1"}, "expect": {"count": 3, "comments": [{"comment": {"$contains": "It takes over from demo-agent. Reference: ${first.claim_id}"}}]}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${first.claim_id}"}, "error": ["replaced"], "expect": {"code": "conflict", "held_by": {"worker": "second-agent"}}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}"}, "expect": {"claim_id": "${mine.claim_id}", "replaced": {"worker": "demo-agent"}}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "take_over": true}, "expect": {"claim_id": "${mine.claim_id}"}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "release": true, "claim_id": "${mine.claim_id}", "take_over": true}, "error": ["exclude"]},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "release": true}, "expect": {"released": true, "task": {"lane": "To-Do", "assignees": {"$absent": true}}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "To-Do", "assignees": [], "comments": {"$length": 4}}}}
+    },
+    {
+      "name": "a takeover from another account takes that account off, and a repeat leaves alone who gave the task back",
+      "config": ["[claims]", "quiet_after = '1h30m'"],
+      "account": "bot", "board": {"tasks": [{"title": "Work", "lane": "Doing", "assignees": ["${me}"], "comments": ["<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"]}]},
+      "steps": [
+        {"later": 3000},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["1h30m"], "expect": {"code": "conflict", "held_by": {"worker": "demo-agent", "account": "${me}", "created": {"$any": true}}}},
+        {"later": 2401},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent"}, "error": ["demo-agent", "take_over=true"], "expect": {"held_by": {"worker": "demo-agent", "account": "${me}", "created": {"$any": true}}}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "expect": {"replaced": {"worker": "demo-agent", "account": "${me}", "created": {"$any": true}}, "claim": {"worker": "second-agent"}, "task": {"lane": "Doing", "assignees": {"$exact": [{"username": "${account}"}]}}}, "save": "mine"},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"comments": {"claim": {"worker": "second-agent"}}}},
+        {"api": ["PUT", "/tasks/${DEMO-1}/assignees/bulk", {"assignees": [{"id": 1}]}]},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}"}, "error": ["${me}"], "expect": {"code": "conflict", "write": "not_sent"}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "release": true}, "expect": {"released": true, "note": {"$contains": "vikunja_move_task"}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${me}"], "comments": {"$length": 3}}}}
+    },
+    {
+      "name": "of two takeovers at the same moment one holds, and the other gives up",
+      "account": "bot", "board": {"tasks": [{"title": "Work", "lane": "Doing", "assignees": ["${me}"], "comments": ["<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"]}]},
+      "faults": [{"method": "POST", "path": "/tasks/\\d+/comments", "times": 2, "delay": 1}],
+      "steps": [
+        {"later": 86401},
+        {"tool": "vikunja_claim_task", "at_once": [{"task_id": "DEMO-1", "worker": "one", "take_over": true}, {"task_id": "DEMO-1", "worker": "two", "take_over": true}], "expect": [{"claim_id": {"$any": true}, "error": {"$absent": true}, "replaced": {"worker": "demo-agent", "account": "${me}", "created": {"$any": true}}}, {"code": "conflict", "write": "not_sent", "error": {"$contains": "claimed first"}, "held_by": {"account": "${account}"}}]},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"comments": {"claim": {"account": "${account}"}}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${account}"], "comments": {"$length": 4}}}}
+    },
+    {
+      "name": "work in progress without a claim is taken over on request, and the people on it stay",
+      "account": "bot", "board": {"tasks": [{"title": "Work", "lane": "Doing", "assignees": ["${me}"]}]},
+      "faults": [{"method": "POST", "path": "/tasks/\\d+/assignees", "status": 500, "body": {"detail": "database is locked"}}],
+      "steps": [
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["Doing", "taken over yet"], "expect": {"code": "refused"}},
+        {"later": 86401},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent"}, "error": ["Doing", "take_over=true"], "expect": {"code": "refused", "held_by": {"$absent": true}}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["(claim)"], "expect": {"failed_step": "assignee"}, "save": "mine"},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "take_over": true}, "expect": {"replaced": {"$absent": true}, "task": {"assignees": {"$length": 2}}}},
+        {"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1"}, "expect": {"comments": [{"comment": {"$contains": "It takes over a task that nobody had claimed"}}]}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "release": true}, "expect": {"released": true, "task": {"lane": "To-Do"}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "To-Do", "assignees": ["${me}"], "comments": {"$length": 3}}}}
+    },
+    {
+      "name": "a left-over claim of a task in progress is named by its takeover",
+      "account": "bot", "board": {"tasks": [{"title": "Work", "lane": "Doing", "assignees": [], "comments": ["<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"]}]},
+      "steps": [
+        {"later": 86401},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent"}, "error": ["Doing", "take_over=true"]},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "expect": {"replaced": {"worker": "demo-agent", "account": "${me}", "created": {"$any": true}}}},
+        {"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1"}, "expect": {"comments": [{"comment": {"$contains": "It takes over from demo-agent. Reference: abcdefgh2345"}}]}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${account}"], "comments": {"$length": 2}}}}
+    },
+    {
+      "name": "a takeover does not help a task that is not ready",
+      "config": ["[lanes]", "blocking = [\"On hold\"]"],
+      "account": "bot", "board": {"lanes": ["On hold"], "tasks": [{"title": "Work", "lane": "Doing", "assignees": ["${me}"], "comments": ["<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"], "relations": {"blocked": ["First"]}}, {"title": "First"}, {"title": "Epic", "lane": "Doing", "labels": ["epic"]}, {"title": "Finding", "lane": "Doing", "labels": ["bug", "assessment"]}, {"title": "Held", "lane": "On hold"}, {"title": "Done", "done": true}, {"title": "Theirs", "assignees": ["${me}"]}]},
+      "steps": [
+        {"later": 86401},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["DEMO-2"], "expect": {"code": "refused", "write": "not_sent"}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent"}, "error": ["demo-agent has"], "expect": {"code": "conflict"}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-3", "worker": "second-agent", "take_over": true}, "error": ["EPIC_CONTAINER"], "expect": {"code": "refused"}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-4", "worker": "second-agent", "take_over": true}, "error": ["ASSESSMENT"], "expect": {"code": "refused"}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-5", "worker": "second-agent", "take_over": true}, "error": ["On hold"], "expect": {"code": "refused"}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-6", "worker": "second-agent", "take_over": true}, "error": ["done"], "expect": {"code": "refused"}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-7", "worker": "second-agent", "take_over": true}, "error": ["assigned to"], "expect": {"code": "conflict"}}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "a takeover whose claim was not made can be asked for again",
+      "account": "bot", "board": {"tasks": [{"title": "Work", "lane": "Doing", "assignees": ["${me}"], "comments": ["<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"]}]},
+      "faults": [
+        {"method": "POST", "path": "/tasks/\\d+/comments", "status": 403, "body": {"title": "Forbidden", "status": 403}},
+        {"method": "POST", "path": "/tasks/\\d+/comments", "status": 500, "body": {"detail": "database is locked"}}
+      ],
+      "steps": [
+        {"later": 86401},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["403"], "expect": {"write": "refused"}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["claim_id"], "expect": {"write": "maybe_made", "claim_id": {"$any": true}}, "save": "mine"},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "take_over": true}, "error": ["leave claim_id out"], "expect": {"code": "not_found"}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "expect": {"replaced": {"worker": "demo-agent", "account": "${me}", "created": {"$any": true}}, "claim": {"worker": "second-agent"}, "task": {"lane": "Doing", "assignees": {"$exact": [{"username": "${account}"}]}}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${account}"], "comments": {"$length": 2}}}}
+    },
+    {
+      "name": "a takeover whose claim got lost goes on with its claim_id",
+      "account": "bot", "board": {"tasks": [{"title": "Work", "lane": "Doing", "assignees": ["${me}"], "comments": ["<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"]}]},
+      "faults": [{"method": "POST", "path": "/tasks/\\d+/comments", "drop": true}],
+      "steps": [
+        {"later": 86401},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["claim_id"], "expect": {"write": "maybe_made"}, "save": "mine"},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "take_over": true}, "expect": {"replaced": {"worker": "demo-agent", "account": "${me}", "created": {"$any": true}}, "claim": {"worker": "second-agent"}, "task": {"lane": "Doing", "assignees": {"$exact": [{"username": "${account}"}]}}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${account}"], "comments": {"$length": 3}}}}
+    },
+    {
+      "name": "a takeover whose assignment was not made goes on with its claim_id",
+      "account": "bot", "board": {"tasks": [{"title": "Work", "lane": "Doing", "assignees": ["${me}"], "comments": ["<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"]}]},
+      "faults": [{"method": "POST", "path": "/tasks/\\d+/assignees", "status": 500, "body": {"detail": "database is locked"}}],
+      "steps": [
+        {"later": 86401},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["claim_id and take_over=true"], "expect": {"write": "maybe_made", "failed_step": "assignee"}, "save": "mine"},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "take_over": true}, "expect": {"replaced": {"worker": "demo-agent", "account": "${me}", "created": {"$any": true}}, "claim": {"worker": "second-agent"}, "task": {"lane": "Doing", "assignees": {"$exact": [{"username": "${account}"}]}}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${account}"], "comments": {"$length": 3}}}}
+    },
+    {
+      "name": "a takeover that stops when the earlier account is not taken off goes on with its claim_id",
+      "account": "bot", "board": {"tasks": [{"title": "Work", "lane": "Doing", "assignees": ["${me}"], "comments": ["<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"]}]},
+      "faults": [{"method": "DELETE", "path": "/tasks/\\d+/assignees/\\d+", "status": 500, "body": {"detail": "database is locked"}}],
+      "steps": [
+        {"later": 86401},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["claim, assignee", "claim_id and take_over=true"], "expect": {"write": "maybe_made", "failed_step": "earlier assignee"}, "save": "mine"},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "take_over": true}, "expect": {"replaced": {"worker": "demo-agent", "account": "${me}", "created": {"$any": true}}, "claim": {"worker": "second-agent"}, "task": {"lane": "Doing", "assignees": {"$exact": [{"username": "${account}"}]}}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${account}"], "comments": {"$length": 3}}}}
+    },
+    {
+      "name": "a takeover whose assignment got lost goes on with its claim_id",
+      "account": "bot", "board": {"tasks": [{"title": "Work", "lane": "Doing", "assignees": ["${me}"], "comments": ["<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"]}]},
+      "faults": [{"method": "POST", "path": "/tasks/\\d+/assignees", "drop": true}],
+      "steps": [
+        {"later": 86401},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["claim_id and take_over=true"], "expect": {"write": "maybe_made", "failed_step": "assignee"}, "save": "mine"},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "take_over": true}, "expect": {"replaced": {"worker": "demo-agent", "account": "${me}", "created": {"$any": true}}, "claim": {"worker": "second-agent"}, "task": {"lane": "Doing", "assignees": {"$exact": [{"username": "${account}"}]}}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${account}"], "comments": {"$length": 3}}}}
+    },
+    {
+      "name": "a takeover that stops when the earlier account leaves goes on with its claim_id",
+      "account": "bot", "board": {"tasks": [{"title": "Work", "lane": "Doing", "assignees": ["${me}"], "comments": ["<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"]}]},
+      "faults": [{"method": "DELETE", "path": "/tasks/\\d+/assignees/\\d+", "drop": true}],
+      "steps": [
+        {"later": 86401},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["claim, assignee", "claim_id and take_over=true"], "expect": {"write": "maybe_made", "failed_step": "earlier assignee"}, "save": "mine"},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "take_over": true}, "expect": {"replaced": {"worker": "demo-agent", "account": "${me}", "created": {"$any": true}}, "claim": {"worker": "second-agent"}, "task": {"lane": "Doing", "assignees": {"$exact": [{"username": "${account}"}]}}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${account}"], "comments": {"$length": 2}}}}
+    },
+    {
+      "name": "a takeover that stops halfway can be released",
+      "account": "bot", "board": {"tasks": [{"title": "Work", "lane": "Doing", "assignees": ["${me}"], "comments": ["<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"]}]},
+      "faults": [{"method": "POST", "path": "/tasks/\\d+/assignees", "status": 500, "body": {"detail": "database is locked"}}],
+      "steps": [
+        {"later": 86401},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["release=true"], "expect": {"failed_step": "assignee"}, "save": "mine"},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "release": true}, "expect": {"released": true, "note": {"$contains": "vikunja_move_task"}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${me}"], "comments": {"$length": 3}}}}
+    },
+    {
+      "name": "a takeover that does not go through is given up, and the earlier claim counts again",
+      "account": "bot", "board": {"tasks": [{"title": "Work", "lane": "Doing", "assignees": ["${me}"], "comments": ["<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"]}]},
+      "faults": [
+        {"method": "POST", "path": "/tasks/\\d+/assignees", "status": 403, "body": {"title": "Forbidden", "status": 403}},
+        {"method": "DELETE", "path": "/tasks/\\d+/assignees/\\d+", "status": 403, "body": {"title": "Forbidden", "status": 403}},
+        {"method": "POST", "path": "/tasks/\\d+/assignees", "skip": 1, "meanwhile": {"method": "POST", "path": "/tasks/${DEMO-1}/assignees", "body": {"user_id": 2}}}
+      ],
+      "steps": [
+        {"later": 86401},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["given up"], "expect": {"code": "http_403", "write": "not_sent", "claim_id": {"$absent": true}}},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"comments": {"claim": {"worker": "demo-agent", "account": "${me}", "created": {"$any": true}}}}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["taken over yet"], "expect": {"held_by": {"worker": "demo-agent", "account": "${me}", "created": {"$any": true}}}},
+        {"later": 86401},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["given up"], "expect": {"code": "http_403", "write": "not_sent"}},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"comments": {"claim": {"worker": "demo-agent", "account": "${me}", "created": {"$any": true}}}}},
+        {"later": 86401},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["${other}", "given up"], "expect": {"code": "conflict", "write": "not_sent"}},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"comments": {"claim": {"worker": "demo-agent", "account": "${me}", "created": {"$any": true}}}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${me}", "${other}"], "comments": {"$length": 7}}}}
+    },
+    {
+      "name": "a takeover that cannot be given up says how to end it",
+      "account": "bot", "board": {"tasks": [{"title": "Work", "lane": "Doing", "assignees": ["${me}"], "comments": ["<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"]}]},
+      "faults": [
+        {"method": "DELETE", "path": "/tasks/\\d+/assignees/\\d+", "status": 403, "body": {"title": "Forbidden", "status": 403}},
+        {"method": "DELETE", "path": "/tasks/\\d+/assignees/\\d+", "status": 500, "body": {"detail": "database is locked"}}
+      ],
+      "steps": [
+        {"later": 86401},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["release=true"], "expect": {"failed_step": "assignee", "claim_id": {"$any": true}}, "save": "mine"},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "release": true}, "expect": {"released": true}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "To-Do", "assignees": ["${me}"], "comments": {"$length": 3}}}}
+    },
+    {
+      "name": "a takeover whose withdrawal got lost says that it may have ended",
+      "account": "bot", "board": {"tasks": [{"title": "Work", "lane": "Doing", "assignees": ["${me}"], "comments": ["<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"]}]},
+      "faults": [
+        {"method": "DELETE", "path": "/tasks/\\d+/assignees/\\d+", "status": 403, "body": {"title": "Forbidden", "status": 403}},
+        {"method": "POST", "path": "/tasks/\\d+/comments", "skip": 1, "drop": true}
+      ],
+      "steps": [
+        {"later": 86401},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["may or may not have ended", "release=true"], "expect": {"claim_id": {"$any": true}}, "save": "mine"},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"comments": {"claim": {"worker": "demo-agent", "account": "${me}", "created": {"$any": true}}}}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "release": true}, "expect": {"released": true}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${me}"], "comments": {"$length": 3}}}}
+    },
+    {
+      "name": "a repeat of a takeover that Vikunja refuses leaves it to be repeated",
+      "account": "bot", "board": {"tasks": [{"title": "Work", "lane": "Doing", "assignees": ["${me}"], "comments": ["<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"]}]},
+      "faults": [
+        {"method": "DELETE", "path": "/tasks/\\d+/assignees/\\d+", "status": 500, "body": {"detail": "database is locked"}},
+        {"method": "DELETE", "path": "/tasks/\\d+/assignees/\\d+", "status": 403, "body": {"title": "Forbidden", "status": 403}}
+      ],
+      "steps": [
+        {"later": 86401},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["claim_id and take_over=true"], "save": "mine"},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "take_over": true}, "error": ["earlier claim still holds", "repeat this call"], "expect": {"claim_id": "${mine.claim_id}"}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "take_over": true}, "expect": {"replaced": {"worker": "demo-agent", "account": "${me}", "created": {"$any": true}}, "claim": {"worker": "second-agent"}, "task": {"lane": "Doing", "assignees": {"$exact": [{"username": "${account}"}]}}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${account}"], "comments": {"$length": 5}}}}
     }
   ]
 }

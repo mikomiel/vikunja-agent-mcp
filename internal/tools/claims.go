@@ -18,7 +18,8 @@ const claimGrace = time.Minute
 // A claim and its end are ordinary comments. Only this whole form counts, as the reader sees it.
 var (
 	claimText = regexp.MustCompile(`^Claim\n+(.+) takes this task\. Reference: ([a-z2-7]{12})` +
-		`(?:\n+(?:It replaces a claim that .+ left over\. Reference:|(It continues the claim with the reference)) ([a-z2-7]{12}))?$`)
+		`(?:\n+(?:(It takes over a task that nobody had claimed)|(?:It replaces a claim that .+ left over\. Reference:|` +
+		`(It takes over from) .+\. Reference:|(It continues the claim with the reference)) ([a-z2-7]{12})))?$`)
 	releaseText = regexp.MustCompile(`^Release\n+This (ends|gives up) the claim with the reference ([a-z2-7]{12})\.?$`)
 )
 
@@ -35,12 +36,13 @@ const (
 // what counts is its latest comment. The reference guards against mistakes and is no secret.
 type claim struct {
 	worker, ref, replaces string
-	continues             bool
+	continues, takesOver  bool
 	comment               vikunja.Comment
-	ended                 string // Why it does not hold, or nothing.
-	over                  *claim // The one that it replaced.
-	first                 *claim // Of the same claim.
-	now                   *claim // On the first only: the latest that was not given up.
+	before                time.Time // When the newest of the comments before it was written.
+	ended                 string    // Why it does not hold, or nothing.
+	over                  *claim    // The one that it replaced.
+	first                 *claim    // Of the same claim.
+	now                   *claim    // On the first only: the latest that was not given up.
 }
 
 // readRecord reads a comment as a claim, or as the end of the claim with the reference ref.
@@ -50,7 +52,8 @@ func readRecord(stored string) (made *claim, ref, ended string) {
 	}
 	shown := strings.Join(richtext.HeadedParagraphs(stored), "\n")
 	if parts := claimText.FindStringSubmatch(shown); parts != nil {
-		return &claim{worker: parts[1], ref: parts[2], replaces: parts[4], continues: parts[3] != ""}, "", ""
+		return &claim{worker: parts[1], ref: parts[2], replaces: parts[6], continues: parts[5] != "",
+			takesOver: parts[3]+parts[4] != ""}, "", ""
 	}
 	if parts := releaseText.FindStringSubmatch(shown); parts != nil {
 		return nil, parts[2], map[string]string{"ends": claimReleased, "gives up": claimGivenUp}[parts[1]]
@@ -62,6 +65,7 @@ func readRecord(stored string) (made *claim, ref, ended string) {
 type claims struct {
 	holder *claim
 	byRef  map[string]*claim
+	newest time.Time // When the last comment was written or changed.
 }
 
 // foldClaims goes through the comments by their id. Vikunja locks the task for each new comment, so an id
@@ -70,9 +74,15 @@ func foldClaims(comments []vikunja.Comment) claims {
 	found := claims{byRef: map[string]*claim{}}
 	byID := slices.SortedFunc(slices.Values(comments), func(a, b vikunja.Comment) int { return cmp.Compare(a.ID, b.ID) })
 	for _, comment := range byID {
+		before := found.newest
+		for _, stamp := range []string{comment.Created, comment.Updated} {
+			if at, _ := time.Parse(time.RFC3339, stamp); at.After(found.newest) {
+				found.newest = at
+			}
+		}
 		made, ref, ended := readRecord(comment.Comment)
 		if made != nil && found.byRef[made.ref] == nil {
-			made.comment, found.byRef[made.ref] = comment, made
+			made.comment, made.before, found.byRef[made.ref] = comment, before, made
 			found.add(made)
 		} else if one := found.byRef[ref]; one != nil {
 			if ended == claimReleased {
@@ -85,10 +95,14 @@ func foldClaims(comments []vikunja.Comment) claims {
 			if one == found.holder {
 				found.holder = nil
 				// A claim that did not go through leaves things as they were before it.
-				if ended == claimGivenUp && one.over != nil && one.over.ended == claimReplaced {
-					one.over.ended, found.holder = "", one.over
-					if one.first == one.over.first {
-						one.first.now = one.over
+				old := one.over
+				for old != nil && old.ended == claimGivenUp { // It was given up after this one had replaced it.
+					old = old.over
+				}
+				if ended == claimGivenUp && old != nil && old.ended == claimReplaced {
+					old.ended, found.holder = "", old
+					if one.first == old.first {
+						one.first.now = old
 					}
 				}
 			}
