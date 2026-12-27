@@ -117,7 +117,7 @@ A claim never expires by itself. The claim of an agent that crashed stays until 
 - The comment and `replaced` in the answer name the earlier holder. If that claim was made with another account, the account is taken off the task. Others who are assigned stay.
 - `take_over` also takes a task in `lanes.in_progress` that has no claim that counts, such as one of a person. The people on it stay assigned. All other reasons to refuse a claim stay, and a task that can be claimed without a takeover is claimed as usual.
 - When a takeover stops before it has taken the earlier account off, and nobody repeats it, that account stays assigned. A later takeover removes only the account of the stopped one, and without a kanban view no takeover is offered. Take the earlier account off with `vikunja_assign`.
-- A takeover is given up when somebody writes a comment between its check and its own comment.
+- A takeover is given up when somebody writes a comment or edits the task between its check and its own comment. A repeat or a release of a takeover that stopped looks only at the comments for that.
 - When a takeover stops in the middle, repeat it with `claim_id` and `take_over: true`. Without `take_over`, a repeat takes nobody off the task, because a person can have given it back.
 - When a takeover does not go through, it is given up: what it changed is undone, and the earlier claim counts again. Its comments are activity too, so the quiet time starts again.
 - Work that leaves no trace on the task looks quiet. A move between lanes does not change `updated`, and a repeat of a claim that finds nothing missing writes nothing. During long work, write a comment within `claims.quiet_after`.

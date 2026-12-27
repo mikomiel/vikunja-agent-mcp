@@ -313,6 +313,29 @@
       "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${me}"]}}}
     },
     {
+      "name": "a repeat gives up a takeover that was written just after the holder's comment, its answer lost",
+      "account": "bot", "board": {"tasks": [{"title": "Work", "lane": "Doing", "assignees": ["${me}"], "comments": ["<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"]}]},
+      "faults": [{"method": "POST", "path": "/tasks/\\d+/comments", "meanwhile": {"method": "POST", "path": "/tasks/${DEMO-1}/comments", "body": {"comment": "<p>Still on it</p>"}}, "drop": true}],
+      "steps": [
+        {"later": 100000},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["claim_id"], "expect": {"claim_id": {"$any": true}}, "save": "mine"},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "take_over": true}, "error": ["meanwhile", "given up"]},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"comments": {"claim": {"worker": "demo-agent"}}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${me}"]}}}
+    },
+    {
+      "name": "a takeover is given up when the task is changed just before its comment",
+      "account": "bot", "board": {"tasks": [{"title": "Work", "lane": "Doing", "assignees": ["${me}"], "comments": ["<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"]}]},
+      "faults": [{"method": "POST", "path": "/tasks/\\d+/comments", "meanwhile": {"method": "PATCH", "path": "/tasks/${DEMO-1}", "body": {"description": "<p>Half done</p>"}}}],
+      "steps": [
+        {"later": 100000},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true}, "error": ["meanwhile", "given up"]},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"comments": {"claim": {"worker": "demo-agent"}}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${me}"]}}}
+    },
+    {
       "name": "without a kanban view a claim is the comment and the assignee",
       "board": {"tasks": [{"title": "Work"}]},
       "faults": [

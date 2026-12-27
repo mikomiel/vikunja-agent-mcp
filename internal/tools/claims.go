@@ -38,7 +38,7 @@ type claim struct {
 	worker, ref, replaces string
 	continues, takesOver  bool
 	comment               vikunja.Comment
-	before                time.Time // When the newest of the comments before it was written.
+	before                time.Time // When the newest comment before it was written, as it was then.
 	ended                 string    // Why it does not hold, or nothing.
 	over                  *claim    // The one that it replaced.
 	first                 *claim    // Of the same claim.
@@ -73,8 +73,7 @@ type claims struct {
 func foldClaims(comments []vikunja.Comment) claims {
 	found := claims{byRef: map[string]*claim{}}
 	byID := slices.SortedFunc(slices.Values(comments), func(a, b vikunja.Comment) int { return cmp.Compare(a.ID, b.ID) })
-	for _, comment := range byID {
-		before := found.newest
+	for at, comment := range byID {
 		for _, stamp := range []string{comment.Created, comment.Updated} {
 			if at, _ := time.Parse(time.RFC3339, stamp); at.After(found.newest) {
 				found.newest = at
@@ -82,7 +81,7 @@ func foldClaims(comments []vikunja.Comment) claims {
 		}
 		made, ref, ended := readRecord(comment.Comment)
 		if made != nil && found.byRef[made.ref] == nil {
-			made.comment, made.before, found.byRef[made.ref] = comment, before, made
+			made.comment, made.before, found.byRef[made.ref] = comment, newestUntil(byID[:at], comment.Created), made
 			found.add(made)
 		} else if one := found.byRef[ref]; one != nil {
 			if ended == claimReleased {
@@ -109,6 +108,26 @@ func foldClaims(comments []vikunja.Comment) claims {
 		}
 	}
 	return found
+}
+
+// newestUntil is when the last of these comments was written or changed, leaving out what came later than
+// until. So an edit of an old comment does not change what a later claim was written after.
+func newestUntil(comments []vikunja.Comment, until string) (newest time.Time) {
+	end, _ := time.Parse(time.RFC3339, until)
+	for _, comment := range comments {
+		for _, stamp := range []string{comment.Created, comment.Updated} {
+			if at, _ := time.Parse(time.RFC3339, stamp); at.After(newest) && !at.After(end) {
+				newest = at
+			}
+		}
+	}
+	return newest
+}
+
+// early reports that a claim was written less than quiet after another comment, too early to take over.
+func (c *claim) early(quiet time.Duration) bool {
+	made, err := time.Parse(time.RFC3339, c.comment.Created)
+	return err == nil && !c.before.IsZero() && made.Sub(c.before) < quiet
 }
 
 func (c *claims) add(made *claim) {

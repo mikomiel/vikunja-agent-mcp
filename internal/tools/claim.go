@@ -9,6 +9,7 @@ import (
 	"html"
 	"maps"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -179,6 +180,9 @@ func runClaimTask(ctx context.Context, s *board.Session, in claimTaskArgs) (clai
 			err = fmt.Errorf("%w. To claim it again, leave claim_id out", err)
 		}
 		return none, heldBy(known.holder, err)
+	case mine.first.takesOver && mine.first.early(c.Policy.Claims.QuietAfter):
+		// The call that wrote it stopped before it could see this and give it up.
+		return none, c.giveUp(ctx, current, meanwhile(current))
 	case bool(in.Release):
 		if current, err = c.release(ctx, current); err != nil {
 			return none, err
@@ -378,8 +382,8 @@ func (c *claiming) take(ctx context.Context, before vikunja.Task, known claims, 
 	}
 	// The task came with the comments, so this also sees what changed since the first read.
 	err = c.obstacle(ctx, current, c.laneToCheck(current))
-	if err == nil && c.takeOver && !c.repeat && c.Now().Sub(mine.before) < c.Policy.Claims.QuietAfter {
-		err = board.Fail(board.Conflict, "somebody wrote a comment on %s meanwhile", current.Identifier)
+	if err == nil && c.takeOver && !c.repeat && (mine.early(c.Policy.Claims.QuietAfter) || edited(before, current)) {
+		err = meanwhile(current)
 	}
 	if err == nil {
 		current, err = c.finish(ctx, current, before.Assignees)
@@ -397,6 +401,19 @@ func (c *claiming) take(ctx context.Context, before vikunja.Task, known claims, 
 		return none, err
 	}
 	return c.result(current, mine), nil
+}
+
+func meanwhile(task vikunja.Task) error {
+	return board.Fail(board.Conflict, "somebody wrote a comment on %s or changed it meanwhile", task.Identifier)
+}
+
+// edited reports whether the task itself differs between two reads. A new comment changes `updated` too,
+// so that says nothing.
+func edited(before, after vikunja.Task) bool {
+	for _, task := range []*vikunja.Task{&before, &after} {
+		task.Updated, task.Comments, task.CommentCount, task.Buckets = "", nil, nil, nil
+	}
+	return !reflect.DeepEqual(before, after)
 }
 
 // earlierOn reports whether the account of the claim that this call takes over is still on the task.
