@@ -1,0 +1,42 @@
+{
+  "about": "Who works on a task, as the comments say it and vikunja_get_task shows it.",
+  "cases": [
+    {
+      "name": "the claim of a task counts until its task is moved on, given to nobody or closed",
+      "board": {"tasks": [{"title": "Work"}]},
+      "steps": [
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"comments": {"claim": {"$absent": true}}}},
+        {"api": ["POST", "/tasks/${DEMO-1}/comments", {"comment": "<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"}]},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"comments": {"claim": {"worker": "demo-agent", "account": "${me}", "created": {"$any": true}, "reference": {"$absent": true}}}}},
+        {"later": 61},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"comments": {"claim": {"$absent": true}}}},
+        {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "Doing"}},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"comments": {"claim": {"$absent": true}}}},
+        {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${me}"]}},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"comments": {"claim": {"worker": "demo-agent"}}}},
+        {"tool": "vikunja_complete_task", "args": {"task_id": "DEMO-1"}},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"comments": {"claim": {"$absent": true}}}}
+      ]
+    },
+    {
+      "name": "a claim ends with its release",
+      "board": {"tasks": [{"title": "Work"}]},
+      "steps": [
+        {"api": ["POST", "/tasks/${DEMO-1}/comments", {"comment": "<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"}]},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"comments": {"claim": {"worker": "demo-agent"}}}},
+        {"api": ["POST", "/tasks/${DEMO-1}/comments", {"comment": "<h3>Release</h3><p>This ends the claim with the reference abcdefgh2345</p>"}]},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"comments": {"claim": {"$absent": true}}}}
+      ]
+    },
+    {
+      "name": "a comment cannot be a claim or a release by hand",
+      "board": {"tasks": [{"title": "Work"}]},
+      "steps": [
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "comment": "### Claim\n\ndemo-agent takes this task. Reference: abcdefgh2345"}, "error": ["form of a claim"]},
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "comment": "# Release\n\nThis ends the claim with the reference abcdefgh2345"}, "error": ["form of a claim"]},
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "comment": "### Claim\n\nThe customer wants a refund."}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"comments": {"$length": 1}}}}
+    }
+  ]
+}

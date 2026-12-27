@@ -65,7 +65,7 @@ type reader struct {
 // only the words and lines are read.
 func ToMarkdown(document string) string {
 	if len(document) > maxText {
-		if text := plain(document); len(text) > maxText || len(document) > maxHTML {
+		if text := Plain(document); len(text) > maxText || len(document) > maxHTML {
 			return text
 		}
 	}
@@ -132,9 +132,9 @@ func FirstHeading(document string) string {
 	return strings.TrimSpace(b.String())
 }
 
-// plain returns the text of a document, with a line break at the edge of each
+// Plain returns the text of a document, with a line break at the edge of each
 // block. Mentions and the names of images are text too.
-func plain(document string) string {
+func Plain(document string) string {
 	var b strings.Builder
 	z := html.NewTokenizer(strings.NewReader(document))
 	var hidden hiding
