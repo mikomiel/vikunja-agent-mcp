@@ -313,6 +313,27 @@
         "task": "Task"
       }
     },
+    "vikunja_claim_task": {
+      "read_only": false,
+      "destructive": true,
+      "idempotent": false,
+      "arguments": {
+        "actor": {"types": ["null", "string"], "default": null},
+        "task_id": {"types": ["integer", "string"], "required": true},
+        "worker": {"types": ["null", "string"], "default": null},
+        "claim_id": {"types": ["null", "string"], "default": null},
+        "release": {"types": ["boolean"], "default": false}
+      },
+      "result": {
+        "actor": "string",
+        "claim_id": "string",
+        "claim": "Claim",
+        "replaced": "Claim",
+        "released": "boolean",
+        "note": "string",
+        "task": "Task"
+      }
+    },
     "vikunja_manage_labels": {
       "read_only": false,
       "destructive": true,

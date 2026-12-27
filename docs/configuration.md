@@ -78,7 +78,7 @@ Vikunja sends the oldest 50 comments with a task. For a longer history the serve
 
 ### Claims
 
-A claim is a comment that says who works on a task, so that two agents do not work on the same one. No tool of this server writes one yet: people and other programs do. The server counts only a comment in one of these whole forms, whoever wrote it: a heading, and then the paragraph. In a quotation, a list or a code block it does not count. A reference is 12 characters from `a` to `z` and `2` to `7`.
+A claim is a comment that says who works on a task, so that two agents do not work on the same one. The server counts only a comment in one of these whole forms, whoever wrote it: a heading, and then the paragraph. In a quotation, a list or a code block it does not count. A reference is 12 characters from `a` to `z` and `2` to `7`.
 
 - "Claim", then "demo-agent takes this task. Reference: abcdefgh2345". A second paragraph can say "It replaces a claim that old-agent left over. Reference: abcdefgh2346".
 - "Release", then "This ends the claim with the reference abcdefgh2345".
@@ -86,12 +86,34 @@ A claim is a comment that says who works on a task, so that two agents do not wo
 
 The first claim holds until it is released or replaced, and a claim after it is lost. Only a claim that names the reference of the holder replaces it. A claim that holds counts in its first minute, and later while its account is assigned and the task is in `lanes.in_progress`; where the lane is not known, the account is enough. It never counts for a closed task. `comments.claim` of `vikunja_get_task` has the `worker`, `account` and `created` of the claim that counts. When `partial` is true, it is missing and that says nothing.
 
-After an edit that changes the form, a comment does not count any more, and neither does one that was deleted. So deleting a release or a claim can bring back an older claim, and a claim that had replaced the deleted one does not count. The tools of this server refuse a comment in one of these forms, so write the release again in Vikunja itself, or move the task out of `lanes.in_progress`: after its first minute, the claim does not count there.
+After an edit that changes the form, a comment does not count any more, and neither does one that was deleted. So deleting a release or a claim can bring back an older claim, and a claim that had replaced the deleted one cannot take the task from the older one. The tools of this server refuse a comment in one of these forms, so write the release again in Vikunja itself, or move the task out of `lanes.in_progress`: after its first minute, the claim does not count there.
 
 A claim is an agreement and no lock. It blocks no writes, and people and other tools can ignore it. Two more things are not guaranteed:
 
 - Which claim came first follows from the ids of the comments. That relies on how Vikunja 2.8.0 and later work, which their API does not promise: a new comment locks its task.
 - The first minute is measured with the header `Date` of the answers. A proxy that sets its own needs the right time.
+
+#### Taking a task
+
+`vikunja_claim_task` writes a claim, assigns the account of the call, and moves the task to `lanes.in_progress`. It reads all comments of the task first, and refuses when it cannot, such as with more than about 2,000. `worker` is one line that says who works, such as the name of a session: several agents can share one account. Without a kanban view there is no lane, and the answer says so. A board with a kanban view needs that lane, or the call is refused.
+
+The answer has `claim_id`, the reference of the claim. The one who has the task passes it back:
+
+- A repeat with `claim_id` does only what is missing, for example after an error. It does not check again whether the task is blocked, an epic or an unconfirmed finding. A task that has moved on to a lane of `lanes.blocking` stays there. List the lanes that come after the work there, such as "Review": from any other lane, a repeat moves the task back to `lanes.in_progress`.
+- `release: true` gives the task back. A bug goes to the lane of its severity, if the board has one, and another task to the default lane of the view. The priority stays. The account is taken off the task, also when it was assigned before the claim. A task that is closed or that is assigned only to others keeps its lane and its people, and one that is not in `lanes.in_progress` keeps its lane.
+
+`claim_id` is no secret, because the comment shows it. It only guards against mistakes. An error states it when the claim was made or may have been made.
+
+The call is refused for a task that is done, blocked, an epic, an unconfirmed finding or in a lane of `lanes.blocking`, that is assigned only to others, that somebody else has claimed (`held_by` says who), or that is in `lanes.in_progress` without a claim that counts, because a person can be working on it. When two claims come at the same moment, the first comment wins. The other call gives up its own claim, changes nothing else and names the winner. A new claim is also given up, and what the call changed is undone, when Vikunja refuses the move or the assignment, or when somebody else changes the task meanwhile.
+
+A claim that does not count any more is left over. The next claim replaces it and says so in its comment.
+
+A claim never expires, and there is no way to take one over yet. The claim of an agent that crashed stays until somebody moves the task out of `lanes.in_progress`. Take its account off the task too, if another account is to claim it.
+
+Also keep in mind:
+
+- A change by somebody else between the last read and a write is not seen, and the write can undo it.
+- `ready_only` does not read comments. Where a list does not look at lanes, or there is no kanban view, it still names a claimed task. A claim of it is refused.
 
 ## Private certificate authority
 
@@ -136,7 +158,7 @@ immutable = []
 
 [lanes]
 in_progress = "Doing"
-blocking = ["On hold"]
+blocking = ["On hold", "Review"]
 severity_needs_bug = false
 
 [pull_requests]

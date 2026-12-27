@@ -160,12 +160,14 @@ The cost: it is a second process to install and update, and it does not cover ev
 
 | Group | Tools |
 |---|---|
-| Tasks | `vikunja_list_tasks`, `vikunja_get_task`, `vikunja_create_task`, `vikunja_update_task`, `vikunja_complete_task`, `vikunja_check_item`, `vikunja_delete_task`, `vikunja_assign`, `vikunja_relate_tasks`, `vikunja_comment`, `vikunja_list_comments` |
+| Tasks | `vikunja_list_tasks`, `vikunja_get_task`, `vikunja_create_task`, `vikunja_update_task`, `vikunja_complete_task`, `vikunja_check_item`, `vikunja_delete_task`, `vikunja_assign`, `vikunja_claim_task`, `vikunja_relate_tasks`, `vikunja_comment`, `vikunja_list_comments` |
 | Bugs | `vikunja_list_bugs`, `vikunja_file_bug`, `vikunja_resolve_bug`, `vikunja_find_duplicates` |
 | Board | `vikunja_whoami`, `vikunja_list_projects`, `vikunja_list_lanes`, `vikunja_move_task`, `vikunja_manage_labels` |
 | Administration, off unless `VIKUNJA_MCP_ADMIN_TOOLS` is on | `vikunja_create_project`, `vikunja_share_project`, `vikunja_manage_team` |
 
 To hand work over, an agent calls `vikunja_comment` with `kind` set to `handoff`. The next one gets the newest [handoff](docs/configuration.md#handoffs) with `vikunja_get_task`.
+
+When several agents work on one board, each takes a task with `vikunja_claim_task` before it starts. This is an agreement between those who use the tool and no lock: see [claims](docs/configuration.md#claims).
 
 Set `VIKUNJA_MCP_READ_ONLY=true` to expose only the board-reading tools to a review or triage agent, and give it a [token that can only read](docs/configuration.md#token-permissions). It cannot be combined with `VIKUNJA_MCP_ADMIN_TOOLS`.
 

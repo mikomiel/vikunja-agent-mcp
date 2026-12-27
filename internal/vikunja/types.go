@@ -36,6 +36,8 @@ type View struct {
 	ViewKind string `json:"view_kind"`
 	// DoneBucketID is the lane that closes the tasks in it, and 0 when there is none.
 	DoneBucketID int64 `json:"done_bucket_id"`
+	// DefaultBucketID is the lane of a new task, and 0 for the first one.
+	DefaultBucketID int64 `json:"default_bucket_id"`
 }
 
 type Bucket struct {

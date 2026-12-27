@@ -35,6 +35,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from operator import itemgetter
 from pathlib import Path
@@ -668,7 +669,10 @@ class Runner:
             else:
                 server.initialize()
                 for number, step in enumerate(case["steps"], 1):
-                    self.step(server, step, names, f"step {number}")
+                    if "at_once" in step:
+                        self.at_once(case, step, names, f"step {number}: {step['tool']}")
+                    else:
+                        self.step(server, step, names, f"step {number}")
         if self.vikunja.fake:
             self.check_requests(case, self.vikunja.control("GET", "requests"))
             self.vikunja.control("POST", "faults", [])
@@ -676,6 +680,23 @@ class Runner:
             check({"$exact": before}, self.vikunja.state(), "the board changed: after")
         elif "after" in case:
             check(fill(case["after"], names), self.vikunja.state(), "after")
+
+    def at_once(
+        self, case: dict[str, Any], step: dict[str, Any], names: dict[str, Any], at: str
+    ) -> None:
+        """Call a tool at the same moment, each time through a server process of its own."""
+        with contextlib.ExitStack() as stack, ThreadPoolExecutor() as pool:
+            calls = []
+            for args in fill(step["at_once"], names):
+                server = stack.enter_context(self.server(case, names))
+                server.initialize()
+                actor = {"actor": self.options.actor} if self.options.actor else {}
+                calls.append((server, actor | args))
+            results = list(pool.map(lambda one: one[0].call(step["tool"], one[1]), calls))
+        for result, failed in results:
+            if not failed:
+                self.snapshot.check_result(step["tool"], result)
+        check(fill(step["expect"], names), [result for result, _ in results], at)
 
     def step(self, server: Server, step: dict[str, Any], names: dict[str, Any], at: str) -> None:
         if "wait" in step:  # Vikunja orders comments by the time in seconds.

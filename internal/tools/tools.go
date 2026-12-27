@@ -88,6 +88,7 @@ func NewServer(program *mcp.Implementation, backend Backend) (*mcp.Server, error
 		addTool(server, backend, checkItem),
 		addTool(server, backend, deleteTask),
 		addTool(server, backend, assign),
+		addTool(server, backend, claimTask),
 		addTool(server, backend, listBugs),
 		addTool(server, backend, fileBug),
 		addTool(server, backend, resolveBug),
