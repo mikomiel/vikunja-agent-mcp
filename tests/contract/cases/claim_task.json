@@ -268,6 +268,31 @@
       "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${other}"]}}}
     },
     {
+      "name": "a withdrawal whose answer got lost is not reported as a claim that is still there",
+      "board": {"tasks": [{"title": "Work"}]},
+      "faults": [
+        {"method": "PUT", "path": "/projects/\\d+/views/\\d+/buckets/\\d+/tasks", "status": 412, "body": {"code": 10004, "message": "the bucket is full"}},
+        {"method": "POST", "path": "/tasks/\\d+/comments", "skip": 1, "drop": true}
+      ],
+      "steps": [
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "demo-agent"}, "error": ["may or may not have ended", "release=true"], "save": "mine"},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "release": true}, "expect": {"released": true}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "To-Do", "assignees": []}}}
+    },
+    {
+      "name": "a claim that came second says when its own release may not be written",
+      "account": "user",
+      "board": {"tasks": [{"title": "Work"}]},
+      "faults": [
+        {"method": "POST", "path": "/tasks/\\d+/comments", "meanwhile": {"method": "POST", "path": "/tasks/${DEMO-1}/comments", "body": {"comment": "<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"}}},
+        {"method": "POST", "path": "/tasks/\\d+/comments", "drop": true}
+      ],
+      "steps": [
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent"}, "error": ["claimed first", "may or may not be written"], "expect": {"code": "conflict", "held_by": {"worker": "demo-agent"}}}
+      ]
+    },
+    {
       "name": "without a kanban view a claim is the comment and the assignee",
       "board": {"tasks": [{"title": "Work"}]},
       "faults": [

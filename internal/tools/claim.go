@@ -347,6 +347,10 @@ func (c *claiming) giveUp(ctx context.Context, task vikunja.Task, why error) err
 	if err == nil {
 		c.Step()
 		_, err = c.CommentHTML(ctx, task.ID, endHTML("gives up", c.ref))
+		if step, _ := c.Outcome(); err != nil && step == vikunja.MaybeMade {
+			c.advice = "The claim may or may not have ended: call again with this claim_id and release=true, which ends " +
+				"what is left of it"
+		}
 		err = c.stopped(task, "release", err)
 	}
 	if err != nil {
@@ -370,19 +374,22 @@ func undoFailed(why, err error) error {
 
 // lose ends a claim that came second. It changes nothing else.
 func (c *claiming) lose(ctx context.Context, task vikunja.Task, winner *claim) error {
-	name, left := "another claim, which has ended since", ""
+	name, left := "another claim, which has ended since", "This claim was given up"
 	if winner != nil {
 		name = fmt.Sprintf("%s, with the account %s", winner.worker, winner.account().Username)
 	}
 	if _, err := c.CommentHTML(ctx, task.ID, endHTML("gives up", c.ref)); err != nil { // It does not hold without it either.
-		left = fmt.Sprintf(". Its release could not be written: %v", err)
+		left = fmt.Sprintf("This claim does not hold, but its release could not be written: %v", err)
+		if step, _ := c.Outcome(); step == vikunja.MaybeMade {
+			left = fmt.Sprintf("This claim does not hold. Its release may or may not be written: %v", err)
+		}
 	}
 	c.Step()
 	if c.repeat && winner != nil && winner.first.ref == c.id {
 		return &partialError{board.Fail(board.Conflict, "another repeat of this claim of %s came first. The claim holds: "+
 			"read the task, or repeat the call", task.Identifier), map[string]any{"claim_id": c.id}}
 	}
-	return heldBy(winner, board.Fail(board.Conflict, "%s was claimed first by %s. This claim was given up%s", task.Identifier, name, left))
+	return heldBy(winner, board.Fail(board.Conflict, "%s was claimed first by %s. %s", task.Identifier, name, left))
 }
 
 // resume repeats a claim that holds. When the task has to change for it, that takes a new claim: somebody
