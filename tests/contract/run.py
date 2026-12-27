@@ -678,8 +678,12 @@ class Runner:
             check(fill(case["after"], names), self.vikunja.state(), "after")
 
     def step(self, server: Server, step: dict[str, Any], names: dict[str, Any], at: str) -> None:
+        if "wait" in step:  # Vikunja orders comments by the time in seconds.
+            time.sleep(step["wait"])
+            return
         if "api" in step:
-            names[step.get("save", "_")] = self.vikunja.api(*fill(step["api"], names))
+            for _ in range(step.get("times", 1)):
+                names[step.get("save", "_")] = self.vikunja.api(*fill(step["api"], names))
         elif "http" in step:
             given = fill(step["http"], names)
             headers = {k: v for k, v in (MCP_HEADERS | server.headers | given).items() if v}

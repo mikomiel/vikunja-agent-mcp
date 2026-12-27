@@ -13,6 +13,11 @@ import (
 type commentArgs struct {
 	TaskID  args.Ref `json:"task_id" arg:"required"`
 	Comment string   `json:"comment" arg:"required"`
+	// These make a handoff.
+	Kind       *string `json:"kind"`
+	Next       *string `json:"next"`
+	NotChecked *string `json:"not_checked"`
+	Where      *string `json:"where"`
 }
 
 type commentResult struct {
@@ -23,14 +28,18 @@ type commentResult struct {
 
 var addComment = tool[commentArgs, commentResult]{
 	name:        "vikunja_comment",
-	description: `Add a comment in Markdown to a task.`,
+	description: `Add a comment in Markdown to a task. kind=handoff hands work over: comment says what is done, next is required.`,
 	effect:      adds,
 	run: func(ctx context.Context, s *board.Session, in commentArgs) (commentResult, error) {
+		body, err := in.html()
+		if err != nil {
+			return commentResult{}, err
+		}
 		task, err := s.Task(ctx, in.TaskID)
 		if err != nil {
 			return commentResult{}, err
 		}
-		id, err := s.Comment(ctx, task.ID, in.Comment)
+		id, err := s.CommentHTML(ctx, task.ID, body)
 		return commentResult{TaskID: task.ID, Task: refTo(task), CommentID: id}, err
 	},
 }

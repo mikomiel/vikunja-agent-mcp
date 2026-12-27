@@ -23,16 +23,16 @@ var (
 
 // Task reads a task by id, by an identifier such as DEMO-12 or, where only one project counts, by its
 // number in it such as #21, with its lane and its relations.
-func (s *Session) Task(ctx context.Context, ref args.Ref) (vikunja.Task, error) {
+func (s *Session) Task(ctx context.Context, ref args.Ref, expand ...string) (vikunja.Task, error) {
 	if id, stated := ref.ID(); stated {
-		return s.TaskByID(ctx, id)
+		return s.read(ctx, vikunja.ReadTask.With(id), expand...)
 	}
 	if parts := numbered.FindStringSubmatch(string(ref)); parts != nil {
 		project, err := s.onlyProject(ctx, ref)
 		if err != nil {
 			return vikunja.Task{}, err
 		}
-		return s.taskAt(ctx, project, number(parts[1]), ref)
+		return s.taskAt(ctx, project, number(parts[1]), ref, expand...)
 	}
 	parts := identifier.FindStringSubmatch(string(ref))
 	if parts == nil {
@@ -42,7 +42,7 @@ func (s *Session) Task(ctx context.Context, ref args.Ref) (vikunja.Task, error) 
 	if err != nil {
 		return vikunja.Task{}, err
 	}
-	return s.taskAt(ctx, project, number(parts[2]), ref)
+	return s.taskAt(ctx, project, number(parts[2]), ref, expand...)
 }
 
 // onlyProject returns the project that a reference such as #21 counts in: the pinned one, or else the
@@ -96,9 +96,9 @@ func (s *Session) projectOf(ctx context.Context, prefix string, ref args.Ref) (v
 }
 
 // taskAt reads the task with this number in the project, or the one that had it and moved away.
-func (s *Session) taskAt(ctx context.Context, project vikunja.Project, index int64, ref args.Ref) (vikunja.Task, error) {
+func (s *Session) taskAt(ctx context.Context, project vikunja.Project, index int64, ref args.Ref, expand ...string) (vikunja.Task, error) {
 	none := vikunja.Task{}
-	task, err := s.read(ctx, vikunja.ReadTaskIndex.With(project.ID, index))
+	task, err := s.read(ctx, vikunja.ReadTaskIndex.With(project.ID, index), expand...)
 	var failed *vikunja.Error
 	if errors.As(err, &failed) && failed.Kind == vikunja.Redirect {
 		// The task has another project now. Vikunja remembers its old identifiers, and says where it is.
@@ -106,7 +106,7 @@ func (s *Session) taskAt(ctx context.Context, project vikunja.Project, index int
 			if err := s.inPin(ctx, number(at[1]), string(ref)); err != nil {
 				return none, err
 			}
-			return s.read(ctx, vikunja.ReadTaskIndex.With(number(at[1]), number(at[2])))
+			return s.read(ctx, vikunja.ReadTaskIndex.With(number(at[1]), number(at[2])), expand...)
 		}
 	}
 	if failed != nil && failed.Status == http.StatusNotFound {
@@ -129,9 +129,10 @@ func (s *Session) TaskByID(ctx context.Context, id int64) (vikunja.Task, error) 
 	return s.read(ctx, vikunja.ReadTask.With(id))
 }
 
-func (s *Session) read(ctx context.Context, route vikunja.Route) (vikunja.Task, error) {
+// read gets a task with its lane, and with what else expand names.
+func (s *Session) read(ctx context.Context, route vikunja.Route, expand ...string) (vikunja.Task, error) {
 	var task vikunja.Task
-	if err := s.Get(ctx, route, url.Values{"expand": {"buckets"}}, &task); err != nil {
+	if err := s.Get(ctx, route, url.Values{"expand": append([]string{"buckets"}, expand...)}, &task); err != nil {
 		return vikunja.Task{}, err
 	}
 	if err := s.inPin(ctx, task.ProjectID, strconv.FormatInt(task.ID, 10)); err != nil {

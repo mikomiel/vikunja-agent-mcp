@@ -1,0 +1,140 @@
+package tools
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/mikomiel/vikunja-agent-mcp/internal/args"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/board"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/richtext"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
+)
+
+const (
+	// handoffTitle is the heading that a handoff starts with, and by which it is found again.
+	handoffTitle = "Handoff"
+	// maxHandoff is how many runes of a handoff vikunja_get_task shows.
+	maxHandoff = 4000
+)
+
+// html is the comment that the call stores. A handoff is an ordinary comment in a fixed form, with the
+// next step first and what is done last, so that a cut takes the history and nothing that leads on.
+func (in commentArgs) html() (string, error) {
+	next, notChecked, where := text(in.Next), text(in.NotChecked), text(in.Where)
+	switch kind := strings.TrimSpace(text(in.Kind)); {
+	case kind == "" && strings.TrimSpace(next+notChecked+where) != "":
+		return "", errors.New("next, not_checked and where are parts of a handoff: pass kind=handoff, or put it all into comment")
+	case kind == "":
+		return richtext.ToHTML(in.Comment), nil
+	case !strings.EqualFold(kind, "handoff"):
+		return "", fmt.Errorf("unknown kind %q: use handoff, or leave it out", kind)
+	case strings.TrimSpace(richtext.ToMarkdown(richtext.SectionHTML(next))) == "":
+		return "", errors.New("next must not be blank: a handoff says what to do next")
+	}
+	var b strings.Builder
+	b.WriteString("<h3>" + handoffTitle + "</h3>")
+	for _, one := range []struct{ heading, text string }{
+		{"Next", next}, {"Where", where}, {"Not checked", notChecked}, {"Done", in.Comment},
+	} {
+		if strings.TrimSpace(one.text) != "" {
+			b.WriteString("<h3>" + one.heading + "</h3>" + richtext.SectionHTML(one.text))
+		}
+	}
+	return b.String(), nil
+}
+
+// commentSummary is what vikunja_get_task says about the comments. Without Partial, it has seen all.
+type commentSummary struct {
+	Total   *int   `json:"total,omitzero"` // Nil when it is not known.
+	Partial bool   `json:"partial,omitzero"`
+	Unread  string `json:"unread,omitempty"`
+	// These two are only there when a handoff was found.
+	Newer   *int     `json:"newer,omitzero"`
+	Handoff *handoff `json:"handoff,omitzero"`
+}
+
+type handoff struct {
+	ID        int64   `json:"id"`
+	Author    *author `json:"author,omitempty"`
+	Created   *string `json:"created,omitempty"`
+	Text      string  `json:"text"`
+	Truncated bool    `json:"truncated"`
+}
+
+// readWithComments reads a task, and in the same request its comments. When that fails in a way that
+// the comments can cause, it reads the task alone and returns why they did not come with it.
+func readWithComments(ctx context.Context, s *board.Session, ref args.Ref) (task vikunja.Task, unread, err error) {
+	task, err = s.Task(ctx, ref, "comments", "comment_count")
+	failed, ok := errors.AsType[*vikunja.Error](err)
+	if !ok || !(failed.Status == http.StatusUnauthorized && failed.Reason != vikunja.TokenInvalid ||
+		failed.Status == http.StatusForbidden || failed.Status == http.StatusInternalServerError ||
+		failed.Kind == vikunja.TooLarge || failed.Kind == vikunja.Unreadable) {
+		return task, nil, err
+	}
+	task, err = s.Task(ctx, ref)
+	return task, failed, err
+}
+
+func unreadReason(err error) string {
+	if permissionMissing(err) {
+		return "the API token lacks the permission " + vikunja.ListComments.Permission
+	}
+	return "reading the comments failed: " + codeOf(err)
+}
+
+func permissionMissing(err error) bool {
+	failed, ok := errors.AsType[*vikunja.Error](err)
+	return ok && failed.Reason == vikunja.PermissionMissing
+}
+
+// summarize counts the comments and finds the newest handoff. The task brought the oldest ones, so for
+// a longer history, or when none came with it, one more request reads the newest ones.
+func summarize(ctx context.Context, s *board.Session, task vikunja.Task, unread error) commentSummary {
+	if permissionMissing(unread) {
+		return commentSummary{Partial: true, Unread: unreadReason(unread)}
+	}
+	var result commentSummary
+	rows, total, counted := task.Comments, 0, task.CommentCount != nil
+	if counted {
+		total = max(*task.CommentCount, len(rows))
+		result.Total = &total
+	}
+	if !counted || len(rows) < total {
+		newest, err := vikunja.ReadPage[vikunja.Comment](ctx, s.Call, vikunja.ListComments.With(task.ID),
+			url.Values{"order_by": {"desc"}}, 1, vikunja.PerPage)
+		if err != nil { // A handoff among the oldest ones may not be the newest.
+			result.Partial, result.Unread = true, unreadReason(cmp.Or(unread, err))
+			return result
+		}
+		total = max(total, newest.Total, len(newest.Rows))
+		result.Total = &total
+		both := slices.Concat(newest.Rows, rows)
+		slices.SortFunc(both, func(a, b vikunja.Comment) int { return cmp.Compare(a.ID, b.ID) })
+		both = slices.CompactFunc(both, func(a, b vikunja.Comment) bool { return a.ID == b.ID })
+		// With a gap between the two, only the newest ones say which handoff is the last.
+		if rows = both; len(both) < total {
+			rows, result.Partial = newest.Rows, true
+		}
+	}
+	slices.SortFunc(rows, func(a, b vikunja.Comment) int { return cmp.Compare(a.ID, b.ID) })
+	for i, one := range slices.Backward(rows) {
+		if richtext.FirstHeading(one.Comment) != handoffTitle {
+			continue
+		}
+		shown, newer := showComment(one), len(rows)-1-i
+		result.Newer = &newer
+		result.Handoff = &handoff{ID: shown.ID, Author: shown.Author, Created: shown.Created, Text: shown.Comment}
+		if utf8.RuneCountInString(shown.Comment) > maxHandoff {
+			result.Handoff.Text, result.Handoff.Truncated = string([]rune(shown.Comment)[:maxHandoff]), true
+		}
+		break
+	}
+	return result
+}

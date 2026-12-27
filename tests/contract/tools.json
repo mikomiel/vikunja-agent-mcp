@@ -167,7 +167,8 @@
         "subtask_progress": "string",
         "checklist": "ChecklistItem[]",
         "checklist_progress": "string",
-        "updated": "string"
+        "updated": "string",
+        "comments": "CommentSummary"
       }
     },
     "vikunja_create_task": {
@@ -341,7 +342,11 @@
       "arguments": {
         "actor": {"types": ["null", "string"], "default": null},
         "task_id": {"types": ["integer", "string"], "required": true},
-        "comment": {"types": ["string"], "required": true}
+        "comment": {"types": ["string"], "required": true},
+        "kind": {"types": ["null", "string"], "default": null},
+        "next": {"types": ["null", "string"], "default": null},
+        "not_checked": {"types": ["null", "string"], "default": null},
+        "where": {"types": ["null", "string"], "default": null}
       },
       "result": {
         "actor": "string",
@@ -518,6 +523,7 @@
     "Relation": ["task_id", "other_task_id", "kind", "inverse_on_other_task"],
     "Skipped": ["identifier", "title", "lane", "blocked_by", "reason"],
     "ChecklistItem": ["index", "text", "checked"],
+    "CommentSummary": ["total", "partial", "unread", "newer", "handoff"],
     "Comment": ["id", "author", "comment", "created", "updated"],
     "LaneMove": ["title", "bucket_id", "error"],
     "PossibleDuplicates": ["status", "candidates", "duplicates_partial"],
