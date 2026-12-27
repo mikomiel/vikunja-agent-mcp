@@ -244,6 +244,18 @@
       ]
     },
     {
+      "name": "a repeated release of a task with more people says that the lane stays",
+      "board": {"tasks": [{"title": "Work"}]},
+      "faults": [{"method": "PUT", "path": "/projects/\\d+/views/\\d+/buckets/\\d+/tasks", "skip": 1, "status": 500, "body": {"detail": "database is locked"}}],
+      "steps": [
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "demo-agent"}, "save": "mine"},
+        {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${other}"]}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "release": true}, "error": ["without the assignee"], "expect": {"failed_step": "lane"}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "release": true}, "expect": {"released": true, "note": {"$contains": "vikunja_move_task"}, "task": {"lane": "Doing"}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${other}"]}}}
+    },
+    {
       "name": "without a kanban view a claim is the comment and the assignee",
       "board": {"tasks": [{"title": "Work"}]},
       "faults": [

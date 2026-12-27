@@ -154,7 +154,7 @@ func runClaimTask(ctx context.Context, s *board.Session, in claimTaskArgs) (clai
 	if ref == "" {
 		return c.take(ctx, current, known.holder, nil, worker)
 	}
-	mine := known.byRef[ref]
+	mine, note := known.byRef[ref], ""
 	if mine != nil {
 		mine = mine.first.now
 		c.id, c.ref = mine.first.ref, mine.ref
@@ -175,10 +175,16 @@ func runClaimTask(ctx context.Context, s *board.Session, in claimTaskArgs) (clai
 		if current, err = c.release(ctx, current); err != nil {
 			return none, err
 		}
+		// A person can have taken the task over. A release that stopped halfway can also have left it in
+		// this lane. The two look the same, so the lane stays and the answer says so.
+		if lane := laneTitle(current); !current.Done && s.InProgress(lane) {
+			note = fmt.Sprintf("Only others are assigned, so the task stays in the lane %s. If nobody works on it, "+
+				"move it with vikunja_move_task.", lane)
+		}
 	default:
 		return c.resume(ctx, current, mine)
 	}
-	return claimTaskResult{ClaimID: c.id, Claim: mine.show(), Released: true, Task: confirm(s, current)}, nil
+	return claimTaskResult{ClaimID: c.id, Claim: mine.show(), Released: true, Note: note, Task: confirm(s, current)}, nil
 }
 
 // workLane is the lane for work in progress, or nothing for a project without a kanban view.
