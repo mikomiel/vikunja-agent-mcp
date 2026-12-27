@@ -4,11 +4,15 @@ import (
 	json "encoding/json/v2"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/mikomiel/vikunja-agent-mcp/internal/config"
 )
 
 // The comments sharedSecond and the one after it of a thread have the same time.
@@ -259,5 +263,44 @@ func TestGetTaskTakesTheNewestHandoffByItsTime(t *testing.T) {
 	})
 	if !strings.Contains(got, `"newer":0`) || !strings.Contains(got, `"handoff":10`) {
 		t.Errorf("got %s", got)
+	}
+}
+
+// The comments must not take the task with them when they are slow or break off.
+func TestGetTaskReadsTheTaskWhenTheCommentsDoNotArrive(t *testing.T) {
+	for name, expanded := range map[string]http.HandlerFunc{
+		"slow": func(_ http.ResponseWriter, r *http.Request) {
+			select {
+			case <-r.Context().Done():
+			case <-time.After(5 * time.Second):
+			}
+		},
+		"broken off": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "100")
+			fmt.Fprint(w, "{")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			session := logged(t, nil, slog.DiscardHandler, func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/comments"):
+					fmt.Fprint(w, `{"items":[{"id":1,"comment":"<h3>Handoff</h3>"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+				case strings.Contains(r.URL.RawQuery, "comment"):
+					expanded(w, r)
+				default:
+					fmt.Fprint(w, `{"id":7,"identifier":"DEMO-1"}`)
+				}
+			}, func(s *config.Settings) { s.Deadline = 2 * time.Second })
+			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_get_task", Arguments: map[string]any{"task_id": 7}})
+			if err != nil || result.IsError {
+				t.Fatalf("the task was not read: %v %v", err, result)
+			}
+			got, _ := json.Marshal(result.StructuredContent)
+			for _, want := range []string{`"DEMO-1"`, `"handoff":{`} {
+				if !strings.Contains(string(got), want) {
+					t.Errorf("%s is missing in %s", want, got)
+				}
+			}
+		})
 	}
 }

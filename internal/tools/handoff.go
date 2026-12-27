@@ -78,15 +78,27 @@ type handoff struct {
 	Truncated bool    `json:"truncated"`
 }
 
+// halfTime gives a read of comments half of the time that the call has left, so that what follows a slow
+// one still has time.
+func halfTime(ctx context.Context) (context.Context, context.CancelFunc) {
+	if deadline, ok := ctx.Deadline(); ok {
+		return context.WithTimeout(ctx, time.Until(deadline)/2)
+	}
+	return context.WithCancel(ctx)
+}
+
 // readWithComments reads a task, and in the same request its comments. When that fails in a way that
 // the comments can cause, it reads the task alone and returns why they did not come with it.
 func readWithComments(ctx context.Context, s *board.Session, ref args.Ref) (task vikunja.Task, unread, err error) {
-	task, err = s.Task(ctx, ref, "comments", "comment_count")
+	limited, cancel := halfTime(ctx)
+	defer cancel()
+	task, err = s.Task(limited, ref, "comments", "comment_count")
 	failed, ok := errors.AsType[*vikunja.Error](err)
 	// A larger answer is also what a proxy or a slow server gives up on.
 	if !ok || ctx.Err() != nil || !(failed.Status == http.StatusUnauthorized && failed.Reason != vikunja.TokenInvalid ||
 		failed.Status == http.StatusForbidden || failed.Status >= http.StatusInternalServerError ||
-		failed.Kind == vikunja.TooLarge || failed.Kind == vikunja.Unreadable || failed.Kind == vikunja.Timeout) {
+		failed.Kind == vikunja.TooLarge || failed.Kind == vikunja.Unreadable || failed.Kind == vikunja.Timeout ||
+		failed.Kind == vikunja.Network) {
 		return task, nil, err
 	}
 	task, err = s.Task(ctx, ref)
@@ -118,7 +130,9 @@ func summarize(ctx context.Context, s *board.Session, task vikunja.Task, unread 
 		result.Total = &total
 	}
 	if !counted || len(rows) < total {
-		newest, err := vikunja.ReadPage[vikunja.Comment](ctx, s.Call, vikunja.ListComments.With(task.ID),
+		limited, cancel := halfTime(ctx)
+		defer cancel()
+		newest, err := vikunja.ReadPage[vikunja.Comment](limited, s.Call, vikunja.ListComments.With(task.ID),
 			url.Values{"order_by": {"desc"}}, 1, vikunja.PerPage)
 		if err != nil { // A handoff among the oldest ones may not be the newest.
 			result.Partial, result.Unread = true, unreadReason(cmp.Or(unread, err))
