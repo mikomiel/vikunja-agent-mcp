@@ -304,4 +304,155 @@ func TestTakeoverIgnoresRelatedUpdateAndBadTimestamp(t *testing.T) {
 			t.Fatalf("got %s", said)
 		}
 	})
+	for _, tc := range []struct {
+		name, updated string
+		takeOver      bool
+		want          string
+		forbid        string
+	}{
+		{"zero updated", "0001-01-01T00:00:00Z", true, "did not state when", "0001-01-01"},
+		{"non-UTC zero updated", "0001-01-01T00:00:00+02:00", true, "did not state when", "0001-01-01"},
+		{"zero updated without take_over", "0001-01-01T00:00:00Z", false, "pass the claim_id", "take_over=true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet {
+					t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusTeapot)
+					return
+				}
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/user"):
+					fmt.Fprint(w, `{"id":1,"username":"alex"}`)
+				case strings.HasSuffix(r.URL.Path, "/views"):
+					fmt.Fprint(w, `{"items":[],"page":1,"per_page":50,"total":0,"total_pages":0}`)
+				default:
+					fmt.Fprintf(w, `{"id":7,"identifier":"DEMO-1","project_id":3,"updated":%q,"assignees":[{"id":1,"username":"alex"}],"comment_count":1,"comments":[{"id":1,"comment":%q,"created":%q,"author":{"id":1,"username":"alex"}}]}`,
+						tc.updated, fmt.Sprintf(claimForm, "demo-agent"), old)
+				}
+			})
+			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_claim_task",
+				Arguments: map[string]any{"task_id": 7, "worker": "second-agent", "take_over": tc.takeOver}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			content, ok := result.Content[0].(*mcp.TextContent)
+			if !ok {
+				t.Fatalf("unexpected content type %T", result.Content[0])
+			}
+			said := content.Text
+			if !result.IsError || strings.Contains(said, tc.forbid) || strings.Contains(said, "0001-01-01") || !strings.Contains(said, tc.want) {
+				t.Fatalf("got %s", said)
+			}
+		})
+	}
+}
+
+// TestEdited verifies which Vikunja 2.9.1 single-task fields abort a takeover when changed between the
+// two reads and which volatile, formatting, or ordering-only differences are ignored.
+func TestEdited(t *testing.T) {
+	old := time.Now().UTC().Add(-48 * time.Hour).Format(time.RFC3339)
+	now := time.Now().UTC().Format(time.RFC3339)
+	base := fmt.Sprintf(`"updated":%q,"buckets":[{"id":2,"title":"Doing","project_view_id":10,"count":1}],"assignees":[{"id":1,"username":"alex"}]`, old)
+	for _, tc := range []struct {
+		name, before, after string
+		wantEdited          bool
+	}{
+		{"identical", base, base, false},
+		{"updated ignored", base, fmt.Sprintf(`"updated":%q,"buckets":[{"id":2,"title":"Doing","project_view_id":10,"count":1}],"assignees":[{"id":1,"username":"alex"}]`, now), false},
+		{"bucket count ignored", base, fmt.Sprintf(`"updated":%q,"buckets":[{"id":2,"title":"Doing","project_view_id":10,"count":9}],"assignees":[{"id":1,"username":"alex"}]`, old), false},
+		{"attachments null vs empty", base + `,"attachments":null`, base + `,"attachments":[]`, false},
+		{"attachments reordered and uploader renamed",
+			base + `,"attachments":[{"id":1,"created_by":{"id":1,"name":"A"}},{"id":2,"created_by":{"id":2,"name":"B"}}]`,
+			base + `,"attachments":[{"id":2,"created_by":{"id":2,"name":"B2"}},{"id":1,"created_by":{"id":1,"name":"A2"}}]`, false},
+		{"assignees reordered and renamed",
+			fmt.Sprintf(`"updated":%q,"buckets":[{"id":2,"title":"Doing","project_view_id":10,"count":1}],"assignees":[{"id":1,"username":"alex","name":"A"},{"id":2,"username":"sam","name":"S"}]`, old),
+			fmt.Sprintf(`"updated":%q,"buckets":[{"id":2,"title":"Doing","project_view_id":10,"count":1}],"assignees":[{"id":2,"username":"sam","name":"S2"},{"id":1,"username":"alex","name":"A2"}]`, old), false},
+		{"labels reordered",
+			base + `,"labels":[{"id":1,"title":"a"},{"id":2,"title":"b"}]`,
+			base + `,"labels":[{"id":2,"title":"b"},{"id":1,"title":"a"}]`, false},
+		{"reminders null vs empty", base + `,"reminders":null`, base + `,"reminders":[]`, false},
+		{"reminders reordered and reformatted",
+			base + `,"reminders":[{"reminder":"2027-01-01T00:00:00Z","relative_period":0},{"reminder":"2027-01-02T00:00:00Z","relative_period":60}]`,
+			base + `,"reminders":[{ "relative_period": 60, "reminder": "2027-01-02T00:00:00Z" },{"relative_period":0,"reminder":"2027-01-01T00:00:00Z"}]`, false},
+		{"end_date changed", base + `,"end_date":"0001-01-01T00:00:00Z"`, base + `,"end_date":"2027-01-02T00:00:00Z"`, true},
+		{"hex_color changed", base + `,"hex_color":""`, base + `,"hex_color":"ff0000"`, true},
+		{"done_at changed", base + `,"done_at":"0001-01-01T00:00:00Z"`, base + `,"done_at":"2027-01-02T00:00:00Z"`, true},
+		{"cover_image_attachment_id changed", base + `,"cover_image_attachment_id":0`, base + `,"cover_image_attachment_id":5`, true},
+		{"attachment added", base + `,"attachments":[]`, base + `,"attachments":[{"id":1}]`, true},
+		{"attachment removed", base + `,"attachments":[{"id":1}]`, base + `,"attachments":[]`, true},
+		{"reminder changed",
+			base + `,"reminders":[{"reminder":"2027-01-01T00:00:00Z","relative_period":0}]`,
+			base + `,"reminders":[{"reminder":"2027-01-03T00:00:00Z","relative_period":0}]`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var sawAfter, gaveUp bool
+			var comments []string
+			session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				switch {
+				case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/user"):
+					fmt.Fprint(w, `{"id":1,"username":"alex"}`)
+				case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/views"):
+					fmt.Fprint(w, `{"items":[{"id":10,"view_kind":"kanban","default_bucket_id":1,"done_bucket_id":3}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+				case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/buckets/tasks"):
+					fmt.Fprint(w, `{"items":[{"id":1,"title":"To-Do","project_view_id":10,"tasks":[]},{"id":2,"title":"Doing","project_view_id":10,"tasks":[]}]}`)
+				case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/comments"):
+					var body struct {
+						Comment string `json:"comment"`
+					}
+					if err := json.UnmarshalRead(r.Body, &body); err != nil {
+						t.Error(err)
+					}
+					if strings.Contains(body.Comment, "This gives up") {
+						gaveUp = true
+					}
+					comments = append(comments, body.Comment)
+					w.WriteHeader(http.StatusCreated)
+					fmt.Fprintf(w, `{"id":%d}`, len(comments)+1)
+				case r.Method == http.MethodGet:
+					extra := tc.before
+					if len(comments) > 0 {
+						extra = tc.after
+						sawAfter = true
+					}
+					all := []string{fmt.Sprintf(`{"id":1,"comment":%q,"created":%q,"author":{"id":1,"username":"alex"}}`, fmt.Sprintf(claimForm, "demo-agent"), old)}
+					for i, c := range comments {
+						all = append(all, fmt.Sprintf(`{"id":%d,"comment":%q,"created":%q,"author":{"id":1,"username":"alex"}}`, i+2, c, now))
+					}
+					fmt.Fprintf(w, `{"id":7,"identifier":"DEMO-1","project_id":3,%s,"comment_count":%d,"comments":[%s]}`,
+						extra, len(all), strings.Join(all, ","))
+				default:
+					t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusTeapot)
+				}
+			})
+			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_claim_task",
+				Arguments: map[string]any{"task_id": 7, "worker": "second-agent", "take_over": true}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			content, ok := result.Content[0].(*mcp.TextContent)
+			if !ok {
+				t.Fatalf("unexpected content type %T", result.Content[0])
+			}
+			said := content.Text
+			mu.Lock()
+			defer mu.Unlock()
+			if !sawAfter {
+				t.Fatalf("mock never served post-comment read (said=%s)", said)
+			}
+			if tc.wantEdited {
+				if !result.IsError || !strings.Contains(said, "meanwhile") || !gaveUp {
+					t.Fatalf("want meanwhile give-up, got isError=%t gaveUp=%t said=%s", result.IsError, gaveUp, said)
+				}
+				return
+			}
+			if result.IsError || gaveUp {
+				t.Fatalf("want success, got isError=%t gaveUp=%t said=%s", result.IsError, gaveUp, said)
+			}
+		})
+	}
 }

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"html"
@@ -316,10 +317,11 @@ func (c *claiming) mayTake(ctx context.Context, task vikunja.Task, known claims)
 		return other
 	}
 	last, parseErr := time.Parse(time.RFC3339, task.Updated)
-	if known.newest.After(last) {
+	knownUpdated := parseErr == nil && last.Year() > 1
+	if knownUpdated && known.newest.After(last) {
 		last = known.newest
 	}
-	quiet := parseErr == nil && c.Now().Sub(last) >= c.Policy.Claims.QuietAfter
+	quiet := knownUpdated && c.Now().Sub(last) >= c.Policy.Claims.QuietAfter
 	if asked && quiet {
 		c.from = holder
 		return other
@@ -333,7 +335,7 @@ func (c *claiming) mayTake(ctx context.Context, task vikunja.Task, known claims)
 	}
 	switch {
 	case other != nil: // Then no takeover would help.
-	case asked && parseErr != nil:
+	case asked && !knownUpdated:
 		err = fmt.Errorf("%w. It cannot be taken over yet: Vikunja did not state when the task was last changed", err)
 	case asked:
 		err = fmt.Errorf("%w. It cannot be taken over yet: that takes %s without a change or a comment, and the last was at %s",
@@ -418,23 +420,51 @@ func bucketID(task vikunja.Task) int64 {
 	return task.Buckets[0].ID
 }
 
+// sortedIDs reduces rows to their sorted ids, so database order or embedded profile details do not
+// look like an edit of the task.
+func sortedIDs[T interface{ RowID() int64 }](rows []T) []int64 {
+	if len(rows) == 0 {
+		return nil
+	}
+	ids := make([]int64, len(rows))
+	for i, one := range rows {
+		ids[i] = one.RowID()
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+// reminderSet canonicalizes reminders into sorted JSON strings, so null vs empty, key order,
+// whitespace, or tie ordering in PostgreSQL do not look like an edit of the task.
+func reminderSet(rows []jsontext.Value) []string {
+	if len(rows) == 0 {
+		return nil
+	}
+	out := make([]string, len(rows))
+	for i, one := range rows {
+		cloned := one.Clone()
+		_ = cloned.Canonicalize(jsontext.CanonicalizeRawInts(false))
+		out[i] = string(cloned)
+	}
+	slices.Sort(out)
+	return out
+}
+
 // relatedIDs reduces related tasks to their relation kinds and ids, so changes on other tasks do not look
 // like an edit of this one.
 func relatedIDs(related map[string][]vikunja.Task) map[string][]int64 {
 	if len(related) == 0 {
 		return nil
 	}
-	out := make(map[string][]int64, len(related))
+	var out map[string][]int64
 	for kind, tasks := range related {
 		if len(tasks) == 0 {
 			continue
 		}
-		ids := make([]int64, len(tasks))
-		for i, one := range tasks {
-			ids[i] = one.ID
+		if out == nil {
+			out = make(map[string][]int64, len(related))
 		}
-		slices.Sort(ids)
-		out[kind] = ids
+		out[kind] = sortedIDs(tasks)
 	}
 	return out
 }
@@ -448,8 +478,14 @@ func edited(before, after vikunja.Task) bool {
 	if !maps.EqualFunc(relatedIDs(before.Related), relatedIDs(after.Related), slices.Equal) {
 		return true
 	}
+	if !slices.Equal(sortedIDs(before.Attachments), sortedIDs(after.Attachments)) ||
+		!slices.Equal(sortedIDs(before.Assignees), sortedIDs(after.Assignees)) ||
+		!slices.Equal(sortedIDs(before.Labels), sortedIDs(after.Labels)) ||
+		!slices.Equal(reminderSet(before.Reminders), reminderSet(after.Reminders)) {
+		return true
+	}
 	for _, task := range []*vikunja.Task{&before, &after} {
-		task.Updated, task.Comments, task.CommentCount, task.Buckets, task.Related = "", nil, nil, nil, nil
+		task.Updated, task.Comments, task.CommentCount, task.Buckets, task.Related, task.Attachments, task.Assignees, task.Labels, task.Reminders = "", nil, nil, nil, nil, nil, nil, nil, nil
 	}
 	return !reflect.DeepEqual(before, after)
 }
