@@ -72,7 +72,7 @@ The resolution and the pull request are now in a comment on the task.
 
 ## Quick start
 
-You need Vikunja 2.7.1 or later (tested with 2.9.1) and Linux, macOS or Windows, on x86-64 or arm64.
+You need Vikunja 2.8.0 or later (tested with 2.9.1) and Linux, macOS or Windows, on x86-64 or arm64.
 
 **1. Install** with [uv](https://docs.astral.sh/uv/) or [pipx](https://pipx.pypa.io/):
 

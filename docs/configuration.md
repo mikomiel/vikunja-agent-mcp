@@ -1,6 +1,6 @@
 # Configuration
 
-The server needs Vikunja 2.7.1 or later and is tested with 2.9.1. It reads environment variables. An optional TOML file holds board rules and the list of people the server can act as.
+The server needs Vikunja 2.8.0 or later and is tested with 2.9.1. It reads environment variables. An optional TOML file holds board rules and the list of people the server can act as.
 
 ## Environment variables
 
