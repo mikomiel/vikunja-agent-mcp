@@ -289,10 +289,27 @@ func (c *claiming) obstacle(ctx context.Context, task vikunja.Task, lane string)
 		}
 		return board.Fail(board.Refused, "%s is not ready: %s", task.Identifier, reason)
 	}
-	if !c.takeOver && len(task.Assignees) > 0 && !has(task, c.me.ID) {
+	if !c.mayJoin(task) && len(task.Assignees) > 0 && !has(task, c.me.ID) {
 		return board.Fail(board.Conflict, "%s is assigned to %s", task.Identifier, strings.Join(board.Usernames(task.Assignees), ", "))
 	}
 	return nil
+}
+
+// mayJoin reports whether this call may add its account alongside others already assigned to the task.
+// A fresh takeover has already verified that the task is quiet; a repeat of one may join only while
+// the task is still in the lane for work in progress (when the board has one) and, when replacing an
+// earlier claim, that earlier account is still on the task.
+func (c *claiming) mayJoin(task vikunja.Task) bool {
+	if !c.takeOver {
+		return false
+	}
+	if !c.repeat {
+		return true
+	}
+	if c.lane != nil && !c.InProgress(laneTitle(task)) {
+		return false
+	}
+	return c.from == nil || c.earlierOn(task)
 }
 
 // laneToCheck is the lane that can keep this call from the task. Who repeats a claim is the one who can

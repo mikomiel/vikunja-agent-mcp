@@ -456,3 +456,91 @@ func TestEdited(t *testing.T) {
 		})
 	}
 }
+
+// TestTakeoverRepeatRefusesReassignedTask verifies that repeating a stopped takeover cannot join a
+// task that has moved out of work in progress or been reassigned exclusively away from the earlier holder.
+func TestTakeoverRepeatRefusesReassignedTask(t *testing.T) {
+	old := time.Now().UTC().Add(-48 * time.Hour).Format(time.RFC3339)
+	taken := time.Now().UTC().Add(-10 * time.Hour).Format(time.RFC3339)
+	prior := fmt.Sprintf(`{"id":1,"comment":%q,"created":%q,"author":{"id":1,"username":"alex"}}`,
+		fmt.Sprintf(claimForm, "demo-agent"), old)
+	takeFromAlex := fmt.Sprintf(`{"id":2,"comment":"<h3>Claim</h3><p>second-agent takes this task. Reference: abcdefgh2346</p><p>It takes over from demo-agent. Reference: abcdefgh2345</p>","created":%q,"author":{"id":3,"username":"bot-example"}}`,
+		taken)
+	takeUnclaimed := fmt.Sprintf(`{"id":2,"comment":"<h3>Claim</h3><p>second-agent takes this task. Reference: abcdefgh2346</p><p>It takes over a task that nobody had claimed</p>","created":%q,"author":{"id":3,"username":"bot-example"}}`,
+		taken)
+	for _, tc := range []struct {
+		name      string
+		kanban    bool
+		lane      string
+		assignees string
+		comments  string
+		count     int
+		want      string
+	}{
+		{
+			name:      "moved to To-Do still assigned to earlier holder",
+			kanban:    true,
+			lane:      `[{"id":1,"title":"To-Do","project_view_id":10,"count":1}]`,
+			assignees: `[{"id":1,"username":"alex"}]`,
+			comments:  prior + "," + takeFromAlex,
+			count:     2,
+			want:      "alex",
+		},
+		{
+			name:      "unclaimed takeover moved to To-Do and assigned to sam",
+			kanban:    true,
+			lane:      `[{"id":1,"title":"To-Do","project_view_id":10,"count":1}]`,
+			assignees: `[{"id":2,"username":"sam"}]`,
+			comments:  takeUnclaimed,
+			count:     1,
+			want:      "sam",
+		},
+		{
+			name:      "no kanban view reassigned exclusively to sam",
+			kanban:    false,
+			lane:      `[]`,
+			assignees: `[{"id":2,"username":"sam"}]`,
+			comments:  prior + "," + takeFromAlex,
+			count:     2,
+			want:      "sam",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet {
+					t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusTeapot)
+					return
+				}
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/user"):
+					fmt.Fprint(w, `{"id":3,"username":"bot-example","bot_owner_id":1}`)
+				case strings.HasSuffix(r.URL.Path, "/views"):
+					if tc.kanban {
+						fmt.Fprint(w, `{"items":[{"id":10,"view_kind":"kanban","default_bucket_id":1,"done_bucket_id":3}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+						return
+					}
+					fmt.Fprint(w, `{"items":[],"page":1,"per_page":50,"total":0,"total_pages":0}`)
+				case strings.HasSuffix(r.URL.Path, "/buckets/tasks"):
+					fmt.Fprint(w, `{"items":[{"id":1,"title":"To-Do","project_view_id":10,"tasks":[]},{"id":2,"title":"Doing","project_view_id":10,"tasks":[]}]}`)
+				default:
+					fmt.Fprintf(w, `{"id":7,"identifier":"DEMO-1","project_id":3,"updated":%q,"buckets":%s,"assignees":%s,"comment_count":%d,"comments":[%s]}`,
+						taken, tc.lane, tc.assignees, tc.count, tc.comments)
+				}
+			})
+			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_claim_task",
+				Arguments: map[string]any{"task_id": 7, "claim_id": "abcdefgh2346", "take_over": true}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			content, ok := result.Content[0].(*mcp.TextContent)
+			if !ok {
+				t.Fatalf("unexpected content type %T", result.Content[0])
+			}
+			said := content.Text
+			if !result.IsError || !strings.Contains(said, `"code":"conflict"`) || !strings.Contains(said, tc.want) {
+				t.Fatalf("want conflict naming %s, got isError=%t said=%s", tc.want, result.IsError, said)
+			}
+		})
+	}
+}
