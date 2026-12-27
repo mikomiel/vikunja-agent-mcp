@@ -33,7 +33,7 @@ func (in commentArgs) html() (string, error) {
 	case kind == "" && strings.TrimSpace(next+notChecked+where) != "":
 		return "", errors.New("next, not_checked and where are parts of a handoff: pass kind=handoff, or put it all into comment")
 	case kind == "":
-		return richtext.ToHTML(in.Comment), nil
+		return richtext.ToHTML(in.Comment), notARecord(in.Comment)
 	case !strings.EqualFold(kind, "handoff"):
 		return "", fmt.Errorf("unknown kind %q: use handoff, or leave it out", kind)
 	case section(next) == "":
@@ -60,11 +60,21 @@ func section(markdown string) string {
 	return stored
 }
 
+// notARecord refuses an ordinary comment that would decide who has its task.
+func notARecord(markdown string) error {
+	if made, ref, _ := readRecord(richtext.ToHTML(markdown)); made != nil || ref != "" {
+		return errors.New("this comment has the form of a claim or its release, which decides who has the task")
+	}
+	return nil
+}
+
 // commentSummary is what vikunja_get_task says about the comments. Without Partial, it has seen all.
 type commentSummary struct {
 	Total   *int   `json:"total,omitzero"` // Nil when it is not known.
 	Partial bool   `json:"partial,omitzero"`
 	Unread  string `json:"unread,omitempty"`
+	// Claim is only there when all comments were read and somebody has the task.
+	Claim *shownClaim `json:"claim,omitempty"`
 	// These two are only there when a handoff was found.
 	Newer   *int     `json:"newer,omitzero"`
 	Handoff *handoff `json:"handoff,omitzero"`
@@ -117,7 +127,7 @@ func permissionMissing(err error) bool {
 	return ok && failed.Reason == vikunja.PermissionMissing
 }
 
-// summarize counts the comments and finds the newest handoff. The task brought the oldest ones, so for
+// summarize counts the comments and finds the newest handoff and the present claim. The task brought the oldest ones, so for
 // a longer history, or when none came with it, one more request reads the newest ones.
 func summarize(ctx context.Context, s *board.Session, task vikunja.Task, unread error) commentSummary {
 	if permissionMissing(unread) {
@@ -147,6 +157,9 @@ func summarize(ctx context.Context, s *board.Session, task vikunja.Task, unread 
 		if rows = both; len(both) < total {
 			rows, result.Partial = wholeSeconds(newest.Rows), true
 		}
+	}
+	if holder := foldClaims(rows).holder; !result.Partial && holder != nil && holder.inForce(s, task) {
+		result.Claim = holder.show()
 	}
 	slices.SortFunc(rows, byAge)
 	for i, one := range slices.Backward(rows) {

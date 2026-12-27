@@ -7,11 +7,12 @@ It serves until its standard input closes. It needs only the standard library, s
 language can be tested against it. alex owns the bot account
 bot-example. The shapes follow Vikunja 2.9.1. State is in memory.
 
-A test controls it through four extra routes:
+A test controls it through these extra routes:
 
     DELETE /_fake/state      forget everything but the users
     POST   /_fake/faults     misbehave on later requests (see `Fault`); restarts the log
     GET    /_fake/requests   the API requests in the log
+    POST   /_fake/clock      let the clock run ahead by `seconds` more
     POST   /_fake/tokens     make a token: `username`, and `permissions` as in permissions.json
 """
 
@@ -163,6 +164,8 @@ class Vikunja:
         #: The project and index that a task had before it moved to another project.
         self.moved: dict[tuple[int, int], int] = {}
         self.faults: list[Fault] = []
+        #: How many seconds the clock is ahead of the one of this host.
+        self.ahead = 0
         self.requests: list[dict[str, Any]] = []
         for user in self.users:
             if "bot_owner_id" not in user:
@@ -184,7 +187,8 @@ class Vikunja:
 
     def now(self) -> str:
         """The time in seconds, so two changes can have the same one."""
-        return stamp(datetime.datetime.now(datetime.UTC))
+        ahead = datetime.timedelta(seconds=self.ahead)
+        return stamp(datetime.datetime.now(datetime.UTC) + ahead)
 
     def permission(self, user: dict[str, Any], project_id: int) -> int:
         """-1 for no access, 0 to read, 1 to write, 2 to administrate."""
@@ -1165,6 +1169,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/_fake/faults":
                 self.vikunja.faults = [Fault(**one) for one in body]
                 self.vikunja.requests = []
+            elif path == "/_fake/clock":
+                self.vikunja.ahead += body["seconds"]
             elif path == "/_fake/tokens":
                 answer = {"token": self.vikunja.add_token(**body)}
             else:
@@ -1181,6 +1187,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(content)))
         self.end_headers()
         self.wfile.write(content)
+
+    def date_time_string(self, timestamp: float | None = None) -> str:
+        """The header Date, by the clock that the comments and tasks have too."""
+        return super().date_time_string((timestamp or time.time()) + self.vikunja.ahead)
 
     def log_message(self, *_: object) -> None: ...
 

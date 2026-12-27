@@ -681,6 +681,9 @@ class Runner:
         if "wait" in step:  # Vikunja orders comments by the time in seconds.
             time.sleep(step["wait"])
             return
+        if "later" in step:
+            self.vikunja.control("POST", "clock", {"seconds": step["later"]})
+            return
         if "api" in step:
             for _ in range(step.get("times", 1)):
                 names[step.get("save", "_")] = self.vikunja.api(*fill(step["api"], names))
@@ -782,6 +785,8 @@ def real() -> tuple[Vikunja, list[Account]]:
 
 
 def needs_fake(case: dict[str, Any]) -> bool:
+    if any("later" in step for step in case.get("steps", [])):
+        return True
     return any(key in case for key in FAKE_ONLY) or "remove" in case.get("permissions", {})
 
 

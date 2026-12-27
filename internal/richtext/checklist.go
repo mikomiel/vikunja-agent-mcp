@@ -209,7 +209,7 @@ func withChecked(tag string, checked bool) string {
 func SetChecklistItem(document, item string, checked bool) (string, Item, error) {
 	found := scan(document)
 	if len(found) == 0 {
-		if typedBox.MatchString(plain(codeTags.ReplaceAllString(document, "code"))) {
+		if typedBox.MatchString(Plain(codeTags.ReplaceAllString(document, "code"))) {
 			return document, Item{}, errors.New(`this task has no checklist: lines such as "- [ ] step" are stored as plain text. ` +
 				"To make items of them, write the whole description again with vikunja_update_task, without backslashes before the signs")
 		}

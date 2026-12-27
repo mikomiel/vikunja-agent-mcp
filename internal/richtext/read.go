@@ -65,7 +65,7 @@ type reader struct {
 // only the words and lines are read.
 func ToMarkdown(document string) string {
 	if len(document) > maxText {
-		if text := plain(document); len(text) > maxText || len(document) > maxHTML {
+		if text := Plain(document); len(text) > maxText || len(document) > maxHTML {
 			return text
 		}
 	}
@@ -132,9 +132,56 @@ func FirstHeading(document string) string {
 	return strings.TrimSpace(b.String())
 }
 
-// plain returns the text of a document, with a line break at the edge of each
+// HeadedParagraphs returns the words of a stored text that is a heading and then paragraphs, one string for
+// each. It returns nothing for a text with anything else: a quotation, a list, a code block, a mention or an
+// image. Empty blocks do not count.
+func HeadedParagraphs(document string) []string {
+	var found []string
+	for block := range parse(document).ChildNodes() {
+		words, only := formatted(block)
+		switch name := tag(block); {
+		case block.Type == html.CommentNode || only && words == "" && name != "br":
+		case only && len(found) == 0 && slices.Contains(headings, name), only && len(found) > 0 && name == "p":
+			found = append(found, words)
+		default:
+			return nil
+		}
+	}
+	return found
+}
+
+// formatted returns the words of a node, and whether it holds only words that are at most formatted.
+func formatted(n *html.Node) (string, bool) {
+	var b strings.Builder
+	only := true
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		switch {
+		case n.Type == html.TextNode:
+			b.WriteString(n.Data)
+		case n.Type == html.CommentNode:
+		case n.Data == "br":
+			b.WriteByte('\n')
+		case !formats(n.Data):
+			only = false
+		}
+		for child := range n.ChildNodes() {
+			walk(child)
+		}
+	}
+	if n.Type == html.ElementNode && (n.Data == "p" || slices.Contains(headings, n.Data)) {
+		for child := range n.ChildNodes() {
+			walk(child)
+		}
+	} else {
+		walk(n)
+	}
+	return strings.TrimSpace(b.String()), only
+}
+
+// Plain returns the text of a document, with a line break at the edge of each
 // block. Mentions and the names of images are text too.
-func plain(document string) string {
+func Plain(document string) string {
 	var b strings.Builder
 	z := html.NewTokenizer(strings.NewReader(document))
 	var hidden hiding

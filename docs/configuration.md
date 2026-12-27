@@ -72,9 +72,26 @@ A comment is a handoff when it starts with a heading "Handoff", whoever wrote it
 - `total`: how many comments the task has. It is missing when that is not known.
 - `handoff`: the newest one, with `id`, `author`, `created`, and its `text` as Markdown. After 4,000 characters the text is cut, and `truncated` is true.
 - `newer`: how many comments came after it.
-- `partial`: not all comments were read, so a handoff can be missing. `unread` says why when a read failed, such as for a token without the permission `tasks_comments.read_all`.
+- `partial`: not all comments were read, so a handoff or a claim can be missing. `unread` says why when a read failed, such as for a token without the permission `tasks_comments.read_all`.
 
 Vikunja sends the oldest 50 comments with a task. For a longer history the server makes one more request, for the newest 50. When the comments cannot come with the task, such as for a history that is too large or too slow to arrive in half the time of the call, the server asks for the newest 50 alone. With more than 100 comments, or more than 50 when they cannot come with the task, a handoff that is not among the newest 50 is not found, and `partial` is true: read `vikunja_list_comments` then. The oldest second of those 50 does not count either, because Vikunja sorts by the second only and a newer comment of it can be missing.
+
+### Claims
+
+A claim is a comment that says who works on a task, so that two agents do not work on the same one. No tool of this server writes one yet: people and other programs do. The server counts only a comment in one of these whole forms, whoever wrote it: a heading, and then the paragraph. In a quotation, a list or a code block it does not count. A reference is 12 characters from `a` to `z` and `2` to `7`.
+
+- "Claim", then "demo-agent takes this task. Reference: abcdefgh2345". A second paragraph can say "It replaces a claim that old-agent left over. Reference: abcdefgh2346".
+- "Release", then "This ends the claim with the reference abcdefgh2345".
+- "Release", then "This gives up the claim with the reference abcdefgh2345". The claim that it had replaced counts again.
+
+The first claim holds until it is released or replaced, and a claim after it is lost. Only a claim that names the reference of the holder replaces it. A claim that holds counts in its first minute, and later while its account is assigned and the task is in `lanes.in_progress`; where the lane is not known, the account is enough. It never counts for a closed task. `comments.claim` of `vikunja_get_task` has the `worker`, `account` and `created` of the claim that counts. When `partial` is true, it is missing and that says nothing.
+
+After an edit that changes the form, a comment does not count any more, and neither does one that was deleted. So deleting a release or a claim can bring back an older claim, and a claim that had replaced the deleted one does not count. The tools of this server refuse a comment in one of these forms, so write the release again in Vikunja itself, or move the task out of `lanes.in_progress`: after its first minute, the claim does not count there.
+
+A claim is an agreement and no lock. It blocks no writes, and people and other tools can ignore it. Two more things are not guaranteed:
+
+- Which claim came first follows from the ids of the comments. That relies on how Vikunja 2.8.0 and later work, which their API does not promise: a new comment locks its task.
+- The first minute is measured with the header `Date` of the answers. A proxy that sets its own needs the right time.
 
 ## Private certificate authority
 

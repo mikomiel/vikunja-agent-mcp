@@ -38,6 +38,9 @@ func runCompleteTask(ctx context.Context, s *board.Session, in completeTaskArgs)
 	var result completeTaskResult
 	var evidence []string
 	if note := strings.TrimSpace(text(in.Comment)); note != "" {
+		if err := notARecord(note); err != nil {
+			return result, err
+		}
 		evidence = append(evidence, note)
 	}
 	if in.PR != nil {

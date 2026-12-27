@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -72,6 +73,16 @@ type Call struct {
 	wrote  bool    // A write has succeeded,
 	inStep bool    // and one of the step that is under way.
 	unsure bool    // The call went on after a write that may have been made.
+	// answered is the time that the last answer states. Several reads can be under way.
+	answered atomic.Pointer[time.Time]
+}
+
+// Now is the time by the clock of Vikunja, as its last answer states it, or else that of this host.
+func (c *Call) Now() time.Time {
+	if at := c.answered.Load(); at != nil {
+		return *at
+	}
+	return time.Now()
 }
 
 // Outcome is what is known about a write that failed.
@@ -217,6 +228,9 @@ func (c *Call) send(ctx context.Context, route Route, query url.Values, payload 
 		return nil, c.unreachable(ctx, route, err)
 	}
 	defer response.Body.Close() // Only read from: its error says nothing more than the read did.
+	if at, err := http.ParseTime(response.Header.Get("Date")); err == nil {
+		c.answered.Store(&at)
+	}
 
 	refused := response.StatusCode >= 300 && response.StatusCode != http.StatusNotModified
 	limit := int64(maxBody)
