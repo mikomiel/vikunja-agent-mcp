@@ -95,7 +95,7 @@ A claim is an agreement and no lock. It blocks no writes, and people and other t
 
 #### Taking a task
 
-`vikunja_claim_task` writes a claim, assigns the account of the call, and moves the task to `lanes.in_progress`. It reads all comments of the task first, and refuses when it cannot, such as with more than about 2,000. A claim that takes a task over that number cannot be released with this tool: move the task out of `lanes.in_progress` yourself. `worker` is one line that says who works, such as the name of a session: several agents can share one account. Without a kanban view there is no lane, and the answer says so. A board with a kanban view needs that lane, or the call is refused.
+`vikunja_claim_task` writes a claim, assigns the account of the call, and moves the task to `lanes.in_progress`. It reads all comments of the task first, and refuses when it cannot, such as with more than about 2,000. A claim that takes a task over that number cannot be released with this tool: move the task out of `lanes.in_progress` yourself. `worker` is one line that says who works, such as the name of a session: several agents can share one account. Without a kanban view there is no lane, and the answer says so. A board with a kanban view needs that lane, or the call is refused. It cannot be the lane of a severity, because a claim changes no priority.
 
 The answer has `claim_id`, the reference of the claim. The one who has the task passes it back:
 
@@ -106,7 +106,7 @@ The answer has `claim_id`, the reference of the claim. The one who has the task 
 
 The call is refused for a task that is done, blocked, an epic, an unconfirmed finding or in a lane of `lanes.blocking`, that is assigned only to others, that somebody else has claimed (`held_by` says who), or that is in `lanes.in_progress` without a claim that counts, because a person can be working on it. When two claims come at the same moment, the first comment wins. The other call gives up its own claim, changes nothing else and names the winner. A new claim is also given up, and what the call changed is undone, when Vikunja refuses the move or the assignment, or when somebody else changes the task meanwhile.
 
-A claim that does not count any more is left over. The next claim replaces it and says so in its comment.
+A claim that does not count any more is left over. The next claim replaces it and says so in its comment. When such a claim cannot be checked after its comment, such as after a lost answer, it is given up at once.
 
 A claim never expires, and there is no way to take one over yet. The claim of an agent that crashed stays until somebody moves the task out of `lanes.in_progress`. Take its account off the task too, if another account is to claim it.
 

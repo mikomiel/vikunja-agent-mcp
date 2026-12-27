@@ -148,11 +148,6 @@ func runClaimTask(ctx context.Context, s *board.Session, in claimTaskArgs) (clai
 	if err != nil {
 		return none, err
 	}
-	if c.lane != nil && !c.InProgress(laneTitle(current)) { // The claim will move it there.
-		if err := s.CheckLane(ctx, *c.lane, board.HasLabel(board.Titles(current.Labels), s.Policy.Labels.Bug)); err != nil {
-			return none, err
-		}
-	}
 	if ref == "" {
 		return c.take(ctx, current, known.holder, worker)
 	}
@@ -185,8 +180,12 @@ func workLane(ctx context.Context, s *board.Session, projectID int64) (*board.La
 		return nil, err
 	}
 	lane, err := s.PolicyLane(ctx, projectID, s.Policy.Lanes.InProgress)
-	if err == nil && lane.Closes {
+	switch {
+	case err != nil:
+	case lane.Closes:
 		err = board.Fail(board.Misconfigured, "the lane %q closes its tasks", lane.Title)
+	case s.LanePriority(lane) != 0: // A claim changes no priority, and the rules for such a lane are not for claims.
+		err = board.Fail(board.Misconfigured, "the lane %q is the lane of a severity", lane.Title)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("a claim needs the lane of lanes.in_progress: %w", err)
@@ -266,6 +265,9 @@ func (c *claiming) take(ctx context.Context, before vikunja.Task, holder *claim,
 	c.ref = strings.ToLower(rand.Text()[:12]) // Known before the write, so that a lost answer does not lose it.
 	if _, err := c.CommentHTML(ctx, before.ID, claimHTML(worker, c.ref, holder)); err != nil {
 		if step, _ := c.Outcome(); step == vikunja.MaybeMade {
+			if holder != nil {
+				return none, c.withdraw(ctx, before, err)
+			}
 			err = &partialError{fmt.Errorf("%w. If the claim was made, the same call with this claim_id goes on with it", err),
 				map[string]any{"claim_id": c.ref}}
 		}
@@ -279,6 +281,9 @@ func (c *claiming) take(ctx context.Context, before vikunja.Task, holder *claim,
 		err = &vikunja.Error{Kind: vikunja.Incomplete, Message: "the comments do not show the new claim"}
 	}
 	if err != nil {
+		if holder != nil {
+			return none, c.withdraw(ctx, before, err)
+		}
 		return none, c.stopped(before, "read", err)
 	}
 	if mine.ended != "" {
@@ -307,6 +312,18 @@ func (c *claiming) take(ctx context.Context, before vikunja.Task, holder *claim,
 		result.Replaced = holder.show()
 	}
 	return result, nil
+}
+
+// withdraw gives up a claim that replaces another one and could not be checked. A repeat would not do the
+// check, and the one who had the task can have taken it up again.
+func (c *claiming) withdraw(ctx context.Context, task vikunja.Task, why error) error {
+	c.Step()
+	if _, err := c.CommentHTML(ctx, task.ID, endHTML("gives up", c.ref)); err != nil {
+		return &partialError{fmt.Errorf("%w. The claim could not be checked, and giving it up failed: %v. "+
+			"End it with this claim_id and release=true, and claim again", why, err), map[string]any{"claim_id": c.ref}}
+	}
+	return &partialError{fmt.Errorf("%w. The claim was to replace another one and could not be checked, "+
+		"so it was given up: claim again", why), nil}
 }
 
 // giveUp ends a new claim that does not stand, and undoes what the call changed.

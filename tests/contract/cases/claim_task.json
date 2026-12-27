@@ -164,10 +164,10 @@
       "after": "unchanged"
     },
     {
-      "name": "a task that is no bug is not claimed into the lane of a severity",
+      "name": "the lane for work in progress cannot be the lane of a severity",
       "config": ["project = 'Demo'", "[lanes]", "severity_needs_bug = true", "[severities.P1]", "priority = 3", "lane = 'Doing'"],
       "board": {"tasks": [{"title": "Idea"}]},
-      "steps": [{"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "demo-agent"}, "error": ["P_LANE_BUG_ONLY"], "expect": {"write": "not_sent"}}],
+      "steps": [{"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "demo-agent"}, "error": ["lane of a severity"], "expect": {"code": "configuration", "write": "not_sent"}}],
       "after": "unchanged"
     },
     {
@@ -178,6 +178,17 @@
         {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "demo-agent"}, "save": "mine"},
         {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "release": true}, "expect": {"task": {"lane": "P1"}}}
       ]
+    },
+    {
+      "name": "a replacing claim that may not have been written is given up",
+      "board": {"tasks": [{"title": "Work"}]},
+      "faults": [{"method": "POST", "path": "/tasks/\\d+/comments", "skip": 1, "status": 500, "body": {"detail": "database is locked"}}],
+      "steps": [
+        {"api": ["POST", "/tasks/${DEMO-1}/comments", {"comment": "<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"}]},
+        {"later": 61},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent"}, "error": ["given up"], "expect": {"claim_id": {"$absent": true}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "To-Do", "assignees": [], "comments": {"$length": 2}}}}
     },
     {
       "name": "without a kanban view a claim is the comment and the assignee",
