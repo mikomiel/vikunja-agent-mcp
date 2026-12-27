@@ -43,6 +43,9 @@ func TestOnlyTheWholeFormIsAClaim(t *testing.T) {
 		"the words of the form":      {form("x takes this task. Reference: y"), "x takes this task. Reference: y"},
 		"a replacing one": {form("demo-agent") + "<p>It replaces a claim that old left over. Reference: abcdefgh2346</p>",
 			"demo-agent"},
+		"quoted":              {strings.Replace(form("demo-agent"), "<p>", "<blockquote><p>", 1) + "</blockquote>", ""},
+		"as code":             {"<pre><code>" + form("demo-agent") + "</code></pre>", ""},
+		"in a list":           {"<ul><li>" + form("demo-agent") + "</li></ul>", ""},
 		"text after it":       {form("demo-agent") + "<p>But not today.</p>", ""},
 		"another heading":     {strings.ReplaceAll(form("demo-agent"), "Claim", "Claims"), ""},
 		"no reference":        {"<h3>Claim</h3><p>demo-agent takes this task.</p>", ""},
@@ -85,8 +88,9 @@ func TestWhichClaimHolds(t *testing.T) {
 		"a b>a ~b":    "a", // but giving it up does,
 		"a b>a -a ~b": "",  // unless that one was released too.
 		"a b>a ~b -a": "",
-		"a c>b":       "c", // The comment of b was deleted.
-		"b>a c>a":     "b", // The comment of a was deleted after both.
+		"a c>b":       "a", // A wrong reference takes nothing,
+		"a -a c>b":    "c", // but a task that nobody has is free.
+		"b>a c>a":     "b",
 	} {
 		t.Run(history, func(t *testing.T) {
 			var newestFirst []string

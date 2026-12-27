@@ -78,15 +78,15 @@ Vikunja sends the oldest 50 comments with a task. For a longer history the serve
 
 ### Claims
 
-A claim is a comment that says who works on a task, so that two agents do not work on the same one. No tool of this server writes one yet: people and other programs do. The server counts only a comment in one of these whole forms, whoever wrote it: a heading, and then the paragraph. A reference is 12 characters from `a` to `z` and `2` to `7`.
+A claim is a comment that says who works on a task, so that two agents do not work on the same one. No tool of this server writes one yet: people and other programs do. The server counts only a comment in one of these whole forms, whoever wrote it: a heading, and then the paragraph. In a quotation, a list or a code block it does not count. A reference is 12 characters from `a` to `z` and `2` to `7`.
 
 - "Claim", then "demo-agent takes this task. Reference: abcdefgh2345". A second paragraph can say "It replaces a claim that old-agent left over. Reference: abcdefgh2346".
 - "Release", then "This ends the claim with the reference abcdefgh2345".
 - "Release", then "This gives up the claim with the reference abcdefgh2345". The claim that it had replaced counts again.
 
-The first claim holds until it is released or replaced, and a claim after it is lost. A claim that holds counts in its first minute, and later while its account is assigned and the task is in `lanes.in_progress`; where the lane is not known, the account is enough. It never counts for a closed task. `comments.claim` of `vikunja_get_task` has the `worker`, `account` and `created` of the claim that counts. When `partial` is true, it is missing and that says nothing.
+The first claim holds until it is released or replaced, and a claim after it is lost. Only a claim that names the reference of the holder replaces it. A claim that holds counts in its first minute, and later while its account is assigned and the task is in `lanes.in_progress`; where the lane is not known, the account is enough. It never counts for a closed task. `comments.claim` of `vikunja_get_task` has the `worker`, `account` and `created` of the claim that counts. When `partial` is true, it is missing and that says nothing.
 
-After an edit that changes the form, a comment does not count any more, and neither does one that was deleted. So deleting a release can bring back an older claim. `vikunja_comment` refuses a text in one of these forms, so write the release again in Vikunja itself, or move the task out of `lanes.in_progress`: after its first minute, the claim does not count there.
+After an edit that changes the form, a comment does not count any more, and neither does one that was deleted. So deleting a release or a claim can bring back an older claim, and a claim that had replaced the deleted one does not count. The tools of this server refuse a comment in one of these forms, so write the release again in Vikunja itself, or move the task out of `lanes.in_progress`: after its first minute, the claim does not count there.
 
 A claim is an agreement and no lock. It blocks no writes, and people and other tools can ignore it. Two more things are not guaranteed:
 

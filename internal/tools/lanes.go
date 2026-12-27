@@ -81,6 +81,9 @@ var moveTask = tool[moveTaskArgs, moveTaskResult]{
 
 func runMoveTask(ctx context.Context, s *board.Session, in moveTaskArgs) (moveTaskResult, error) {
 	none := moveTaskResult{}
+	if err := notARecord(text(in.Comment)); err != nil {
+		return none, err
+	}
 	// The project and the labels of the task decide about the lane, and the lane and its priority are
 	// two writes that belong together. So no other call of this server changes the task meanwhile.
 	current, done, err := s.TaskInTurn(ctx, in.TaskID)

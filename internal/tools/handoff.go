@@ -33,11 +33,7 @@ func (in commentArgs) html() (string, error) {
 	case kind == "" && strings.TrimSpace(next+notChecked+where) != "":
 		return "", errors.New("next, not_checked and where are parts of a handoff: pass kind=handoff, or put it all into comment")
 	case kind == "":
-		body := richtext.ToHTML(in.Comment)
-		if made, ref, _ := readRecord(body); made != nil || ref != "" {
-			return "", errors.New("this comment has the form of a claim or its release, which decides who has the task")
-		}
-		return body, nil
+		return richtext.ToHTML(in.Comment), notARecord(in.Comment)
 	case !strings.EqualFold(kind, "handoff"):
 		return "", fmt.Errorf("unknown kind %q: use handoff, or leave it out", kind)
 	case section(next) == "":
@@ -62,6 +58,14 @@ func section(markdown string) string {
 		return ""
 	}
 	return stored
+}
+
+// notARecord refuses an ordinary comment that would decide who has its task.
+func notARecord(markdown string) error {
+	if made, ref, _ := readRecord(richtext.ToHTML(markdown)); made != nil || ref != "" {
+		return errors.New("this comment has the form of a claim or its release, which decides who has the task")
+	}
+	return nil
 }
 
 // commentSummary is what vikunja_get_task says about the comments. Without Partial, it has seen all.

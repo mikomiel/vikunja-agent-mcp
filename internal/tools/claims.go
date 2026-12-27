@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/mikomiel/vikunja-agent-mcp/internal/board"
@@ -42,7 +43,7 @@ func readRecord(stored string) (made *claim, ref, ended string) {
 	if title := richtext.FirstHeading(stored); title != "Claim" && title != "Release" {
 		return nil, "", ""
 	}
-	shown := richtext.Plain(stored)
+	shown := strings.Join(richtext.HeadedParagraphs(stored), "\n")
 	if parts := claimText.FindStringSubmatch(shown); parts != nil {
 		return &claim{worker: parts[1], ref: parts[2], replaces: parts[3]}, "", ""
 	}
@@ -84,9 +85,8 @@ func foldClaims(comments []vikunja.Comment) claims {
 
 func (c *claims) add(made *claim) {
 	if old := c.holder; old != nil {
-		// The comment of the claim that it replaced can be deleted. Of two that replaced the same one, the first holds.
-		gone := made.replaces != "" && c.byRef[made.replaces] == nil && made.replaces != old.replaces
-		if old.ref != made.replaces && !gone {
+		// Only a claim that names the holder replaces it, so a wrong reference takes nothing from anybody.
+		if old.ref != made.replaces {
 			made.ended = claimLost
 			return
 		}
