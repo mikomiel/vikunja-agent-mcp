@@ -150,9 +150,9 @@ func wholeSeconds(page []vikunja.Comment) []vikunja.Comment {
 }
 
 // isHandoff reports whether a stored comment reads as one that starts with the heading of a handoff,
-// with nothing else in that heading. It goes by the Markdown, which is what the reader gets to see.
+// with nothing else in that heading. It goes by the Markdown, which is what the reader gets to see, and
+// takes a formatted heading by its words.
 func isHandoff(comment string) bool {
 	line, _, _ := strings.Cut(richtext.ToMarkdown(comment), "\n")
-	rest := strings.TrimLeft(line, "#")
-	return rest != line && rest == " "+handoffTitle
+	return strings.HasPrefix(line, "#") && strings.TrimSpace(richtext.Text(richtext.ToHTML(line))) == handoffTitle
 }

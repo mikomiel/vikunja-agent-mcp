@@ -84,6 +84,9 @@ func ToMarkdown(document string) string {
 	return joined(r.escape("", whole, ""))
 }
 
+// Text returns what a person sees of a stored text, without its formatting.
+func Text(document string) string { return plain(document) }
+
 // plain returns the text of a document, with a line break at the edge of each
 // block. Mentions and the names of images are text too.
 func plain(document string) string {
