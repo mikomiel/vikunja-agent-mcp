@@ -63,7 +63,7 @@ func section(markdown string) string {
 // notARecord refuses an ordinary comment that would decide who has its task.
 func notARecord(markdown string) error {
 	if made, ref, _ := readRecord(richtext.ToHTML(markdown)); made != nil || ref != "" {
-		return errors.New("this comment has the form of a claim or its release, which decides who has the task")
+		return errors.New("this comment has the form of a claim or its release, use vikunja_claim_task")
 	}
 	return nil
 }

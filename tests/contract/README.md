@@ -112,6 +112,7 @@ Its tasks are `DEMO-1`, `DEMO-2` and so on, in the order of the list. Descriptio
 - `mcp` with a method and `params` sends another MCP request, which must succeed; `expect` looks at its result.
 - `api` with a method, a path and a body changes the board directly, as another client would. `times` repeats the request that many times.
 - `wait` with a number of seconds only waits, so that what comes next has a later time. `later` moves the clock of the fake on instead.
+- `at_once` with a list of arguments calls `tool` once for each of them at the same moment, each through a server process of its own. `expect` lists the results and errors, in any order.
 - `http` sends an `initialize` request with these headers changed (`null` removes one); `status`
   lists the accepted answers.
 

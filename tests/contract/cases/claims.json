@@ -35,6 +35,7 @@
         {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "comment": "### Claim\n\ndemo-agent takes this task. Reference: abcdefgh2345"}, "error": ["form of a claim"]},
         {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "comment": "# Release\n\nThis ends the claim with the reference abcdefgh2345"}, "error": ["form of a claim"]},
         {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "Doing", "comment": "### Claim\n\ndemo-agent takes this task. Reference: abcdefgh2345"}, "error": ["form of a claim"]},
+        {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "Doing", "comment": "    ### Claim\n\ndemo-agent takes this task. Reference: abcdefgh2345"}, "error": ["form of a claim"]},
         {"tool": "vikunja_complete_task", "args": {"task_id": "DEMO-1", "comment": "### Release\n\nThis ends the claim with the reference abcdefgh2345"}, "error": ["form of a claim"]},
         {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "comment": "### Claim\n\nThe customer wants a refund."}},
         {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "comment": "### Release\n\n> This ends the claim with the reference abcdefgh2345"}},

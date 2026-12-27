@@ -77,6 +77,18 @@ func (s *Session) PolicyLane(ctx context.Context, projectID int64, title string)
 	})
 }
 
+// DefaultLane is the lane of a project where a new task goes.
+func (s *Session) DefaultLane(ctx context.Context, projectID int64) (Lane, error) {
+	view, lanes, err := s.Lanes(ctx, projectID)
+	if err != nil {
+		return Lane{}, err
+	}
+	return s.lane(ctx, projectID, "of new tasks", func([]vikunja.Bucket) []vikunja.Bucket {
+		at := max(0, slices.IndexFunc(lanes, func(one vikunja.Bucket) bool { return one.ID == view.DefaultBucketID }))
+		return slices.Clone(lanes[at:min(at+1, len(lanes))])
+	})
+}
+
 func (s *Session) lane(ctx context.Context, projectID int64, wanted string, find func([]vikunja.Bucket) []vikunja.Bucket) (Lane, error) {
 	view, lanes, err := s.Lanes(ctx, projectID)
 	if err != nil {

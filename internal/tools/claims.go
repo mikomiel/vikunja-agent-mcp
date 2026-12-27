@@ -18,7 +18,7 @@ const claimGrace = time.Minute
 // A claim and its end are ordinary comments. Only this whole form counts, as the reader sees it.
 var (
 	claimText = regexp.MustCompile(`^Claim\n+(.+) takes this task\. Reference: ([a-z2-7]{12})` +
-		`(?:\n+It replaces a claim that .+ left over\. Reference: ([a-z2-7]{12}))?$`)
+		`(?:\n+(?:It replaces a claim that .+ left over\. Reference:|(It continues the claim with the reference)) ([a-z2-7]{12}))?$`)
 	releaseText = regexp.MustCompile(`^Release\n+This (ends|gives up) the claim with the reference ([a-z2-7]{12})\.?$`)
 )
 
@@ -30,12 +30,17 @@ const (
 	claimGivenUp  = "given up"
 )
 
-// claim is a comment that takes a task. Its reference guards against mistakes and is no secret.
+// claim is a comment that takes a task. A worker who repeats a call can add a comment that continues it,
+// with a reference of its own. All of them are one claim: the claim_id is the reference of the first, and
+// what counts is its latest comment. The reference guards against mistakes and is no secret.
 type claim struct {
 	worker, ref, replaces string
+	continues             bool
 	comment               vikunja.Comment
 	ended                 string // Why it does not hold, or nothing.
 	over                  *claim // The one that it replaced.
+	first                 *claim // Of the same claim.
+	now                   *claim // On the first only: the latest that was not given up.
 }
 
 // readRecord reads a comment as a claim, or as the end of the claim with the reference ref.
@@ -45,7 +50,7 @@ func readRecord(stored string) (made *claim, ref, ended string) {
 	}
 	shown := strings.Join(richtext.HeadedParagraphs(stored), "\n")
 	if parts := claimText.FindStringSubmatch(shown); parts != nil {
-		return &claim{worker: parts[1], ref: parts[2], replaces: parts[3]}, "", ""
+		return &claim{worker: parts[1], ref: parts[2], replaces: parts[4], continues: parts[3] != ""}, "", ""
 	}
 	if parts := releaseText.FindStringSubmatch(shown); parts != nil {
 		return nil, parts[2], map[string]string{"ends": claimReleased, "gives up": claimGivenUp}[parts[1]]
@@ -69,13 +74,22 @@ func foldClaims(comments []vikunja.Comment) claims {
 		if made != nil && found.byRef[made.ref] == nil {
 			made.comment, found.byRef[made.ref] = comment, made
 			found.add(made)
-		} else if one := found.byRef[ref]; one != nil && (one.ended == "" || one.ended == claimReplaced) {
+		} else if one := found.byRef[ref]; one != nil {
+			if ended == claimReleased {
+				one = one.first.now // Any reference of a claim releases all of it.
+			}
+			if one.ended != "" && one.ended != claimReplaced {
+				continue
+			}
 			one.ended = ended
 			if one == found.holder {
 				found.holder = nil
 				// A claim that did not go through leaves things as they were before it.
 				if ended == claimGivenUp && one.over != nil && one.over.ended == claimReplaced {
 					one.over.ended, found.holder = "", one.over
+					if one.first == one.over.first {
+						one.first.now = one.over
+					}
 				}
 			}
 		}
@@ -84,6 +98,7 @@ func foldClaims(comments []vikunja.Comment) claims {
 }
 
 func (c *claims) add(made *claim) {
+	made.first, made.now = made, made
 	if old := c.holder; old != nil {
 		// Only a claim that names the holder replaces it, so a wrong reference takes nothing from anybody.
 		if old.ref != made.replaces {
@@ -91,6 +106,9 @@ func (c *claims) add(made *claim) {
 			return
 		}
 		old.ended, made.over = claimReplaced, old
+		if made.continues && made.account().ID == old.account().ID {
+			made.first, old.first.now = old.first, made
+		}
 	}
 	c.holder = made
 }

@@ -1,0 +1,581 @@
+package tools
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"html"
+	"maps"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/mikomiel/vikunja-agent-mcp/internal/args"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/board"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
+)
+
+const maxWorker = 80
+
+func claimHTML(worker, ref string, old, own *claim) string {
+	body := fmt.Sprintf("<h3>Claim</h3><p>%s takes this task. Reference: %s</p>", html.EscapeString(worker), ref)
+	switch {
+	case own != nil:
+		body += "<p>It continues the claim with the reference " + own.ref + "</p>"
+	case old != nil:
+		body += fmt.Sprintf("<p>It replaces a claim that %s left over. Reference: %s</p>", html.EscapeString(old.worker), old.ref)
+	}
+	return body
+}
+
+// endHTML says how a claim ended: it "ends", or it "gives up" and the claim that it replaced counts again.
+func endHTML(how, ref string) string {
+	return "<h3>Release</h3><p>This " + how + " the claim with the reference " + ref + "</p>"
+}
+
+// readClaims reads a task together with all of its comments. Fewer than all are an error.
+func readClaims(ctx context.Context, s *board.Session, id int64) (vikunja.Task, claims, error) {
+	task, unread, err := readWithComments(ctx, s, args.Ref(strconv.FormatInt(id, 10)))
+	if err != nil {
+		return task, claims{}, err
+	}
+	rows := task.Comments
+	if unread != nil || task.CommentCount == nil || len(rows) < *task.CommentCount {
+		rows, err = allComments(ctx, s, id)
+	}
+	return task, foldClaims(rows), err
+}
+
+// allComments reads every comment. A comment that is written during a read can make the total and the
+// rows of a page differ, and agents that claim one task write just then. So an incomplete read is repeated.
+func allComments(ctx context.Context, s *board.Session, id int64) (rows []vikunja.Comment, err error) {
+	for try := 1; ; try++ {
+		if rows, err = fromBothEnds(ctx, s, id); err == nil || codeOf(err) != string(vikunja.Incomplete) || try == 5 {
+			return rows, err
+		}
+		select {
+		case <-ctx.Done():
+			return rows, err
+		case <-time.After(time.Duration(try) * 100 * time.Millisecond):
+		}
+	}
+}
+
+// fromBothEnds reads the comments from both ends when one is not enough: Vikunja sorts them by the second
+// only, so a page can repeat one and miss another.
+func fromBothEnds(ctx context.Context, s *board.Session, id int64) ([]vikunja.Comment, error) {
+	route := vikunja.ListComments.With(id)
+	rows, whole, err := vikunja.ReadMost[vikunja.Comment](ctx, s.Call, route, nil)
+	if err != nil || whole {
+		return rows, err
+	}
+	newest, _, err := vikunja.ReadMost[vikunja.Comment](ctx, s.Call, route, url.Values{"order_by": {"desc"}})
+	if err != nil {
+		return nil, err
+	}
+	counted, err := vikunja.ReadPage[vikunja.Comment](ctx, s.Call, route, nil, 1, 1)
+	if err != nil {
+		return nil, err
+	}
+	both := map[int64]vikunja.Comment{}
+	for _, one := range slices.Concat(rows, newest) {
+		both[one.ID] = one
+	}
+	if len(both) < counted.Total {
+		return nil, &vikunja.Error{Kind: vikunja.Incomplete, Message: fmt.Sprintf("only %d of the %d comments could be read, "+
+			"so it is not known who has the task", len(both), counted.Total)}
+	}
+	return slices.Collect(maps.Values(both)), nil
+}
+
+type claimTaskArgs struct {
+	TaskID  args.Ref  `json:"task_id" arg:"required"`
+	Worker  *string   `json:"worker"`
+	ClaimID *string   `json:"claim_id"`
+	Release args.Bool `json:"release"`
+}
+
+type claimTaskResult struct {
+	ClaimID  string      `json:"claim_id"`
+	Claim    *shownClaim `json:"claim"`
+	Replaced *shownClaim `json:"replaced,omitempty"`
+	Released bool        `json:"released,omitzero"`
+	Note     string      `json:"note,omitempty"`
+	Task     taskRow     `json:"task"`
+}
+
+var claimTask = tool[claimTaskArgs, claimTaskResult]{
+	name: "vikunja_claim_task",
+	description: `Take a task before you work on it, or learn who has it: assigns it and moves it to the lane for work in progress. ` +
+		`worker names you in one short line. Keep claim_id: pass it to repeat the call, or with release=true to give the task back.`,
+	effect: replaces,
+	run:    runClaimTask,
+}
+
+func runClaimTask(ctx context.Context, s *board.Session, in claimTaskArgs) (claimTaskResult, error) {
+	var none claimTaskResult
+	worker, ref := strings.TrimSpace(text(in.Worker)), strings.ToLower(strings.TrimSpace(text(in.ClaimID)))
+	switch {
+	case ref == "" && bool(in.Release):
+		return none, errors.New("release needs claim_id, which the claim returned")
+	case ref != "":
+	case worker == "":
+		return none, errors.New("worker is required for a new claim: name yourself in one short line, so that others see who has the task")
+	case utf8.RuneCountInString(worker) > maxWorker || strings.ContainsFunc(worker, unicode.IsControl):
+		return none, fmt.Errorf("worker must be one line with at most %d characters", maxWorker)
+	}
+	current, leave, err := s.TaskInTurn(ctx, in.TaskID)
+	if err != nil {
+		return none, err
+	}
+	defer leave()
+	c := claiming{Session: s}
+	if err := s.Get(ctx, vikunja.ReadUser, nil, &c.me); err != nil {
+		return none, err
+	}
+	if c.me.ID == 0 {
+		return none, &vikunja.Error{Kind: vikunja.Unreadable, Message: "Vikunja does not say which account this is"}
+	}
+	if !in.Release { // Before the comments, so that a wrong lane costs no more.
+		if c.lane, err = workLane(ctx, s, current.ProjectID); err != nil {
+			return none, err
+		}
+	}
+	current, known, err := readClaims(ctx, s, current.ID)
+	if err != nil {
+		return none, err
+	}
+	if ref == "" {
+		return c.take(ctx, current, known.holder, nil, worker)
+	}
+	mine := known.byRef[ref]
+	if mine != nil {
+		mine = mine.first.now
+		c.id, c.ref = mine.first.ref, mine.ref
+	}
+	switch {
+	case mine == nil:
+		return none, board.Fail(board.NotFound, "%s has no claim with this claim_id. To claim it, leave claim_id out", current.Identifier)
+	case mine.account().ID != c.me.ID:
+		return none, board.Fail(board.Refused, "the account %s made this claim, and this call writes as %s", mine.account().Username, c.me.Username)
+	case bool(in.Release) && (mine.ended == claimReleased || mine.ended == claimGivenUp):
+	case mine.ended != "":
+		err := board.Fail(board.Conflict, "this claim of %s does not hold: it was %s", current.Identifier, mine.ended)
+		if known.holder == nil {
+			err = fmt.Errorf("%w. To claim it again, leave claim_id out", err)
+		}
+		return none, heldBy(known.holder, err)
+	case bool(in.Release):
+		if current, err = c.release(ctx, current); err != nil {
+			return none, err
+		}
+	default:
+		return c.resume(ctx, current, mine)
+	}
+	return claimTaskResult{ClaimID: c.id, Claim: mine.show(), Released: true, Note: c.leftNote(current), Task: confirm(s, current)}, nil
+}
+
+// leftNote says that a released task is still in the lane for work in progress, with only others on it. A
+// person can have taken it over, or a release stopped halfway. The two look the same, so the lane stays.
+func (c *claiming) leftNote(task vikunja.Task) string {
+	lane := laneTitle(task)
+	if task.Done || !c.InProgress(lane) || has(task, c.me.ID) || len(task.Assignees) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("Only others are assigned, so the task stays in the lane %s. If nobody works on it, "+
+		"move it with vikunja_move_task.", lane)
+}
+
+// workLane is the lane for work in progress, or nothing for a project without a kanban view.
+func workLane(ctx context.Context, s *board.Session, projectID int64) (*board.Lane, error) {
+	if _, err := s.Kanban(ctx, projectID); err != nil {
+		if codeOf(err) == board.NotFound {
+			err = nil
+		}
+		return nil, err
+	}
+	lane, err := s.PolicyLane(ctx, projectID, s.Policy.Lanes.InProgress)
+	switch {
+	case err != nil:
+	case lane.Closes:
+		err = board.Fail(board.Misconfigured, "the lane %q closes its tasks", lane.Title)
+	case s.LanePriority(lane) != 0: // A claim changes no priority, and the rules for such a lane are not for claims.
+		err = board.Fail(board.Misconfigured, "the lane %q is the lane of a severity", lane.Title)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("a claim needs the lane of lanes.in_progress: %w", err)
+	}
+	return &lane, nil
+}
+
+// heldBy adds to an error who has the task, if somebody does.
+func heldBy(holder *claim, err error) error {
+	if holder == nil {
+		return &partialError{err, nil}
+	}
+	return &partialError{err, map[string]any{"held_by": holder.show()}}
+}
+
+// claiming is one call that changes a claim. The caller has the turn of the task.
+type claiming struct {
+	*board.Session
+	me     vikunja.User
+	lane   *board.Lane // For work in progress. Nil without a kanban view.
+	back   int64       // The lane that this call took the task from.
+	id     string      // The claim_id.
+	ref    string      // Of the comment of the claim that this call writes or releases.
+	repeat bool
+	made   []string
+	advice string // What to do after a failure in the middle, when it is not to repeat the call.
+}
+
+// stopped is an error of a step, with what the call has done and how to go on.
+func (c *claiming) stopped(task vikunja.Task, step string, err error) error {
+	if err == nil || len(c.made) == 0 {
+		return err
+	}
+	advice := cmp.Or(c.advice, "A call with this claim_id does what is missing, and with release=true it gives the task back")
+	failed := partial(task, step, fmt.Errorf("%s was changed (%s), but the step %q failed: %w. %s",
+		task.Identifier, strings.Join(c.made, ", "), step, err, advice))
+	failed.fields["claim_id"] = c.id
+	return failed
+}
+
+// obstacle says why this account cannot take a task that is in a lane.
+func (c *claiming) obstacle(ctx context.Context, task vikunja.Task, lane string) error {
+	if task.Done {
+		return board.Fail(board.Refused, "%s is done", task.Identifier)
+	}
+	pinned, err := c.Pinned(ctx)
+	if err != nil {
+		return err
+	}
+	if why := notReady(c.Session, task, lane, "", pinned); why != nil {
+		reason := why.Reason
+		switch {
+		case len(why.BlockedBy) > 0:
+			reason = "open tasks block it: " + strings.Join(why.BlockedBy, ", ")
+		case c.InProgress(lane):
+			reason = fmt.Sprintf("it is in the lane %s, so somebody, such as a person without a claim, can be working on it", lane)
+		case reason == "":
+			reason = fmt.Sprintf("it is in the lane %s, which lanes.blocking names", lane)
+		}
+		return board.Fail(board.Refused, "%s is not ready: %s", task.Identifier, reason)
+	}
+	if len(task.Assignees) > 0 && !has(task, c.me.ID) {
+		return board.Fail(board.Conflict, "%s is assigned to %s", task.Identifier, strings.Join(board.Usernames(task.Assignees), ", "))
+	}
+	return nil
+}
+
+// laneToCheck is the lane that can keep this call from the task. Who repeats a claim is the one who can
+// be working in the lane for work in progress.
+func (c *claiming) laneToCheck(task vikunja.Task) string {
+	if lane := laneTitle(task); !c.repeat || !c.InProgress(lane) {
+		return lane
+	}
+	return ""
+}
+
+// take makes a new claim. holder is the claim that nobody ended, and own the one that this call repeats.
+func (c *claiming) take(ctx context.Context, before vikunja.Task, holder, own *claim, worker string) (claimTaskResult, error) {
+	var none claimTaskResult
+	if holder != nil && holder != own && holder.inForce(c.Session, before) {
+		return none, heldBy(holder, board.Fail(board.Conflict, "%s has %s since %s, with the account %s. If that is you, pass the claim_id of the claim",
+			holder.worker, before.Identifier, holder.comment.Created, holder.account().Username))
+	}
+	c.repeat = own != nil
+	if err := c.obstacle(ctx, before, c.laneToCheck(before)); err != nil {
+		return none, err
+	}
+	c.ref = strings.ToLower(rand.Text()[:12]) // Known before the write, so that a lost answer does not lose it.
+	if !c.repeat {
+		c.id = c.ref
+	}
+	if _, err := c.CommentHTML(ctx, before.ID, claimHTML(worker, c.ref, holder, own)); err != nil {
+		if step, _ := c.Outcome(); step == vikunja.MaybeMade {
+			err = &partialError{fmt.Errorf("%w. If the claim was made, the same call with this claim_id goes on with it", err),
+				map[string]any{"claim_id": c.id}}
+		}
+		return none, err
+	}
+	c.made = append(c.made, "claim")
+	c.Step()
+	current, known, err := readClaims(ctx, c.Session, before.ID)
+	mine := known.byRef[c.ref]
+	if err == nil && mine == nil {
+		err = &vikunja.Error{Kind: vikunja.Incomplete, Message: "the comments do not show the new claim"}
+	}
+	if err != nil {
+		return none, c.stopped(before, "read", err)
+	}
+	if mine.ended != "" {
+		return none, c.lose(ctx, current, known.holder)
+	}
+	// The task came with the comments, so this also sees what changed since the first read.
+	err = c.obstacle(ctx, current, c.laneToCheck(current))
+	if err == nil {
+		current, err = c.finish(ctx, current, before.Assignees)
+	}
+	if err == nil {
+		err = c.obstacle(ctx, current, "") // Without the lane, which is the one for work in progress now.
+	}
+	if _, unknown := err.(*partialError); err != nil && !unknown {
+		return none, c.giveUp(ctx, current, err)
+	}
+	if err != nil {
+		return none, err
+	}
+	result := c.result(current, mine)
+	if holder != nil && holder != own {
+		result.Replaced = holder.show()
+	}
+	return result, nil
+}
+
+// giveUp ends a new claim that does not stand, and undoes what the call changed.
+func (c *claiming) giveUp(ctx context.Context, task vikunja.Task, why error) error {
+	c.advice = "The claim is still there. To end it, call again with this claim_id and release=true. That also moves " +
+		"the task out of the lane for work in progress and takes the account off, so read the task first"
+	err := c.undo(ctx, task)
+	if err == nil {
+		c.Step()
+		_, err = c.CommentHTML(ctx, task.ID, endHTML("gives up", c.ref))
+		if step, _ := c.Outcome(); err != nil && step == vikunja.MaybeMade {
+			c.advice = "The claim may or may not have ended: call again with this claim_id and release=true, which ends " +
+				"what is left of it"
+		}
+		err = c.stopped(task, "release", err)
+	}
+	if err != nil {
+		return undoFailed(why, err)
+	}
+	c.Step()
+	if c.repeat {
+		return &partialError{fmt.Errorf("the repeat did not go through: %w. Your earlier claim still holds: repeat with this "+
+			"claim_id, or give the task back with release=true", why), map[string]any{"claim_id": c.id}}
+	}
+	return &partialError{fmt.Errorf("the claim was given up again: %w", why), nil}
+}
+
+// undoFailed puts the reason why a call undid its changes before the error of doing so.
+func undoFailed(why, err error) error {
+	if failed, ok := errors.AsType[*partialError](err); ok {
+		failed.cause = fmt.Errorf("the claim does not stand: %w. Undoing it failed too: %w", why, failed.cause)
+	}
+	return err
+}
+
+// lose ends a claim that came second. It changes nothing else.
+func (c *claiming) lose(ctx context.Context, task vikunja.Task, winner *claim) error {
+	name, left := "another claim, which has ended since", "This claim was given up"
+	if winner != nil {
+		name = fmt.Sprintf("%s, with the account %s", winner.worker, winner.account().Username)
+	}
+	if _, err := c.CommentHTML(ctx, task.ID, endHTML("gives up", c.ref)); err != nil { // It does not hold without it either.
+		left = fmt.Sprintf("This claim does not hold, but its release could not be written: %v", err)
+		if step, _ := c.Outcome(); step == vikunja.MaybeMade {
+			left = fmt.Sprintf("This claim does not hold. Its release may or may not be written: %v", err)
+		}
+	}
+	c.Step()
+	if c.repeat && winner != nil && winner.first.ref == c.id {
+		return &partialError{board.Fail(board.Conflict, "another repeat of this claim of %s came first. The claim holds: "+
+			"read the task, or repeat the call", task.Identifier), map[string]any{"claim_id": c.id}}
+	}
+	return heldBy(winner, board.Fail(board.Conflict, "%s was claimed first by %s. %s", task.Identifier, name, left))
+}
+
+// resume repeats a claim that holds. When the task has to change for it, that takes a new claim: somebody
+// else can be replacing this one, and the order of the comments says which of the two was first.
+func (c *claiming) resume(ctx context.Context, current vikunja.Task, mine *claim) (claimTaskResult, error) {
+	lane := laneTitle(current)
+	switch {
+	case current.Done:
+		return claimTaskResult{}, board.Fail(board.Refused, "%s is done", current.Identifier)
+	case c.NotReady(lane) && !c.InProgress(lane):
+		result := c.result(current, mine)
+		result.Note = fmt.Sprintf("The task has moved on to the lane %s, so nothing was changed.", lane)
+		return result, nil
+	case has(current, c.me.ID) && (c.lane == nil || c.InProgress(lane)):
+		return c.result(current, mine), nil
+	}
+	return c.take(ctx, current, mine, mine, mine.worker)
+}
+
+// finish assigns the account and moves the task, unless that is done, and reads what is there then. An
+// error that is no partialError means that the claim cannot stand: Vikunja refused a step, or somebody
+// else changed the task meanwhile. before has the people who were on it.
+func (c *claiming) finish(ctx context.Context, task vikunja.Task, before []vikunja.User) (vikunja.Task, error) {
+	assign, move := !has(task, c.me.ID), c.lane != nil && !c.InProgress(laneTitle(task))
+	if !assign && !move {
+		return task, nil
+	}
+	if assign {
+		c.Step()
+		err := c.Write(ctx, vikunja.AddAssignee.With(task.ID), map[string]int64{"user_id": c.me.ID}, nil)
+		if refused, ok := errors.AsType[*vikunja.Error](err); ok && refused.Number == alreadyAssigned {
+			c.Settled()
+		} else if err != nil {
+			return task, c.denied(task, "assignee", err)
+		} else {
+			c.made = append(c.made, "assignee")
+		}
+		task.Assignees = append(slices.Clone(task.Assignees), c.me)
+	}
+	if move {
+		if len(task.Buckets) > 0 {
+			c.back = task.Buckets[0].ID
+		}
+		c.Step()
+		if err := c.Move(ctx, task.ID, *c.lane); err != nil {
+			return task, c.denied(task, "lane", err)
+		}
+		c.made = append(c.made, "lane")
+	}
+	c.Step()
+	after, known, err := readClaims(ctx, c.Session, task.ID)
+	if err != nil {
+		return task, c.stopped(task, "read", err)
+	}
+	if known.holder == nil || known.holder.ref != c.ref {
+		return after, c.lost(ctx, after, known)
+	}
+	if !has(after, c.me.ID) || c.lane != nil && !c.InProgress(laneTitle(after)) {
+		return after, board.Fail(board.Conflict, "somebody else changed the lane or the people of %s meanwhile", task.Identifier)
+	}
+	for _, one := range after.Assignees {
+		if one.ID != c.me.ID && !slices.ContainsFunc(before, func(other vikunja.User) bool { return other.ID == one.ID }) {
+			return after, board.Fail(board.Conflict, "somebody else assigned %s to %s meanwhile", task.Identifier, one.Username)
+		}
+	}
+	return after, nil
+}
+
+// alreadyAssigned is Vikunja's number for an account that the task has already.
+const alreadyAssigned = 4021
+
+// denied leaves the error of a step that Vikunja refused as it is, because a repeat would not help.
+func (c *claiming) denied(task vikunja.Task, step string, err error) error {
+	if outcome, _ := c.Outcome(); outcome == vikunja.Denied {
+		return err
+	}
+	return c.stopped(task, step, err)
+}
+
+// lost ends a call whose claim somebody else ended meanwhile. What the call changed is right for the one
+// who holds the task now. If nobody does, it is undone.
+func (c *claiming) lost(ctx context.Context, task vikunja.Task, known claims) error {
+	why := "its comment is not there any more"
+	if mine := known.byRef[c.ref]; mine != nil {
+		why = "it was " + mine.ended
+	}
+	err := board.Fail(board.Conflict, "this claim of %s does not hold any more: %s", task.Identifier, why)
+	if known.holder == nil {
+		c.advice = "Read the task, and put back by hand what is left"
+		if failed := c.undo(ctx, task); failed != nil {
+			return undoFailed(err, failed)
+		}
+		c.Step()
+	}
+	return heldBy(known.holder, err)
+}
+
+// undo takes back the lane and the assignee, as far as this call changed them.
+func (c *claiming) undo(ctx context.Context, task vikunja.Task) error {
+	return c.putBack(ctx, task, slices.Contains(c.made, "lane"), slices.Contains(c.made, "assignee"))
+}
+
+// release puts a task back, and ends the claim last, so that a call that fails here can be repeated.
+func (c *claiming) release(ctx context.Context, task vikunja.Task) (vikunja.Task, error) {
+	c.advice = "Repeat the call with this claim_id and release=true"
+	if err := c.putBack(ctx, task, true, true); err != nil {
+		return task, err
+	}
+	c.Step()
+	if _, err := c.CommentHTML(ctx, task.ID, endHTML("ends", c.ref)); err != nil {
+		return task, c.stopped(task, "release", err)
+	}
+	c.made = append(c.made, "release")
+	c.advice = "The task is released: read it with vikunja_get_task"
+	c.Step()
+	after, err := c.TaskByID(ctx, task.ID)
+	return after, c.stopped(task, "read", err)
+}
+
+// putBack takes the account off a task and then moves it out of the lane for work in progress, so that
+// nobody can take it in between. A task stays
+// where it is when it is closed or when somebody moved it. A release also leaves it there when only others
+// are assigned to it, but a lane that this call changed is changed back.
+func (c *claiming) putBack(ctx context.Context, task vikunja.Task, move, unassign bool) error {
+	mine := has(task, c.me.ID)
+	if task.Done || !mine && len(task.Assignees) > 0 && !slices.Contains(c.made, "lane") {
+		return nil
+	}
+	if unassign && mine {
+		c.Step()
+		if err := c.Write(ctx, vikunja.RemoveAssignee.With(task.ID, c.me.ID), nil, nil); err != nil {
+			return c.stopped(task, "assignee", err)
+		}
+		c.made = append(c.made, "without the assignee")
+	}
+	if move && c.InProgress(laneTitle(task)) {
+		lane, err := c.readyLane(ctx, task)
+		if err != nil {
+			return c.stopped(task, "lane", err)
+		}
+		c.Step()
+		if err := c.Move(ctx, task.ID, lane); err != nil {
+			return c.stopped(task, "lane", err)
+		}
+		c.made = append(c.made, "lane "+lane.Title)
+	}
+	return nil
+}
+
+// readyLane is where a task waits for somebody: a bug in the lane of its severity, if the board has one,
+// and any other task in the default lane. To undo a claim, it is the lane from before.
+func (c *claiming) readyLane(ctx context.Context, task vikunja.Task) (lane board.Lane, err error) {
+	if c.back != 0 {
+		return c.Lane(ctx, task.ProjectID, args.Ref(strconv.FormatInt(c.back, 10)))
+	}
+	err = board.Fail(board.NotFound, "no severity")
+	if board.HasLabel(board.Titles(task.Labels), c.Policy.Labels.Bug) {
+		for name, severity := range c.Policy.Severities {
+			if severity.Priority != task.Priority {
+				continue
+			}
+			// The lane that the config names, or else one with the name of the severity.
+			for _, title := range []string{cmp.Or(severity.Lane, name), name} {
+				if lane, err = c.PolicyLane(ctx, task.ProjectID, title); codeOf(err) != board.NotFound {
+					break
+				}
+			}
+			if codeOf(err) != board.NotFound {
+				break
+			}
+		}
+	}
+	if codeOf(err) == board.NotFound {
+		lane, err = c.DefaultLane(ctx, task.ProjectID)
+	}
+	if err == nil && (lane.Closes || c.NotReady(lane.Title)) {
+		err = board.Fail(board.Refused, "nobody takes work from the lane %s, where %s would go. "+
+			"Move it with vikunja_move_task, and then release it", lane.Title, task.Identifier)
+	}
+	return lane, err
+}
+
+func (c *claiming) result(task vikunja.Task, mine *claim) claimTaskResult {
+	result := claimTaskResult{ClaimID: mine.first.ref, Claim: mine.show(), Task: confirm(c.Session, task)}
+	if c.lane == nil {
+		result.Note = "This project has no kanban view, so there is no lane: only the comment and the assignee show the claim."
+	}
+	return result
+}
