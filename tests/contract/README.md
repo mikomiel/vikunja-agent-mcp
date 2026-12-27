@@ -110,7 +110,7 @@ Its tasks are `DEMO-1`, `DEMO-2` and so on, in the order of the list. Descriptio
   so that a server can choose its own wording.
 - `within` limits the seconds that the call may take.
 - `mcp` with a method and `params` sends another MCP request, which must succeed; `expect` looks at its result.
-- `api` with a method, a path and a body changes the board directly, as another client would.
+- `api` with a method, a path and a body changes the board directly, as another client would. `times` repeats the request that many times.
 - `wait` with a number of seconds only waits, so that what comes next has a later time.
 - `http` sends an `initialize` request with these headers changed (`null` removes one); `status`
   lists the accepted answers.

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/mikomiel/vikunja-agent-mcp/internal/args"
@@ -35,7 +36,7 @@ func (in commentArgs) html() (string, error) {
 		return richtext.ToHTML(in.Comment), nil
 	case !strings.EqualFold(kind, "handoff"):
 		return "", fmt.Errorf("unknown kind %q: use handoff, or leave it out", kind)
-	case strings.TrimSpace(richtext.ToMarkdown(richtext.SectionHTML(next))) == "":
+	case section(next) == "":
 		return "", errors.New("next must not be blank: a handoff says what to do next")
 	}
 	var b strings.Builder
@@ -43,11 +44,20 @@ func (in commentArgs) html() (string, error) {
 	for _, one := range []struct{ heading, text string }{
 		{"Next", next}, {"Where", where}, {"Not checked", notChecked}, {"Done", in.Comment},
 	} {
-		if strings.TrimSpace(one.text) != "" {
-			b.WriteString("<h3>" + one.heading + "</h3>" + richtext.SectionHTML(one.text))
+		if body := section(one.text); body != "" {
+			b.WriteString("<h3>" + one.heading + "</h3>" + body)
 		}
 	}
 	return b.String(), nil
+}
+
+// section is a part of a handoff as it is stored, and nothing for a part that would show nothing.
+func section(markdown string) string {
+	stored := richtext.SectionHTML(markdown)
+	if strings.TrimSpace(richtext.ToMarkdown(stored)) == "" {
+		return ""
+	}
+	return stored
 }
 
 // commentSummary is what vikunja_get_task says about the comments. Without Partial, it has seen all.
@@ -73,9 +83,10 @@ type handoff struct {
 func readWithComments(ctx context.Context, s *board.Session, ref args.Ref) (task vikunja.Task, unread, err error) {
 	task, err = s.Task(ctx, ref, "comments", "comment_count")
 	failed, ok := errors.AsType[*vikunja.Error](err)
-	if !ok || !(failed.Status == http.StatusUnauthorized && failed.Reason != vikunja.TokenInvalid ||
-		failed.Status == http.StatusForbidden || failed.Status == http.StatusInternalServerError ||
-		failed.Kind == vikunja.TooLarge || failed.Kind == vikunja.Unreadable) {
+	// A larger answer is also what a proxy or a slow server gives up on.
+	if !ok || ctx.Err() != nil || !(failed.Status == http.StatusUnauthorized && failed.Reason != vikunja.TokenInvalid ||
+		failed.Status == http.StatusForbidden || failed.Status >= http.StatusInternalServerError ||
+		failed.Kind == vikunja.TooLarge || failed.Kind == vikunja.Unreadable || failed.Kind == vikunja.Timeout) {
 		return task, nil, err
 	}
 	task, err = s.Task(ctx, ref)
@@ -116,16 +127,16 @@ func summarize(ctx context.Context, s *board.Session, task vikunja.Task, unread 
 		total = max(total, newest.Total, len(newest.Rows))
 		result.Total = &total
 		both := slices.Concat(newest.Rows, rows)
-		slices.SortFunc(both, func(a, b vikunja.Comment) int { return cmp.Compare(a.ID, b.ID) })
+		slices.SortFunc(both, byAge)
 		both = slices.CompactFunc(both, func(a, b vikunja.Comment) bool { return a.ID == b.ID })
 		// With a gap between the two, only the newest ones say which handoff is the last.
 		if rows = both; len(both) < total {
 			rows, result.Partial = wholeSeconds(newest.Rows), true
 		}
 	}
-	slices.SortFunc(rows, func(a, b vikunja.Comment) int { return cmp.Compare(a.ID, b.ID) })
+	slices.SortFunc(rows, byAge)
 	for i, one := range slices.Backward(rows) {
-		if !isHandoff(one.Comment) {
+		if richtext.FirstHeading(one.Comment) != handoffTitle {
 			continue
 		}
 		shown, newer := showComment(one), len(rows)-1-i
@@ -145,14 +156,14 @@ func wholeSeconds(page []vikunja.Comment) []vikunja.Comment {
 	if len(page) == 0 {
 		return page
 	}
-	first := slices.MinFunc(page, func(a, b vikunja.Comment) int { return cmp.Compare(a.ID, b.ID) }).Created
+	first := slices.MinFunc(page, byAge).Created
 	return slices.DeleteFunc(slices.Clone(page), func(one vikunja.Comment) bool { return one.Created == first })
 }
 
-// isHandoff reports whether a stored comment reads as one that starts with the heading of a handoff,
-// with nothing else in that heading. It goes by the Markdown, which is what the reader gets to see, and
-// takes a formatted heading by its words.
-func isHandoff(comment string) bool {
-	line, _, _ := strings.Cut(richtext.ToMarkdown(comment), "\n")
-	return strings.HasPrefix(line, "#") && strings.TrimSpace(richtext.Text(richtext.ToHTML(line))) == handoffTitle
+// byAge orders comments by their time, as Vikunja does, and by id within one time. The id alone is not
+// enough: an imported comment keeps its old time and gets a new id.
+func byAge(a, b vikunja.Comment) int {
+	one, _ := time.Parse(time.RFC3339, a.Created)
+	other, _ := time.Parse(time.RFC3339, b.Created)
+	return cmp.Or(one.Compare(other), cmp.Compare(a.ID, b.ID))
 }

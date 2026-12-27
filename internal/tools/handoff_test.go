@@ -127,7 +127,9 @@ func TestGetTaskWithoutItsComments(t *testing.T) {
 	}{
 		"no permission": {http.StatusUnauthorized, "",
 			`{"partial":true,"unread":"the API token lacks the permission tasks_comments.read_all"}`},
-		"forbidden":  {http.StatusForbidden, "", `{"partial":true,"unread":"reading the comments failed: http_403"}`},
+		"forbidden": {http.StatusForbidden, "", `{"partial":true,"unread":"reading the comments failed: http_403"}`},
+		"a proxy that gives up": {http.StatusGatewayTimeout, "",
+			`{"partial":true,"unread":"reading the comments failed: http_504"}`},
 		"unreadable": {http.StatusOK, `{"comments":5}`, `{"partial":true,"unread":"reading the comments failed: decode"}`},
 		"no count":   {http.StatusOK, `{"id":7}`, `{"partial":true,"unread":"reading the comments failed: incomplete"}`},
 	} {
@@ -223,6 +225,15 @@ func TestGetTaskRecognisesAHandoff(t *testing.T) {
 		"<h3>Handoff notes</h3>":                                        false,
 		`<h3>Handoff <mention-user data-id="alex"></mention-user></h3>`: false,
 		`<h3>Handoff <img src="a.png" alt="a"></h3>`:                    false,
+		"<h3>Handoff<br></h3><p>x</p>":                                  true,
+		"<h3></h3><h3>Handoff</h3>":                                     true,
+		"<p><strong></strong></p><h3>Handoff</h3>":                      true,
+		"<h3>Handoff<br>notes</h3>":                                     false,
+		"<h3>Handoff<p>notes</p></h3>":                                  false,
+		"<p><em>Note</em></p><h3>Handoff</h3>":                          false,
+		`<h3><img src="a.png" alt="Handoff"></h3>`:                      false,
+		`<h3>Handoff <img src="a.png" alt=""></h3>`:                     false,
+		`<img src="a.png"/><h3>Handoff</h3>`:                            false,
 		"<h3><script>Handoff</script></h3><p>x</p>":                     false,
 		"<p>Handoff</p>":                                                false,
 		"<p>### Handoff</p>":                                            false,
@@ -235,5 +246,18 @@ func TestGetTaskRecognisesAHandoff(t *testing.T) {
 		if strings.Contains(got, `"handoff"`) != found {
 			t.Errorf("%s: got %s", comment, got)
 		}
+	}
+}
+
+// An imported comment has a new id and keeps its old time, so the time says which handoff is the newest.
+func TestGetTaskTakesTheNewestHandoffByItsTime(t *testing.T) {
+	got := commentsOf(t, func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"id":7,"comment_count":3,"comments":[
+			{"id":12,"comment":"<h3>Handoff</h3><p>old</p>","created":"2026-01-01T10:00:00Z"},
+			{"id":10,"comment":"<h3>Handoff</h3><p>new</p>","created":"2026-03-01T10:00:00+01:00"},
+			{"id":11,"comment":"<p>note</p>","created":"2026-02-01T10:00:00Z"}]}`)
+	})
+	if !strings.Contains(got, `"newer":0`) || !strings.Contains(got, `"handoff":10`) {
+		t.Errorf("got %s", got)
 	}
 }
