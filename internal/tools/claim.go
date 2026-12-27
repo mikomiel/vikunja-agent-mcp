@@ -135,7 +135,7 @@ func runClaimTask(ctx context.Context, s *board.Session, in claimTaskArgs) (clai
 		return none, err
 	}
 	defer leave()
-	c := claiming{Session: s, ref: ref}
+	c := claiming{Session: s}
 	if err := s.Get(ctx, vikunja.ReadUser, nil, &c.me); err != nil {
 		return none, err
 	}
@@ -156,8 +156,8 @@ func runClaimTask(ctx context.Context, s *board.Session, in claimTaskArgs) (clai
 	}
 	mine := known.byRef[ref]
 	if mine != nil {
-		mine = known.latest(mine)
-		ref, c.ref = mine.ref, mine.ref
+		mine = mine.first.now
+		c.id, c.ref = mine.first.ref, mine.ref
 	}
 	switch {
 	case mine == nil:
@@ -167,6 +167,9 @@ func runClaimTask(ctx context.Context, s *board.Session, in claimTaskArgs) (clai
 	case bool(in.Release) && (mine.ended == claimReleased || mine.ended == claimGivenUp):
 	case mine.ended != "":
 		err := board.Fail(board.Conflict, "this claim of %s does not hold: it was %s", current.Identifier, mine.ended)
+		if known.holder == nil {
+			err = fmt.Errorf("%w. To claim it again, leave claim_id out", err)
+		}
 		return none, heldBy(known.holder, err)
 	case bool(in.Release):
 		if current, err = c.release(ctx, current); err != nil {
@@ -175,7 +178,7 @@ func runClaimTask(ctx context.Context, s *board.Session, in claimTaskArgs) (clai
 	default:
 		return c.resume(ctx, current, mine)
 	}
-	return claimTaskResult{ClaimID: ref, Claim: mine.show(), Released: true, Task: confirm(s, current)}, nil
+	return claimTaskResult{ClaimID: c.id, Claim: mine.show(), Released: true, Task: confirm(s, current)}, nil
 }
 
 // workLane is the lane for work in progress, or nothing for a project without a kanban view.
@@ -214,8 +217,9 @@ type claiming struct {
 	me     vikunja.User
 	lane   *board.Lane // For work in progress. Nil without a kanban view.
 	back   int64       // The lane that this call took the task from.
-	ref    string      // Of the claim that this call writes or releases.
-	kept   string      // Of the claim that a repeat started from.
+	id     string      // The claim_id.
+	ref    string      // Of the comment of the claim that this call writes or releases.
+	repeat bool
 	made   []string
 	advice string // What to do after a failure in the middle, when it is not to repeat the call.
 }
@@ -228,7 +232,7 @@ func (c *claiming) stopped(task vikunja.Task, step string, err error) error {
 	advice := cmp.Or(c.advice, "A call with this claim_id does what is missing, and with release=true it gives the task back")
 	failed := partial(task, step, fmt.Errorf("%s was changed (%s), but the step %q failed: %w. %s",
 		task.Identifier, strings.Join(c.made, ", "), step, err, advice))
-	failed.fields["claim_id"] = c.ref
+	failed.fields["claim_id"] = c.id
 	return failed
 }
 
@@ -262,7 +266,7 @@ func (c *claiming) obstacle(ctx context.Context, task vikunja.Task, lane string)
 // laneToCheck is the lane that can keep this call from the task. Who repeats a claim is the one who can
 // be working in the lane for work in progress.
 func (c *claiming) laneToCheck(task vikunja.Task) string {
-	if lane := laneTitle(task); c.kept == "" || !c.InProgress(lane) {
+	if lane := laneTitle(task); !c.repeat || !c.InProgress(lane) {
 		return lane
 	}
 	return ""
@@ -275,21 +279,18 @@ func (c *claiming) take(ctx context.Context, before vikunja.Task, holder, own *c
 		return none, heldBy(holder, board.Fail(board.Conflict, "%s has %s since %s, with the account %s. If that is you, pass the claim_id of the claim",
 			holder.worker, before.Identifier, holder.comment.Created, holder.account().Username))
 	}
-	if own != nil {
-		c.kept = own.ref
-	}
+	c.repeat = own != nil
 	if err := c.obstacle(ctx, before, c.laneToCheck(before)); err != nil {
 		return none, err
 	}
 	c.ref = strings.ToLower(rand.Text()[:12]) // Known before the write, so that a lost answer does not lose it.
+	if !c.repeat {
+		c.id = c.ref
+	}
 	if _, err := c.CommentHTML(ctx, before.ID, claimHTML(worker, c.ref, holder, own)); err != nil {
 		if step, _ := c.Outcome(); step == vikunja.MaybeMade {
-			advice := "If the claim was made, the same call with this claim_id goes on with it"
-			if own != nil {
-				advice += ". If it is not found, your earlier claim_id still works"
-			}
-			err = &partialError{fmt.Errorf("%w. %s", err, advice),
-				map[string]any{"claim_id": c.ref}}
+			err = &partialError{fmt.Errorf("%w. If the claim was made, the same call with this claim_id goes on with it", err),
+				map[string]any{"claim_id": c.id}}
 		}
 		return none, err
 	}
@@ -341,9 +342,9 @@ func (c *claiming) giveUp(ctx context.Context, task vikunja.Task, why error) err
 		return undoFailed(why, err)
 	}
 	c.Step()
-	if c.kept != "" {
+	if c.repeat {
 		return &partialError{fmt.Errorf("the repeat did not go through: %w. Your earlier claim still holds: repeat with this "+
-			"claim_id, or give the task back with release=true", why), map[string]any{"claim_id": c.kept}}
+			"claim_id, or give the task back with release=true", why), map[string]any{"claim_id": c.id}}
 	}
 	return &partialError{fmt.Errorf("the claim was given up again: %w", why), nil}
 }
@@ -366,6 +367,10 @@ func (c *claiming) lose(ctx context.Context, task vikunja.Task, winner *claim) e
 		left = fmt.Sprintf(". Its release could not be written: %v", err)
 	}
 	c.Step()
+	if c.repeat && winner != nil && winner.first.ref == c.id {
+		return &partialError{board.Fail(board.Conflict, "another repeat of this claim of %s came first. The claim holds: "+
+			"read the task, or repeat the call", task.Identifier), map[string]any{"claim_id": c.id}}
+	}
 	return heldBy(winner, board.Fail(board.Conflict, "%s was claimed first by %s. This claim was given up%s", task.Identifier, name, left))
 }
 
@@ -486,13 +491,21 @@ func (c *claiming) release(ctx context.Context, task vikunja.Task) (vikunja.Task
 	return after, c.stopped(task, "read", err)
 }
 
-// putBack moves a task out of the lane for work in progress and takes the account off it. A task stays
+// putBack takes the account off a task and then moves it out of the lane for work in progress, so that
+// nobody can take it in between. A task stays
 // where it is when it is closed or when somebody moved it. A release also leaves it there when only others
 // are assigned to it, but a lane that this call changed is changed back.
 func (c *claiming) putBack(ctx context.Context, task vikunja.Task, move, unassign bool) error {
 	mine := has(task, c.me.ID)
 	if task.Done || !mine && len(task.Assignees) > 0 && !slices.Contains(c.made, "lane") {
 		return nil
+	}
+	if unassign && mine {
+		c.Step()
+		if err := c.Write(ctx, vikunja.RemoveAssignee.With(task.ID, c.me.ID), nil, nil); err != nil {
+			return c.stopped(task, "assignee", err)
+		}
+		c.made = append(c.made, "without the assignee")
 	}
 	if move && c.InProgress(laneTitle(task)) {
 		lane, err := c.readyLane(ctx, task)
@@ -504,13 +517,6 @@ func (c *claiming) putBack(ctx context.Context, task vikunja.Task, move, unassig
 			return c.stopped(task, "lane", err)
 		}
 		c.made = append(c.made, "lane "+lane.Title)
-	}
-	if unassign && mine {
-		c.Step()
-		if err := c.Write(ctx, vikunja.RemoveAssignee.With(task.ID, c.me.ID), nil, nil); err != nil {
-			return c.stopped(task, "assignee", err)
-		}
-		c.made = append(c.made, "without the assignee")
 	}
 	return nil
 }
@@ -549,7 +555,7 @@ func (c *claiming) readyLane(ctx context.Context, task vikunja.Task) (lane board
 }
 
 func (c *claiming) result(task vikunja.Task, mine *claim) claimTaskResult {
-	result := claimTaskResult{ClaimID: c.ref, Claim: mine.show(), Task: confirm(c.Session, task)}
+	result := claimTaskResult{ClaimID: mine.first.ref, Claim: mine.show(), Task: confirm(c.Session, task)}
 	if c.lane == nil {
 		result.Note = "This project has no kanban view, so there is no lane: only the comment and the assignee show the claim."
 	}

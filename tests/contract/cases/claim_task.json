@@ -81,11 +81,11 @@
       "name": "a release that stops in the middle can be repeated",
       "board": {"tasks": [{"title": "Work"}]},
       "faults": [
-        {"method": "DELETE", "path": "/tasks/\\d+/assignees/\\d+", "status": 500, "body": {"detail": "database is locked"}}
+        {"method": "PUT", "path": "/projects/\\d+/views/\\d+/buckets/\\d+/tasks", "skip": 1, "status": 500, "body": {"detail": "database is locked"}}
       ],
       "steps": [
         {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "demo-agent"}, "expect": {"task": {"lane": "Doing", "assignees": [{"username": "${account}"}]}, "claim": {"worker": "demo-agent", "account": "${account}", "created": {"$any": true}}, "note": {"$absent": true}}, "save": "mine"},
-        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "release": true}, "error": ["lane To-Do", "Repeat the call with this claim_id and release=true"], "expect": {"failed_step": "assignee", "claim_id": "${mine.claim_id}"}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "release": true}, "error": ["without the assignee", "Repeat the call with this claim_id and release=true"], "expect": {"failed_step": "lane", "claim_id": "${mine.claim_id}"}},
         {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "release": true}, "expect": {"task": {"lane": "To-Do"}}}
       ],
       "after": {"tasks": {"DEMO-1": {"lane": "To-Do", "assignees": [], "comments": {"$length": 2}}}}
@@ -180,7 +180,7 @@
       ]
     },
     {
-      "name": "after a repeat the older claim_id still releases the task",
+      "name": "a repeat keeps the claim_id",
       "board": {"tasks": [{"title": "Work"}]},
       "faults": [{"method": "PUT", "path": "/projects/\\d+/views/\\d+/buckets/\\d+/tasks", "status": 500, "body": {"detail": "database is locked"}}],
       "steps": [
@@ -211,6 +211,36 @@
         {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "demo-agent"}, "save": "first"},
         {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${me}"], "mode": "remove"}},
         {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${first.claim_id}"}, "expect": {"task": {"lane": "Doing", "assignees": [{"username": "${account}"}]}}}
+      ]
+    },
+    {
+      "name": "after a repeat, a release whose answer got lost can be repeated",
+      "board": {"tasks": [{"title": "Work"}]},
+      "faults": [
+        {"method": "PUT", "path": "/projects/\\d+/views/\\d+/buckets/\\d+/tasks", "status": 500, "body": {"detail": "database is locked"}},
+        {"method": "POST", "path": "/tasks/\\d+/comments", "skip": 2, "drop": true}
+      ],
+      "steps": [
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "demo-agent"}, "error": ["claim, assignee"], "save": "first"},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${first.claim_id}"}, "expect": {"claim_id": "${first.claim_id}"}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${first.claim_id}", "release": true}, "error": ["claim_id"], "expect": {"claim_id": "${first.claim_id}"}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${first.claim_id}", "release": true}, "expect": {"released": true}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "To-Do", "assignees": [], "comments": {"$length": 3}}}}
+    },
+    {
+      "name": "a repeat whose withdrawal got lost leaves the claim to be released",
+      "board": {"tasks": [{"title": "Work"}]},
+      "faults": [
+        {"method": "PUT", "path": "/projects/\\d+/views/\\d+/buckets/\\d+/tasks", "status": 500, "body": {"detail": "database is locked"}},
+        {"method": "PUT", "path": "/projects/\\d+/views/\\d+/buckets/\\d+/tasks", "status": 412, "body": {"code": 10004, "message": "the bucket is full"}},
+        {"method": "POST", "path": "/tasks/\\d+/comments", "skip": 2, "drop": true}
+      ],
+      "steps": [
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "demo-agent"}, "error": ["claim, assignee"], "save": "first"},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${first.claim_id}"}, "error": ["release=true"], "expect": {"claim_id": "${first.claim_id}"}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${first.claim_id}", "release": true}, "expect": {"released": true}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent"}, "expect": {"claim": {"worker": "second-agent"}}}
       ]
     },
     {

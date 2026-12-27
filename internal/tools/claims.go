@@ -30,13 +30,17 @@ const (
 	claimGivenUp  = "given up"
 )
 
-// claim is a comment that takes a task. Its reference guards against mistakes and is no secret.
+// claim is a comment that takes a task. A worker who repeats a call can add a comment that continues it,
+// with a reference of its own. All of them are one claim: the claim_id is the reference of the first, and
+// what counts is its latest comment. The reference guards against mistakes and is no secret.
 type claim struct {
 	worker, ref, replaces string
-	continues             bool // The same worker repeated its call.
+	continues             bool
 	comment               vikunja.Comment
 	ended                 string // Why it does not hold, or nothing.
 	over                  *claim // The one that it replaced.
+	first                 *claim // Of the same claim.
+	now                   *claim // On the first only: the latest that was not given up.
 }
 
 // readRecord reads a comment as a claim, or as the end of the claim with the reference ref.
@@ -70,13 +74,22 @@ func foldClaims(comments []vikunja.Comment) claims {
 		if made != nil && found.byRef[made.ref] == nil {
 			made.comment, found.byRef[made.ref] = comment, made
 			found.add(made)
-		} else if one := found.byRef[ref]; one != nil && (one.ended == "" || one.ended == claimReplaced) {
+		} else if one := found.byRef[ref]; one != nil {
+			if ended == claimReleased {
+				one = one.first.now // Any reference of a claim releases all of it.
+			}
+			if one.ended != "" && one.ended != claimReplaced {
+				continue
+			}
 			one.ended = ended
 			if one == found.holder {
 				found.holder = nil
 				// A claim that did not go through leaves things as they were before it.
 				if ended == claimGivenUp && one.over != nil && one.over.ended == claimReplaced {
 					one.over.ended, found.holder = "", one.over
+					if one.first == one.over.first {
+						one.first.now = one.over
+					}
 				}
 			}
 		}
@@ -85,6 +98,7 @@ func foldClaims(comments []vikunja.Comment) claims {
 }
 
 func (c *claims) add(made *claim) {
+	made.first, made.now = made, made
 	if old := c.holder; old != nil {
 		// Only a claim that names the holder replaces it, so a wrong reference takes nothing from anybody.
 		if old.ref != made.replaces {
@@ -92,22 +106,11 @@ func (c *claims) add(made *claim) {
 			return
 		}
 		old.ended, made.over = claimReplaced, old
+		if made.continues && made.account().ID == old.account().ID {
+			made.first, old.first.now = old.first, made
+		}
 	}
 	c.holder = made
-}
-
-// latest returns the claim that goes on with mine: its worker repeated a call, which made a new claim.
-// So the claim_id of an answer that got lost is not needed.
-func (c *claims) latest(mine *claim) *claim {
-	for one := c.holder; one != nil && one.continues && one.over != nil; one = one.over {
-		if one.account().ID != one.over.account().ID {
-			break
-		}
-		if one.over == mine {
-			return c.holder
-		}
-	}
-	return mine
 }
 
 // inForce reports whether somebody still works under a claim that nobody ended. Otherwise it is left over.
