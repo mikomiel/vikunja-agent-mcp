@@ -30,6 +30,14 @@ ERROR_BODY_BYTES = 1024
 ERROR_EXCERPT_CHARS = 300
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+OPENER = urllib.request.build_opener(_NoRedirect())
+
+
 class NoResult(Exception):
     """The session says nothing about the servers: a limit, no network, a wrong setup."""
 
@@ -122,8 +130,9 @@ def _post_chat_completions(
         },
         method="POST",
     )
-    # Default urlopen honors HTTPS_PROXY, NO_PROXY, and SSL_CERT_FILE natively.
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    # Custom opener refuses redirects so Authorization never leaves the configured API base;
+    # default ProxyHandler and HTTPSHandler stay intact for HTTPS_PROXY, NO_PROXY, SSL_CERT_FILE.
+    with OPENER.open(request, timeout=timeout) as response:
         body = response.read()
     try:
         data = json.loads(body.decode("utf-8"))

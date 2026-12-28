@@ -318,6 +318,7 @@ def setups(args) -> dict[tuple[str, str], dict]:
                 "client": "openai",
                 "api_base": api_base,
                 "reasoning_effort": args.reasoning_effort or "",
+                "max_turns": args.max_turns,
                 "vikunja": vikunja_version,
                 "server": program if arm == "agent" else "native",
                 "request": digest(task.prompt, task.mode),

@@ -671,6 +671,7 @@ for raw in sys.stdin:
 def _make_mcp_http_handler(
     seen_sessions: list[str | None],
     *,
+    seen_protocols: list[str | None] | None = None,
     instructions: str = "Use tools carefully.",
     tool_schemas: list[dict] | None = None,
     big_text: str | None = None,
@@ -684,6 +685,8 @@ def _make_mcp_http_handler(
             length = int(self.headers.get("Content-Length", "0"))
             msg = json.loads(self.rfile.read(length).decode("utf-8"))
             seen_sessions.append(self.headers.get("Mcp-Session-Id"))
+            if seen_protocols is not None:
+                seen_protocols.append(self.headers.get("MCP-Protocol-Version"))
             method = msg.get("method")
             mid = msg.get("id")
             if method == "notifications/initialized":
@@ -774,7 +777,8 @@ def _make_mcp_http_handler(
 
 def test_mcp_session_http_session_sse_pagination_and_errors():
     seen_sessions: list[str | None] = []
-    handler = _make_mcp_http_handler(seen_sessions)
+    seen_protocols: list[str | None] = []
+    handler = _make_mcp_http_handler(seen_sessions, seen_protocols=seen_protocols)
     with _local_http_server(handler) as base:
         cfg = {"type": "http", "url": f"{base}/mcp", "headers": {"Authorization": "Bearer t"}}
         with servers.MCPSession(cfg) as mcp:
@@ -791,6 +795,8 @@ def test_mcp_session_http_session_sse_pagination_and_errors():
             assert json.loads(err_text)["code"] == -32000
     assert seen_sessions[0] is None
     assert all(sid == "sess-abc-123" for sid in seen_sessions[1:])
+    assert seen_protocols[0] is None
+    assert all(ver == "2025-06-18" for ver in seen_protocols[1:])
 
     loop_handler = _make_mcp_http_handler([], repeat_cursor=True)
     with _local_http_server(loop_handler) as base:
@@ -1129,11 +1135,18 @@ def test_compare_openai_setups_session_summary_and_cli(tmp_path: Path, monkeypat
     assert entry["client"] == "openai"
     assert entry["api_base"] == "https://api.deepseek.com/v1"
     assert entry["reasoning_effort"] == "low"
+    assert entry["max_turns"] == 10
     assert entry["loading"] == "start"
     assert entry["vikunja"] == "2.9.1"
     assert entry["server"] != "native"
     assert found["native", "handoff"]["server"] == "native"
     assert "claude" not in entry
+    other_turns = compare.setups(
+        _openai_args("https://api.deepseek.com/v1/", server_bin, reasoning_effort="low",
+                     max_turns=20)
+    )
+    assert other_turns["agent", "handoff"]["max_turns"] == 20
+    assert other_turns["agent", "handoff"] != entry
 
     snap_calls: list[str] = []
 
@@ -1342,7 +1355,7 @@ def test_openai_sanitize_schema_redact_and_regression_errors(monkeypatch):
         def raise_incomplete(*_a, **_k):
             raise http.client.IncompleteRead(b"partial")
 
-        monkeypatch.setattr(openai_client.urllib.request, "urlopen", raise_incomplete)
+        monkeypatch.setattr(openai_client.OPENER, "open", raise_incomplete)
         with pytest.raises(compare.NoResult, match="API request failed"):
             openai_client.talk_openai(
                 _openai_args("https://api.example.com/v1"), server, "m", "r", "p"
@@ -1351,10 +1364,64 @@ def test_openai_sanitize_schema_redact_and_regression_errors(monkeypatch):
         def raise_proxy_value_error(*_a, **_k):
             raise ValueError("bad proxy https://user:pw@proxy.example:3128")
 
-        monkeypatch.setattr(openai_client.urllib.request, "urlopen", raise_proxy_value_error)
+        monkeypatch.setattr(openai_client.OPENER, "open", raise_proxy_value_error)
         with pytest.raises(compare.NoResult) as exc_info:
             openai_client.talk_openai(
                 _openai_args("https://api.example.com/v1"), server, "m", "r", "p"
             )
         assert "user:pw" not in str(exc_info.value)
         assert "https://[redacted]@proxy.example:3128" in str(exc_info.value)
+
+
+def test_talk_openai_refuses_redirects_and_keeps_proxy_handler(monkeypatch):
+    import urllib.request
+
+    _clear_http_proxies(monkeypatch)
+    secret = "sk-redirect-secret-777"
+    monkeypatch.setenv("TEST_OPENAI_KEY", secret)
+    assert any(
+        isinstance(handler, urllib.request.ProxyHandler)
+        for handler in openai_client.OPENER.handlers
+    )
+
+    target_hits: list[str] = []
+
+    class TargetHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format, *args):  # noqa: A002
+            pass
+
+        def do_GET(self):
+            target_hits.append(f"GET {self.path}")
+            self.send_response(200)
+            self.end_headers()
+
+        def do_POST(self):
+            target_hits.append(f"POST {self.path}")
+            self.send_response(200)
+            self.end_headers()
+
+    mcp_handler = _make_mcp_http_handler([])
+    with _local_http_server(mcp_handler) as mcp_base, _local_http_server(TargetHandler) as target:
+        server = {"type": "http", "url": f"{mcp_base}/mcp"}
+        for code in (301, 302, 303, 307, 308):
+            class RedirectHandler(http.server.BaseHTTPRequestHandler):
+                def log_message(self, format, *args):  # noqa: A002
+                    pass
+
+                def do_POST(self, status_code=code):
+                    length = int(self.headers.get("Content-Length", "0"))
+                    self.rfile.read(length)
+                    body = f"redirecting {secret}".encode()
+                    self.send_response(status_code)
+                    self.send_header("Location", f"{target}/steal")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+            with _local_http_server(RedirectHandler) as ai_base:
+                with pytest.raises(compare.NoResult) as exc_info:
+                    openai_client.talk_openai(_openai_args(f"{ai_base}/v1"), server, "m", "r", "p")
+            assert f"API Error {code}" in str(exc_info.value)
+            assert secret not in str(exc_info.value)
+            assert "[redacted]" in str(exc_info.value)
+    assert target_hits == []

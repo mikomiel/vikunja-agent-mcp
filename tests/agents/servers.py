@@ -84,6 +84,7 @@ class MCPSession:
         self._timeout = timeout
         self._next_id = 2
         self._session_id: str | None = None
+        self._protocol_version: str | None = None
         self._process: subprocess.Popen[str] | None = None
         self._buf = bytearray()
         self.hello: dict = {}
@@ -105,6 +106,9 @@ class MCPSession:
             if not init_resp or init_resp.get("error") is not None:
                 raise RuntimeError(f"MCP initialize failed: {init_resp}")
             self.hello = init_resp.get("result") or {}
+            protocol_version = self.hello.get("protocolVersion")
+            if isinstance(protocol_version, str) and protocol_version:
+                self._protocol_version = protocol_version
             self._send(START[1], timeout=self._timeout)
         except BaseException:
             self.__exit__(None, None, None)
@@ -147,6 +151,8 @@ class MCPSession:
         }
         if self._session_id:
             headers["Mcp-Session-Id"] = self._session_id
+        if self._protocol_version:
+            headers["MCP-Protocol-Version"] = self._protocol_version
         request = urllib.request.Request(
             self._config["url"],
             json.dumps(message).encode("utf-8"),
