@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.6.0](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.5.0...v0.6.0) (2026-12-28)
+
+
+### ⚠ BREAKING CHANGES
+
+* Vikunja 2.7.1 is no longer supported. Upgrade to Vikunja 2.8.0 or later.
+
+### Features
+
+* ask a person with vikunja_comment kind=question ([#143](https://github.com/mikomiel/vikunja-agent-mcp/issues/143)) ([56b1856](https://github.com/mikomiel/vikunja-agent-mcp/commit/56b18566e9b1ce9c6f7899d1209435ed7db33f84))
+* hand work over and continue it with one read ([#136](https://github.com/mikomiel/vikunja-agent-mcp/issues/136)) ([b6e44da](https://github.com/mikomiel/vikunja-agent-mcp/commit/b6e44da712ecf0b21c1435b9441ddcf5adc0d365))
+* recognise waiting tasks and show open questions ([#142](https://github.com/mikomiel/vikunja-agent-mcp/issues/142)) ([36ee67b](https://github.com/mikomiel/vikunja-agent-mcp/commit/36ee67b0e99b164672054ba7dff1330ee5a4e80c))
+* require Vikunja 2.8.0 or later ([#137](https://github.com/mikomiel/vikunja-agent-mcp/issues/137)) ([7d4b759](https://github.com/mikomiel/vikunja-agent-mcp/commit/7d4b7598c9e018a9bca6fba35ebfaf257dd42650))
+* show who has a task, from its claim comments ([#138](https://github.com/mikomiel/vikunja-agent-mcp/issues/138)) ([eadddbf](https://github.com/mikomiel/vikunja-agent-mcp/commit/eadddbf4234d61e71045a32979127b2d4dc76fbe))
+* vikunja_claim_task takes a task and gives it back ([#139](https://github.com/mikomiel/vikunja-agent-mcp/issues/139)) ([c1fe51c](https://github.com/mikomiel/vikunja-agent-mcp/commit/c1fe51ca93e6cb8366045b780a96b4ee3cf9a94e))
+* vikunja_claim_task takes over a quiet claim on request ([#140](https://github.com/mikomiel/vikunja-agent-mcp/issues/140)) ([3b98d37](https://github.com/mikomiel/vikunja-agent-mcp/commit/3b98d37a123f999b161d474b77de138a50ede1b8))
+
+
+### Bug Fixes
+
+* recover comments missed by unstable PostgreSQL tie pagination ([#141](https://github.com/mikomiel/vikunja-agent-mcp/issues/141)) ([bfa6ce3](https://github.com/mikomiel/vikunja-agent-mcp/commit/bfa6ce3ed330b42c6458d0561315273426697289))
+* recover timestamp ties and order imported comments in vikunja_list_comments ([#151](https://github.com/mikomiel/vikunja-agent-mcp/issues/151)) ([8a4f8bf](https://github.com/mikomiel/vikunja-agent-mcp/commit/8a4f8bf6383ba41a8120dd46e7dee4cb98ac5275))
+* say that the skill is a resource and not a file ([#123](https://github.com/mikomiel/vikunja-agent-mcp/issues/123)) ([beffc87](https://github.com/mikomiel/vikunja-agent-mcp/commit/beffc87e5adff5f288c9408d122d1c2c24381ae8)), refs [#103](https://github.com/mikomiel/vikunja-agent-mcp/issues/103)
+
 ## [0.5.0](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.4.0...v0.5.0) (2026-12-26)
 
 
