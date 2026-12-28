@@ -304,7 +304,10 @@ def test_all_comments_handles_ties_and_short_reads():
     assert [row["id"] for row in fake.all_comments(1, rows[:50])] == list(range(1, 105))
     assert seen_passes == [("asc", 50), ("desc", 50), ("asc", 37), ("desc", 29)]
 
-    fake.api = lambda _method, _path: {"items": rows[50:52], "total": 104, "total_pages": 1}
+    def short_read(_method: str, _path: str) -> dict:
+        return {"items": rows[50:52], "total": 104, "total_pages": 1}
+
+    fake.api = short_read
     with pytest.raises(RuntimeError, match="read 52 of 104 comments"):
         fake.all_comments(1, rows[:50])
 
