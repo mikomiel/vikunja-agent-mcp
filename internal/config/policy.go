@@ -36,6 +36,8 @@ type Labels struct {
 	Deferred string `toml:"deferred"` // Marks work that someone decided to defer.
 	// Assessment marks, together with Bug, a finding that nobody has confirmed, which is not ready work.
 	Assessment string `toml:"assessment"`
+	// Waiting marks a task waiting for a person to answer a question.
+	Waiting string `toml:"waiting"`
 	// Allowed is the closed vocabulary of the board. Empty allows any label.
 	Allowed []string `toml:"allowed"`
 	// Immutable labels keep the description of a task, so its checklist is read-only. Such a label can
@@ -68,7 +70,7 @@ type PullRequests struct {
 // LoadPolicy reads the TOML file at path. Without a path, it returns the defaults.
 func LoadPolicy(path string) (Policy, error) {
 	policy := Policy{
-		Labels: Labels{Bug: "bug", Epic: "epic", Deferred: "backlog", Assessment: "assessment"},
+		Labels: Labels{Bug: "bug", Epic: "epic", Deferred: "backlog", Assessment: "assessment", Waiting: "needs-answer"},
 		Lanes:  Lanes{InProgress: "Doing"},
 		Claims: Claims{QuietAfter: 24 * time.Hour},
 	}
@@ -162,6 +164,16 @@ func (p *Policy) finish() error {
 	// Then ready_only would leave out every bug as a container of other tasks.
 	if values.FoldLabel(p.Labels.Bug) == values.FoldLabel(p.Labels.Epic) {
 		return fmt.Errorf("labels.bug and labels.epic must not have the same title, %q", p.Labels.Bug)
+	}
+	for _, one := range []struct{ key, title string }{
+		{"labels.bug", p.Labels.Bug},
+		{"labels.epic", p.Labels.Epic},
+		{"labels.deferred", p.Labels.Deferred},
+		{"labels.assessment", p.Labels.Assessment},
+	} {
+		if values.FoldLabel(one.title) == values.FoldLabel(p.Labels.Waiting) {
+			return fmt.Errorf("labels.waiting and %s must not have the same title, %q", one.key, one.title)
+		}
 	}
 	return nil
 }

@@ -545,7 +545,7 @@
     "Relation": ["task_id", "other_task_id", "kind", "inverse_on_other_task"],
     "Skipped": ["identifier", "title", "lane", "blocked_by", "reason"],
     "ChecklistItem": ["index", "text", "checked"],
-    "CommentSummary": ["total", "partial", "unread", "newer", "handoff", "claim"],
+    "CommentSummary": ["total", "partial", "unread", "newer", "handoff", "claim", "question"],
     "Claim": ["worker", "account", "created"],
     "Comment": ["id", "author", "comment", "created", "updated"],
     "LaneMove": ["title", "bucket_id", "error"],

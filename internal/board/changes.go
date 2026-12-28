@@ -130,7 +130,7 @@ func (s *Session) Labels(ctx context.Context, projectID int64, titles []string) 
 	var labels []vikunja.Label
 	for _, title := range titles {
 		label, err := FindLabel(known, title)
-		if err != nil && HasLabel([]string{s.Policy.Labels.Bug, s.Policy.Labels.Assessment}, title) {
+		if err != nil && HasLabel([]string{s.Policy.Labels.Bug, s.Policy.Labels.Assessment, s.Policy.Labels.Waiting}, title) {
 			label, err = oldestLabel(known, title)
 		}
 		if err != nil {

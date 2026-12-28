@@ -295,11 +295,12 @@ func (c *claiming) obstacle(ctx context.Context, task vikunja.Task, lane string)
 	if why := notReady(c.Session, task, lane, "", pinned); why != nil {
 		reason := why.Reason
 		switch {
+		case reason != "":
 		case len(why.BlockedBy) > 0:
 			reason = "open tasks block it: " + strings.Join(why.BlockedBy, ", ")
 		case c.InProgress(lane):
 			reason = fmt.Sprintf("it is in the lane %s, so somebody, such as a person without a claim, can be working on it", lane)
-		case reason == "":
+		default:
 			reason = fmt.Sprintf("it is in the lane %s, which lanes.blocking names", lane)
 		}
 		return board.Fail(board.Refused, "%s is not ready: %s", task.Identifier, reason)
@@ -386,15 +387,22 @@ func (c *claiming) mayTake(ctx context.Context, task vikunja.Task, known claims)
 	if c.repeat || !c.takeOver {
 		return other
 	}
+	waiting := board.HasLabel(board.Titles(task.Labels), c.Policy.Labels.Waiting)
 	last, parseErr := time.Parse(time.RFC3339, task.Updated)
 	knownUpdated := parseErr == nil && last.Year() > 1
 	if knownUpdated && known.newest.After(last) {
 		last = known.newest
 	}
-	quiet := knownUpdated && c.Now().Sub(last) >= c.Policy.Claims.QuietAfter
-	if asked && quiet {
+	quiet := !waiting && knownUpdated && c.Now().Sub(last) >= c.Policy.Claims.QuietAfter
+	if asked && (quiet || other != nil) {
+		if other != nil {
+			if held {
+				return heldBy(holder, other)
+			}
+			return other
+		}
 		c.from = holder
-		return other
+		return nil
 	}
 	var err error
 	if c.takeOver = false; held {

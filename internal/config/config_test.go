@@ -170,6 +170,12 @@ func TestPolicy(t *testing.T) {
 		{"an assessment like deferred work", "[labels]\nassessment = 'Backlog'", "labels.assessment and labels.deferred must not have the same title"},
 		{"an assessment like an epic", "[labels]\nepic = 'assessment'", "labels.assessment and labels.epic must not have the same title"},
 		{"a bug like an epic", "[labels]\nbug = ' Epic'", "labels.bug and labels.epic must not have the same title"},
+		{"a blank waiting label", "[labels]\nwaiting = ' '", "labels.waiting in the config file must not be empty"},
+		{"a waiting label like a bug", "[labels]\nwaiting = 'Bug'", "labels.waiting and labels.bug must not have the same title"},
+		{"a waiting label like an epic", "[labels]\nwaiting = 'Epic'", "labels.waiting and labels.epic must not have the same title"},
+		{"a waiting label like deferred work", "[labels]\nwaiting = 'Backlog'", "labels.waiting and labels.deferred must not have the same title"},
+		{"a waiting label like an assessment", "[labels]\nwaiting = 'Assessment'", "labels.waiting and labels.assessment must not have the same title"},
+		{"a custom waiting label", "[labels]\nwaiting = 'ask-human'", ""},
 	} {
 		t.Run(one.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.toml")
@@ -186,12 +192,19 @@ func TestPolicy(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if policy.Severities["P1"].Lane != "Urgent" || len(policy.Severities) != 1 || policy.Labels.Bug != "bug" {
+			wantWaiting := "needs-answer"
+			if one.name == "a custom waiting label" {
+				wantWaiting = "ask-human"
+			}
+			if policy.Labels.Waiting != wantWaiting {
+				t.Errorf("got waiting=%q, want %q", policy.Labels.Waiting, wantWaiting)
+			}
+			if one.name == "a full file" && (policy.Severities["P1"].Lane != "Urgent" || len(policy.Severities) != 1 || policy.Labels.Bug != "bug") {
 				t.Errorf("got %+v", policy)
 			}
 		})
 	}
-	if policy, err := config.LoadPolicy(""); err != nil || policy.Severities["P0"].Priority != 4 {
+	if policy, err := config.LoadPolicy(""); err != nil || policy.Severities["P0"].Priority != 4 || policy.Labels.Waiting != "needs-answer" {
 		t.Errorf("without a file: got %+v and %v", policy, err)
 	}
 }

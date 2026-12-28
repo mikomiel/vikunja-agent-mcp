@@ -71,7 +71,7 @@ type bug struct {
 
 var listBugs = tool[listBugsArgs, listBugsResult]{
 	name:        "vikunja_list_bugs",
-	description: `List open bugs ready to work on, worst first. Blocked ones, those in progress and assessments are left out (skipped_blocked names the worst 10); ready_only=false lists them too. search matches text in the title. by_severity ignores filters but include_done; by_severity_partial: the board has more than it counts.`,
+	description: `List open bugs ready to work on, worst first. Blocked, waiting, in-progress and assessment bugs are left out (skipped_blocked names the worst 10); ready_only=false lists them too. search matches text in the title. by_severity ignores filters but include_done; by_severity_partial: the board has more than it counts.`,
 	readOnly:    true,
 	defaults:    listBugsArgs{Page: 1, Limit: vikunja.PerPage, ReadyOnly: true},
 	run:         runListBugs,
