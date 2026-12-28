@@ -169,6 +169,8 @@ To hand work over, an agent calls `vikunja_comment` with `kind` set to `handoff`
 
 When several agents work on one board, each takes a task with `vikunja_claim_task` before it starts. This is an agreement between those who use the tool and no lock: see [claims](docs/configuration.md#claims).
 
+When a task needs a decision from a person, an agent calls `vikunja_comment` with `kind` set to `question`, `options` and `recommended`; the task waits with a label until the answer is handled: see [questions](docs/configuration.md#questions).
+
 Set `VIKUNJA_MCP_READ_ONLY=true` to expose only the board-reading tools to a review or triage agent, and give it a [token that can only read](docs/configuration.md#token-permissions). It cannot be combined with `VIKUNJA_MCP_ADMIN_TOOLS`.
 
 ## Documentation

@@ -3,10 +3,13 @@ package tools_test
 import (
 	json "encoding/json/v2"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -20,11 +23,19 @@ import (
 
 func connectedWithPolicy(t *testing.T, policy config.Policy, handler http.HandlerFunc) *mcp.ClientSession {
 	t.Helper()
+	return connectedWithActor(t, "", policy, handler)
+}
+
+func connectedWithActor(t *testing.T, username string, policy config.Policy, handler http.HandlerFunc) *mcp.ClientSession {
+	t.Helper()
 	upstream := httptest.NewServer(handler)
 	t.Cleanup(upstream.Close)
 	actors, err := config.NewActors(nil, "", func(name string) string {
 		if strings.HasSuffix(name, "_FILE") {
 			return ""
+		}
+		if name == "VIKUNJA_USERNAME" {
+			return username
 		}
 		return "synthetic-secret"
 	})
@@ -376,4 +387,558 @@ func TestClaimOnWaitingTask(t *testing.T) {
 			}
 		})
 	}
+}
+
+func callComment(t *testing.T, session *mcp.ClientSession, arguments map[string]any) (map[string]any, bool) {
+	t.Helper()
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{
+		Name:      "vikunja_comment",
+		Arguments: arguments,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := result.Content[0].(*mcp.TextContent).Text
+	var got map[string]any
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("decode %s: %v", raw, err)
+	}
+	return got, result.IsError
+}
+
+func TestAskQuestionValidation(t *testing.T) {
+	policy, err := config.LoadPolicy("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := connectedWithActor(t, "alex", policy, func(_ http.ResponseWriter, r *http.Request) {
+		t.Errorf("validation failure reached Vikunja: %s %s", r.Method, r.URL.Path)
+	})
+	noActor := connectedWithActor(t, "", policy, func(_ http.ResponseWriter, r *http.Request) {
+		t.Errorf("missing person reached Vikunja: %s %s", r.Method, r.URL.Path)
+	})
+	cases := []struct {
+		name    string
+		session *mcp.ClientSession
+		args    map[string]any
+		want    string
+	}{
+		{"missing options", session, map[string]any{"task_id": 7, "kind": "question", "comment": "Which?", "recommended": 1}, "options is required"},
+		{"empty options", session, map[string]any{"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{}, "recommended": 1}, "options is required"},
+		{"one option", session, map[string]any{"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"A"}, "recommended": 1}, "2 to 4 entries, not 1"},
+		{"five options", session, map[string]any{"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"A", "B", "C", "D", "E"}, "recommended": 1}, "2 to 4 entries, not 5"},
+		{"blank option heading", session, map[string]any{"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"A", "#"}, "recommended": 1}, "each option must not be blank"},
+		{"blank option leading spaces", session, map[string]any{"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"   ", "Keep A", "Switch to B"}, "recommended": 2}, "each option must not be blank"},
+		{"blank option empty string", session, map[string]any{"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"Keep A", "", "Switch to B"}, "recommended": 3}, "each option must not be blank"},
+		{"blank option trailing spaces", session, map[string]any{"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"Keep A", "   "}, "recommended": 1}, "each option must not be blank"},
+		{"blank option in json string", session, map[string]any{"task_id": 7, "kind": "question", "comment": "Which?", "options": `["Keep A", "", "Switch to B"]`, "recommended": 2}, "each option must not be blank"},
+		{"missing recommended", session, map[string]any{"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"A", "B"}}, "recommended is required"},
+		{"recommended zero", session, map[string]any{"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"A", "B"}, "recommended": 0}, "1 to 2, not 0"},
+		{"recommended negative", session, map[string]any{"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"A", "B"}, "recommended": -1}, "1 to 2, not -1"},
+		{"recommended too high", session, map[string]any{"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"A", "B"}, "recommended": 3}, "1 to 2, not 3"},
+		{"blank comment spaces", session, map[string]any{"task_id": 7, "kind": "question", "comment": "   ", "options": []string{"A", "B"}, "recommended": 1}, "comment must not be blank"},
+		{"blank comment heading", session, map[string]any{"task_id": 7, "kind": "question", "comment": "#", "options": []string{"A", "B"}, "recommended": 1}, "comment must not be blank"},
+		{"handoff next on question", session, map[string]any{"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"A", "B"}, "recommended": 1, "next": "do it"}, "for kind=handoff, not kind=question"},
+		{"handoff not_checked on question", session, map[string]any{"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"A", "B"}, "recommended": 1, "not_checked": "x"}, "for kind=handoff, not kind=question"},
+		{"handoff where on question", session, map[string]any{"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"A", "B"}, "recommended": 1, "where": "branch"}, "for kind=handoff, not kind=question"},
+		{"question options on handoff", session, map[string]any{"task_id": 7, "kind": "handoff", "comment": "Done", "next": "Ship", "options": []string{"A", "B"}}, "for kind=question, not kind=handoff"},
+		{"question recommended on handoff", session, map[string]any{"task_id": 7, "kind": "handoff", "comment": "Done", "next": "Ship", "recommended": 1}, "for kind=question, not kind=handoff"},
+		{"question person on handoff", session, map[string]any{"task_id": 7, "kind": "handoff", "comment": "Done", "next": "Ship", "person": "alex"}, "for kind=question, not kind=handoff"},
+		{"question options on ordinary", session, map[string]any{"task_id": 7, "comment": "Note", "options": []string{"A", "B"}}, "pass kind=question"},
+		{"question recommended on ordinary", session, map[string]any{"task_id": 7, "comment": "Note", "recommended": 1}, "pass kind=question"},
+		{"question person on ordinary", session, map[string]any{"task_id": 7, "comment": "Note", "person": "alex"}, "pass kind=question"},
+		{"unknown kind", session, map[string]any{"task_id": 7, "kind": "note", "comment": "Hi"}, `unknown kind "note"`},
+		{"missing person without username", noActor, map[string]any{"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"A", "B"}, "recommended": 1}, "person is required"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, failed := callComment(t, tc.session, tc.args)
+			if !failed {
+				t.Fatalf("expected error, got %v", got)
+			}
+			if got["code"] != "invalid_argument" || got["write"] != "not_sent" || !strings.Contains(got["error"].(string), tc.want) {
+				t.Errorf("got %v, want invalid_argument/not_sent containing %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAskQuestionFlow(t *testing.T) {
+	t.Run("bot defaults person to actor, creates label, shifts headings, and escapes html", func(t *testing.T) {
+		policy, err := config.LoadPolicy("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var mu sync.Mutex
+		var order []string
+		var storedComment string
+		session := connectedWithActor(t, "alex", policy, func(w http.ResponseWriter, r *http.Request) {
+			path := strings.TrimPrefix(r.URL.Path, "/api/v2")
+			mu.Lock()
+			if r.Method != http.MethodGet {
+				order = append(order, r.Method+" "+path)
+			}
+			mu.Unlock()
+			switch {
+			case r.Method == http.MethodGet && path == "/tasks/7":
+				fmt.Fprint(w, `{"id":7,"project_id":3,"identifier":"DEMO-1","labels":[]}`)
+			case r.Method == http.MethodGet && path == "/projects/3/users/search":
+				fmt.Fprint(w, `{"items":[{"id":1,"username":"alex"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+			case r.Method == http.MethodGet && path == "/labels":
+				fmt.Fprint(w, `{"items":[],"page":1,"per_page":50,"total":0,"total_pages":0}`)
+			case r.Method == http.MethodGet && path == "/user":
+				fmt.Fprint(w, `{"id":99,"username":"bot-demo","bot_owner_id":1}`)
+			case r.Method == http.MethodPost && path == "/labels":
+				fmt.Fprint(w, `{"id":42,"title":"needs-answer"}`)
+			case r.Method == http.MethodPost && path == "/tasks/7/labels":
+				fmt.Fprint(w, `{"label_id":42}`)
+			case r.Method == http.MethodPost && path == "/tasks/7/comments":
+				raw, _ := io.ReadAll(r.Body)
+				var payload struct {
+					Comment string `json:"comment"`
+				}
+				if err := json.Unmarshal(raw, &payload); err != nil {
+					t.Error(err)
+				}
+				mu.Lock()
+				storedComment = payload.Comment
+				mu.Unlock()
+				fmt.Fprint(w, `{"id":101}`)
+			default:
+				t.Errorf("unexpected %s %s", r.Method, path)
+				w.WriteHeader(http.StatusNotFound)
+			}
+		})
+		got, failed := callComment(t, session, map[string]any{
+			"task_id":     7,
+			"kind":        "QUESTION",
+			"comment":     "# Context\nPick one?",
+			"options":     []string{"Keep `a < b`", "# Alt\nDrop it"},
+			"recommended": 1,
+		})
+		if failed {
+			t.Fatalf("unexpected error: %v", got)
+		}
+		if got["comment_id"].(float64) != 101 || got["mentioned"] != "alex" {
+			t.Errorf("unexpected result: %v", got)
+		}
+		if _, hasNote := got["note"]; hasNote {
+			t.Errorf("bot account must not emit self-mention note: %v", got)
+		}
+		lbl := got["label"].(map[string]any)
+		if lbl["id"].(float64) != 42 || lbl["title"] != "needs-answer" || lbl["created"] != true {
+			t.Errorf("unexpected label: %v", lbl)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		wantOrder := []string{"POST /labels", "POST /tasks/7/labels", "POST /tasks/7/comments"}
+		if strings.Join(order, ",") != strings.Join(wantOrder, ",") {
+			t.Errorf("write order=%v, want %v", order, wantOrder)
+		}
+		wantHTML := `<h3>Question</h3><h4>Context</h4><p>Pick one?</p><ol><li><p>Keep <code>a &lt; b</code></p></li><li><h4>Alt</h4><p>Drop it</p></li></ol><p>Recommended: 1</p><p><mention-user data-id="alex" data-label="alex">@alex</mention-user></p>`
+		if storedComment != wantHTML {
+			t.Errorf("stored HTML:\ngot:  %s\nwant: %s", storedComment, wantHTML)
+		}
+	})
+
+	t.Run("escapes special characters in username", func(t *testing.T) {
+		policy, err := config.LoadPolicy("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var mu sync.Mutex
+		var stored string
+		session := connectedWithActor(t, `a"b<c`, policy, func(w http.ResponseWriter, r *http.Request) {
+			path := strings.TrimPrefix(r.URL.Path, "/api/v2")
+			switch {
+			case r.Method == http.MethodGet && path == "/tasks/7":
+				fmt.Fprint(w, `{"id":7,"project_id":3,"identifier":"DEMO-1","labels":[{"id":9,"title":"needs-answer"}]}`)
+			case r.Method == http.MethodGet && path == "/projects/3/users/search":
+				fmt.Fprint(w, `{"items":[{"id":1,"username":"a\"b<c"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+			case r.Method == http.MethodGet && path == "/user":
+				w.WriteHeader(http.StatusUnauthorized)
+			case r.Method == http.MethodGet && path == "/token/test":
+				fmt.Fprint(w, `{"permissions":{"tasks":["read_one"]}}`)
+			case r.Method == http.MethodPost && path == "/tasks/7/comments":
+				raw, _ := io.ReadAll(r.Body)
+				var payload struct {
+					Comment string `json:"comment"`
+				}
+				_ = json.Unmarshal(raw, &payload)
+				mu.Lock()
+				stored = payload.Comment
+				mu.Unlock()
+				fmt.Fprint(w, `{"id":5}`)
+			default:
+				t.Errorf("unexpected %s %s", r.Method, path)
+				w.WriteHeader(http.StatusNotFound)
+			}
+		})
+		got, failed := callComment(t, session, map[string]any{
+			"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"A", "B"}, "recommended": 2,
+		})
+		if failed {
+			t.Fatalf("unexpected error: %v", got)
+		}
+		if _, hasNote := got["note"]; hasNote {
+			t.Errorf("unreadable /user must omit note: %v", got)
+		}
+		if _, hasLabel := got["label"]; hasLabel {
+			t.Errorf("existing label must omit label field: %v", got)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		want := `<mention-user data-id="a&#34;b&lt;c" data-label="a&#34;b&lt;c">@a&#34;b&lt;c</mention-user>`
+		if !strings.Contains(stored, want) {
+			t.Errorf("missing escaped mention %s in %s", want, stored)
+		}
+	})
+
+	t.Run("self-mention emits note, other user does not", func(t *testing.T) {
+		policy, err := config.LoadPolicy("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			name     string
+			person   string
+			wantNote bool
+		}{
+			{"self", "alex", true},
+			{"other", "sam", false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				session := connectedWithActor(t, "alex", policy, func(w http.ResponseWriter, r *http.Request) {
+					path := strings.TrimPrefix(r.URL.Path, "/api/v2")
+					switch {
+					case r.Method == http.MethodGet && path == "/tasks/7":
+						fmt.Fprint(w, `{"id":7,"project_id":3,"identifier":"DEMO-1","labels":[{"id":9,"title":"Needs-Answer"}]}`)
+					case r.Method == http.MethodGet && path == "/projects/3/users/search":
+						fmt.Fprint(w, `{"items":[{"id":1,"username":"alex"},{"id":2,"username":"sam"}],"page":1,"per_page":50,"total":2,"total_pages":1}`)
+					case r.Method == http.MethodGet && path == "/user":
+						fmt.Fprint(w, `{"id":1,"username":"alex"}`)
+					case r.Method == http.MethodPost && path == "/tasks/7/comments":
+						fmt.Fprint(w, `{"id":77}`)
+					default:
+						t.Errorf("unexpected %s %s", r.Method, path)
+						w.WriteHeader(http.StatusNotFound)
+					}
+				})
+				got, failed := callComment(t, session, map[string]any{
+					"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"A", "B"}, "recommended": 1, "person": tc.person,
+				})
+				if failed {
+					t.Fatalf("unexpected error: %v", got)
+				}
+				if _, hasLabel := got["label"]; hasLabel {
+					t.Errorf("case-variant existing label must not re-attach: %v", got)
+				}
+				note, hasNote := got["note"].(string)
+				if hasNote != tc.wantNote || (tc.wantNote && !strings.Contains(note, "does not notify")) {
+					t.Errorf("wantNote=%t, got note=%q (present=%t)", tc.wantNote, note, hasNote)
+				}
+			})
+		}
+	})
+
+	t.Run("concurrent 8001 on label attach still writes comment cleanly", func(t *testing.T) {
+		policy, err := config.LoadPolicy("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var postedComment atomic.Bool
+		session := connectedWithActor(t, "alex", policy, func(w http.ResponseWriter, r *http.Request) {
+			path := strings.TrimPrefix(r.URL.Path, "/api/v2")
+			switch {
+			case r.Method == http.MethodGet && path == "/tasks/7":
+				fmt.Fprint(w, `{"id":7,"project_id":3,"identifier":"DEMO-1","labels":[]}`)
+			case r.Method == http.MethodGet && path == "/projects/3/users/search":
+				fmt.Fprint(w, `{"items":[{"id":1,"username":"alex"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+			case r.Method == http.MethodGet && path == "/labels":
+				fmt.Fprint(w, `{"items":[{"id":9,"title":"needs-answer"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+			case r.Method == http.MethodGet && path == "/user":
+				fmt.Fprint(w, `{"id":99,"username":"bot","bot_owner_id":1}`)
+			case r.Method == http.MethodPost && path == "/tasks/7/labels":
+				w.WriteHeader(http.StatusBadRequest)
+				fmt.Fprint(w, `{"code":8001,"message":"already attached"}`)
+			case r.Method == http.MethodPost && path == "/tasks/7/comments":
+				postedComment.Store(true)
+				fmt.Fprint(w, `{"id":88}`)
+			default:
+				t.Errorf("unexpected %s %s", r.Method, path)
+				w.WriteHeader(http.StatusNotFound)
+			}
+		})
+		got, failed := callComment(t, session, map[string]any{
+			"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"A", "B"}, "recommended": 1,
+		})
+		if failed || !postedComment.Load() {
+			t.Fatalf("failed=%t posted=%t got=%v", failed, postedComment.Load(), got)
+		}
+		if _, hasLabel := got["label"]; hasLabel {
+			t.Errorf("8001 attach must omit label: %v", got)
+		}
+	})
+
+	t.Run("comment failure with existing waiting label has no failed_step", func(t *testing.T) {
+		policy, err := config.LoadPolicy("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		session := connectedWithActor(t, "alex", policy, func(w http.ResponseWriter, r *http.Request) {
+			path := strings.TrimPrefix(r.URL.Path, "/api/v2")
+			switch {
+			case r.Method == http.MethodGet && path == "/tasks/7":
+				fmt.Fprint(w, `{"id":7,"project_id":3,"identifier":"DEMO-1","labels":[{"id":9,"title":"needs-answer"}]}`)
+			case r.Method == http.MethodGet && path == "/projects/3/users/search":
+				fmt.Fprint(w, `{"items":[{"id":1,"username":"alex"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+			case r.Method == http.MethodGet && path == "/user":
+				fmt.Fprint(w, `{"id":99,"username":"bot","bot_owner_id":1}`)
+			case r.Method == http.MethodPost && path == "/tasks/7/comments":
+				w.WriteHeader(http.StatusForbidden)
+			default:
+				t.Errorf("unexpected %s %s", r.Method, path)
+				w.WriteHeader(http.StatusNotFound)
+			}
+		})
+		got, failed := callComment(t, session, map[string]any{
+			"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"A", "B"}, "recommended": 1,
+		})
+		if !failed || got["write"] != "refused" || got["failed_step"] != nil {
+			t.Fatalf("expected refused without failed_step, got %v", got)
+		}
+	})
+}
+
+func TestAskQuestionLabelsAndPeople(t *testing.T) {
+	t.Run("labels.allowed refuses unlisted waiting label before writing", func(t *testing.T) {
+		policy, err := config.LoadPolicy("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		policy.Project = "Demo"
+		policy.Labels.Allowed = []string{"bug", "docs"}
+		session := connectedWithActor(t, "alex", policy, func(w http.ResponseWriter, r *http.Request) {
+			path := strings.TrimPrefix(r.URL.Path, "/api/v2")
+			switch {
+			case r.Method != http.MethodGet:
+				t.Errorf("unexpected write %s %s", r.Method, path)
+				w.WriteHeader(http.StatusTeapot)
+			case path == "/tasks/7":
+				fmt.Fprint(w, `{"id":7,"project_id":3,"identifier":"DEMO-1","labels":[]}`)
+			case path == "/projects/3/users/search":
+				fmt.Fprint(w, `{"items":[{"id":1,"username":"alex"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+			case path == "/projects/3":
+				fmt.Fprint(w, `{"id":3,"title":"Demo","identifier":"DEMO"}`)
+			default:
+				t.Errorf("unexpected %s %s", r.Method, path)
+				w.WriteHeader(http.StatusNotFound)
+			}
+		})
+		got, failed := callComment(t, session, map[string]any{
+			"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"A", "B"}, "recommended": 1,
+		})
+		if !failed || got["code"] != "refused" || got["write"] != "not_sent" || !strings.Contains(got["error"].(string), "LABEL_NOT_IN_VOCABULARY") {
+			t.Fatalf("got %v", got)
+		}
+	})
+
+	t.Run("custom allowed waiting label picks oldest id on duplicates", func(t *testing.T) {
+		policy, err := config.LoadPolicy("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		policy.Project = "Demo"
+		policy.Labels.Waiting = "ask-human"
+		policy.Labels.Allowed = []string{"ask-human"}
+		var attachedID atomic.Int64
+		session := connectedWithActor(t, "alex", policy, func(w http.ResponseWriter, r *http.Request) {
+			path := strings.TrimPrefix(r.URL.Path, "/api/v2")
+			switch {
+			case r.Method == http.MethodGet && path == "/tasks/7":
+				fmt.Fprint(w, `{"id":7,"project_id":3,"identifier":"DEMO-1","labels":[]}`)
+			case r.Method == http.MethodGet && path == "/projects/3/users/search":
+				fmt.Fprint(w, `{"items":[{"id":1,"username":"alex"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+			case r.Method == http.MethodGet && path == "/projects/3":
+				fmt.Fprint(w, `{"id":3,"title":"Demo","identifier":"DEMO"}`)
+			case r.Method == http.MethodGet && path == "/labels":
+				fmt.Fprint(w, `{"items":[{"id":55,"title":"Ask-Human"},{"id":12,"title":"Ask-Human"}],"page":1,"per_page":50,"total":2,"total_pages":1}`)
+			case r.Method == http.MethodGet && path == "/user":
+				fmt.Fprint(w, `{"id":99,"username":"bot","bot_owner_id":1}`)
+			case r.Method == http.MethodPost && path == "/tasks/7/labels":
+				raw, _ := io.ReadAll(r.Body)
+				var payload struct {
+					LabelID int64 `json:"label_id"`
+				}
+				_ = json.Unmarshal(raw, &payload)
+				attachedID.Store(payload.LabelID)
+				fmt.Fprint(w, `{"label_id":12}`)
+			case r.Method == http.MethodPost && path == "/tasks/7/comments":
+				fmt.Fprint(w, `{"id":9}`)
+			default:
+				t.Errorf("unexpected %s %s", r.Method, path)
+				w.WriteHeader(http.StatusNotFound)
+			}
+		})
+		got, failed := callComment(t, session, map[string]any{
+			"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"A", "B"}, "recommended": 1,
+		})
+		if failed || attachedID.Load() != 12 {
+			t.Fatalf("failed=%t attachedID=%d got=%v", failed, attachedID.Load(), got)
+		}
+		lbl := got["label"].(map[string]any)
+		if lbl["id"].(float64) != 12 || lbl["title"] != "Ask-Human" || lbl["created"] != false {
+			t.Errorf("unexpected label: %v", lbl)
+		}
+	})
+
+	t.Run("string options split only on newlines and string recommended works", func(t *testing.T) {
+		policy, err := config.LoadPolicy("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var mu sync.Mutex
+		var stored string
+		session := connectedWithActor(t, "alex", policy, func(w http.ResponseWriter, r *http.Request) {
+			path := strings.TrimPrefix(r.URL.Path, "/api/v2")
+			switch {
+			case r.Method == http.MethodGet && path == "/tasks/7":
+				fmt.Fprint(w, `{"id":7,"project_id":3,"identifier":"DEMO-1","labels":[{"id":9,"title":"needs-answer"}]}`)
+			case r.Method == http.MethodGet && path == "/projects/3/users/search":
+				fmt.Fprint(w, `{"items":[{"id":1,"username":"alex"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+			case r.Method == http.MethodGet && path == "/user":
+				fmt.Fprint(w, `{"id":99,"username":"bot","bot_owner_id":1}`)
+			case r.Method == http.MethodPost && path == "/tasks/7/comments":
+				raw, _ := io.ReadAll(r.Body)
+				var payload struct {
+					Comment string `json:"comment"`
+				}
+				_ = json.Unmarshal(raw, &payload)
+				mu.Lock()
+				stored = payload.Comment
+				mu.Unlock()
+				fmt.Fprint(w, `{"id":19}`)
+			default:
+				t.Errorf("unexpected %s %s", r.Method, path)
+				w.WriteHeader(http.StatusNotFound)
+			}
+		})
+		got, failed := callComment(t, session, map[string]any{
+			"task_id": 7, "kind": "question", "comment": "Which?", "options": "Keep A, fast\nUse B, safe", "recommended": "2",
+		})
+		if failed {
+			t.Fatalf("unexpected error: %v", got)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		want := `<ol><li><p>Keep A, fast</p></li><li><p>Use B, safe</p></li></ol><p>Recommended: 2</p>`
+		if !strings.Contains(stored, want) {
+			t.Errorf("missing %s in %s", want, stored)
+		}
+	})
+
+	t.Run("non-board project allows waiting label outside labels.allowed", func(t *testing.T) {
+		policy, err := config.LoadPolicy("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		policy.Project = "Demo"
+		policy.Labels.Allowed = []string{"bug", "docs"}
+		session := connectedWithActor(t, "alex", policy, func(w http.ResponseWriter, r *http.Request) {
+			path := strings.TrimPrefix(r.URL.Path, "/api/v2")
+			switch {
+			case r.Method == http.MethodGet && path == "/tasks/7":
+				fmt.Fprint(w, `{"id":7,"project_id":4,"identifier":"OTHER-1","labels":[]}`)
+			case r.Method == http.MethodGet && path == "/projects/4/users/search":
+				fmt.Fprint(w, `{"items":[{"id":1,"username":"alex"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+			case r.Method == http.MethodGet && path == "/projects/4":
+				fmt.Fprint(w, `{"id":4,"title":"Other","identifier":"OTHER"}`)
+			case r.Method == http.MethodGet && path == "/labels":
+				fmt.Fprint(w, `{"items":[{"id":9,"title":"needs-answer"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+			case r.Method == http.MethodGet && path == "/user":
+				fmt.Fprint(w, `{"id":99,"username":"bot","bot_owner_id":1}`)
+			case r.Method == http.MethodPost && path == "/tasks/7/labels":
+				fmt.Fprint(w, `{"label_id":9}`)
+			case r.Method == http.MethodPost && path == "/tasks/7/comments":
+				fmt.Fprint(w, `{"id":21}`)
+			default:
+				t.Errorf("unexpected %s %s", r.Method, path)
+				w.WriteHeader(http.StatusNotFound)
+			}
+		})
+		got, failed := callComment(t, session, map[string]any{
+			"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"A", "B"}, "recommended": 1,
+		})
+		if failed || got["mentioned"] != "alex" {
+			t.Fatalf("failed=%t got=%v", failed, got)
+		}
+	})
+
+	t.Run("deadline expiry after attach reports not_sent with failed_step comment", func(t *testing.T) {
+		session := logged(t, map[string]config.Actor{"alex": {Username: "alex", TokenEnv: "VIKUNJA_TOKEN"}}, slog.DiscardHandler, func(w http.ResponseWriter, r *http.Request) {
+			path := strings.TrimPrefix(r.URL.Path, "/api/v2")
+			switch {
+			case r.Method == http.MethodGet && path == "/tasks/7":
+				fmt.Fprint(w, `{"id":7,"project_id":3,"identifier":"DEMO-1","labels":[]}`)
+			case r.Method == http.MethodGet && path == "/projects/3/users/search":
+				fmt.Fprint(w, `{"items":[{"id":1,"username":"alex"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+			case r.Method == http.MethodGet && path == "/labels":
+				fmt.Fprint(w, `{"items":[{"id":9,"title":"needs-answer"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+			case r.Method == http.MethodGet && path == "/user":
+				fmt.Fprint(w, `{"id":99,"username":"bot","bot_owner_id":1}`)
+			case r.Method == http.MethodPost && path == "/tasks/7/labels":
+				time.Sleep(500 * time.Millisecond)
+				fmt.Fprint(w, `{"label_id":9}`)
+			default:
+				t.Errorf("unexpected %s %s", r.Method, path)
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}, func(s *config.Settings) { s.Deadline = 300 * time.Millisecond })
+		got, failed := callComment(t, session, map[string]any{
+			"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"A", "B"}, "recommended": 1,
+		})
+		if !failed || got["failed_step"] != "comment" || got["write"] != "not_sent" || got["task_id"].(float64) != 7 || got["identifier"] != "DEMO-1" {
+			t.Fatalf("expected failed_step=comment/not_sent, got %v", got)
+		}
+	})
+
+	t.Run("unknown and ambiguous people fail before any write", func(t *testing.T) {
+		policy, err := config.LoadPolicy("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			name     string
+			users    string
+			person   string
+			wantCode string
+		}{
+			{"unknown", `{"items":[],"page":1,"per_page":50,"total":0,"total_pages":0}`, "ghost", "not_found"},
+			{"ambiguous", `{"items":[{"id":1,"username":"Alex"},{"id":2,"username":"alex"}],"page":1,"per_page":50,"total":2,"total_pages":1}`, "ALEX", "ambiguous"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				session := connectedWithActor(t, "alex", policy, func(w http.ResponseWriter, r *http.Request) {
+					path := strings.TrimPrefix(r.URL.Path, "/api/v2")
+					switch {
+					case r.Method != http.MethodGet:
+						t.Errorf("unexpected write %s %s", r.Method, path)
+						w.WriteHeader(http.StatusTeapot)
+					case path == "/tasks/7":
+						fmt.Fprint(w, `{"id":7,"project_id":3,"identifier":"DEMO-1","labels":[]}`)
+					case path == "/projects/3/users/search":
+						fmt.Fprint(w, tc.users)
+					default:
+						t.Errorf("unexpected %s %s", r.Method, path)
+						w.WriteHeader(http.StatusNotFound)
+					}
+				})
+				got, failed := callComment(t, session, map[string]any{
+					"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"A", "B"}, "recommended": 1, "person": tc.person,
+				})
+				if !failed || got["code"] != tc.wantCode || got["write"] != "not_sent" {
+					t.Errorf("got %v, want %s/not_sent", got, tc.wantCode)
+				}
+			})
+		}
+	})
 }

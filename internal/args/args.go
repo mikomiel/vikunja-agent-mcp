@@ -172,6 +172,44 @@ func (s *Sentences) UnmarshalJSON(raw []byte) error {
 	return err
 }
 
+// Choices is Sentences that keeps blank entries of a JSON list, so that a blank entry cannot drop
+// out and shift the position of the entries after it.
+type Choices []string
+
+func (c *Choices) UnmarshalJSON(raw []byte) error {
+	inside := jsontext.Value(raw)
+	if inside.Kind() == '"' {
+		var text string
+		if json.Unmarshal(raw, &text) == nil {
+			if parsed := jsontext.Value(strings.TrimSpace(text)); parsed.IsValid() && parsed.Kind() == '[' {
+				inside = parsed
+			}
+		}
+	}
+	if inside.Kind() == '[' {
+		list, err := unboxed(inside)
+		if err != nil {
+			return err
+		}
+		out := make([]string, 0, len(list))
+		for _, one := range list {
+			text, ok := scalar(one, false)
+			if !ok {
+				return fmt.Errorf("every entry must be a text, not %s", one)
+			}
+			out = append(out, text)
+		}
+		*c = out
+		return nil
+	}
+	var sentences Sentences
+	if err := sentences.UnmarshalJSON(raw); err != nil {
+		return err
+	}
+	*c = Choices(sentences)
+	return nil
+}
+
 // Refs is a list of tasks. A string is split at commas and white space.
 type Refs []Ref
 

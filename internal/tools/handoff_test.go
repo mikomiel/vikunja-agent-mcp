@@ -206,7 +206,7 @@ func TestCommentRefusesHalfAHandoff(t *testing.T) {
 	})
 	for want, arguments := range map[string]map[string]any{
 		"next must not be blank": {"kind": "handoff", "next": "#"},
-		"unknown kind":           {"kind": "question"},
+		"unknown kind":           {"kind": "note"},
 		"pass kind=handoff":      {"where": "branch demo"},
 	} {
 		arguments["task_id"], arguments["comment"] = 7, "Done"
