@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/mikomiel/vikunja-agent-mcp/internal/args"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/board"
@@ -78,6 +77,8 @@ type commentSummary struct {
 	// These two are only there when a handoff was found.
 	Newer   *int     `json:"newer,omitzero"`
 	Handoff *handoff `json:"handoff,omitzero"`
+	// Question is only there when the waiting label is on the task and a question comment was found.
+	Question *question `json:"question,omitempty"`
 }
 
 type handoff struct {
@@ -168,11 +169,12 @@ func summarize(ctx context.Context, s *board.Session, task vikunja.Task, unread 
 		}
 		shown, newer := showComment(one), len(rows)-1-i
 		result.Newer = &newer
-		result.Handoff = &handoff{ID: shown.ID, Author: shown.Author, Created: shown.Created, Text: shown.Comment}
-		if utf8.RuneCountInString(shown.Comment) > maxHandoff {
-			result.Handoff.Text, result.Handoff.Truncated = string([]rune(shown.Comment)[:maxHandoff]), true
-		}
+		capped, cut := cutRunes(shown.Comment, maxHandoff)
+		result.Handoff = &handoff{ID: shown.ID, Author: shown.Author, Created: shown.Created, Text: capped, Truncated: cut}
 		break
+	}
+	if board.HasLabel(board.Titles(task.Labels), s.Policy.Labels.Waiting) {
+		result.Question = openQuestion(rows)
 	}
 	return result
 }

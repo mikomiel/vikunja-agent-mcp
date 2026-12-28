@@ -1,0 +1,249 @@
+{
+  "cases": [
+    {
+      "name": "a waiting task is left out of ready lists even in Doing or while blocked",
+      "config": ["[lanes]", "blocking = [\"On hold\"]"],
+      "board": {
+        "lanes": ["On hold"],
+        "tasks": [
+          {"title": "Blocker"},
+          {"title": "Wait ready", "labels": ["needs-answer"]},
+          {"title": "Wait doing", "lane": "Doing", "labels": ["needs-answer"]},
+          {"title": "Wait blocked", "labels": ["needs-answer"], "relations": {"blocked": ["Blocker"]}},
+          {"title": "Wait bug", "labels": ["bug", "needs-answer"]},
+          {"title": "Wait hold", "lane": "On hold", "labels": ["needs-answer"]}
+        ]
+      },
+      "steps": [
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"project": "Demo", "ready_only": true},
+          "expect": {
+            "count": 1,
+            "tasks": [{"identifier": "DEMO-1"}],
+            "skipped_blocked": [
+              {"identifier": "DEMO-2", "reason": {"$contains": "waits for a person"}},
+              {"identifier": "DEMO-3", "lane": "Doing", "reason": {"$contains": "waits for a person"}},
+              {"identifier": "DEMO-4", "blocked_by": ["DEMO-1"], "reason": {"$contains": "waits for a person"}},
+              {"identifier": "DEMO-5", "reason": {"$contains": "waits for a person"}},
+              {"identifier": "DEMO-6", "lane": "On hold", "reason": {"$contains": "waits for a person"}}
+            ]
+          }
+        },
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"project": "Demo", "label": "needs-answer", "ready_only": true},
+          "expect": {"count": 0, "skipped_blocked": {"$length": 5}}
+        },
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"project": "Demo", "label": "needs-answer"},
+          "expect": {"count": 5}
+        },
+        {
+          "tool": "vikunja_list_bugs",
+          "args": {"project": "Demo"},
+          "expect": {
+            "count": 0,
+            "skipped_total": 1,
+            "skipped_blocked": [{"identifier": "DEMO-5", "reason": {"$contains": "needs-answer"}}]
+          }
+        }
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "a custom waiting label is used in ready_only and get_task",
+      "config": ["[labels]", "waiting = \"ask-human\""],
+      "board": {
+        "tasks": [
+          {
+            "title": "Needs decision",
+            "labels": ["ask-human"],
+            "comments": ["<h3>Question</h3><p>Which path?</p><ol><li><p>A</p></li><li><p>B</p></li></ol><p>Recommended: 1</p>"]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"project": "Demo", "ready_only": true},
+          "expect": {
+            "count": 0,
+            "skipped_blocked": [{"identifier": "DEMO-1", "reason": {"$contains": "ask-human"}}]
+          }
+        },
+        {
+          "tool": "vikunja_get_task",
+          "args": {"task_id": "DEMO-1"},
+          "expect": {
+            "comments": {
+              "total": 1,
+              "question": {
+                "text": {"$contains": "Which path?"},
+                "after": [],
+                "truncated": false
+              }
+            }
+          }
+        }
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "get_task shows an open question and comments after it only while the waiting label is present",
+      "board": {
+        "tasks": [
+          {
+            "title": "Decision",
+            "comments": [
+              "<h3>Question</h3><p>Use A or B?</p><ol><li><p>A</p></li><li><p>B</p></li></ol><p>Recommended: 1</p>"
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "tool": "vikunja_get_task",
+          "args": {"task_id": "DEMO-1"},
+          "expect": {"comments": {"total": 1, "question": {"$absent": true}}}
+        },
+        {"tool": "vikunja_manage_labels", "args": {"action": "attach", "task_id": "DEMO-1", "labels": ["needs-answer"]}},
+        {"api": ["POST", "/tasks/${DEMO-1}/comments", {"comment": "<p>Pick B</p>"}]},
+        {
+          "tool": "vikunja_get_task",
+          "args": {"task_id": "DEMO-1"},
+          "expect": {
+            "comments": {
+              "total": 2,
+              "question": {
+                "author": {"username": "${me}"},
+                "created": {"$any": true},
+                "text": {"$contains": "Use A or B?"},
+                "after": [{"author": {"username": "${me}"}, "created": {"$any": true}, "text": "Pick B"}],
+                "truncated": false
+              }
+            }
+          }
+        },
+        {"tool": "vikunja_manage_labels", "args": {"action": "detach", "task_id": "DEMO-1", "labels": ["needs-answer"]}},
+        {
+          "tool": "vikunja_get_task",
+          "args": {"task_id": "DEMO-1"},
+          "expect": {"comments": {"total": 2, "question": {"$absent": true}}}
+        }
+      ]
+    },
+    {
+      "name": "a claim on a waiting task stays with its holder and refuses new claims and takeovers",
+      "board": {
+        "tasks": [
+          {
+            "title": "Blocked on human",
+            "comments": [
+              "<h3>Question</h3><p>Approve option 1?</p><ol><li><p>Yes</p></li><li><p>No</p></li></ol><p>Recommended: 1</p>"
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "demo-agent"}, "save": "mine"},
+        {"tool": "vikunja_manage_labels", "args": {"action": "attach", "task_id": "DEMO-1", "labels": ["needs-answer"]}},
+        {
+          "tool": "vikunja_get_task",
+          "args": {"task_id": "DEMO-1"},
+          "expect": {
+            "comments": {
+              "claim": {"worker": "demo-agent", "account": "${account}"},
+              "question": {"text": {"$contains": "Approve option 1?"}}
+            }
+          }
+        },
+        {
+          "tool": "vikunja_claim_task",
+          "args": {"task_id": "DEMO-1", "worker": "second-agent"},
+          "error": ["demo-agent"],
+          "expect": {"code": "conflict", "write": "not_sent", "held_by": {"worker": "demo-agent"}}
+        },
+        {
+          "tool": "vikunja_claim_task",
+          "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true},
+          "error": ["waits for a person"],
+          "expect": {"code": "refused", "write": "not_sent", "held_by": {"worker": "demo-agent"}}
+        },
+        {
+          "tool": "vikunja_claim_task",
+          "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}"},
+          "expect": {"claim": {"worker": "demo-agent"}}
+        },
+        {
+          "tool": "vikunja_claim_task",
+          "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "release": true},
+          "expect": {"released": true, "task": {"lane": "To-Do"}}
+        },
+        {
+          "tool": "vikunja_claim_task",
+          "args": {"task_id": "DEMO-1", "worker": "second-agent"},
+          "error": ["waits for a person"],
+          "expect": {"code": "refused", "write": "not_sent"}
+        }
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "To-Do", "assignees": [], "labels": ["needs-answer"]}}}
+    },
+    {
+      "name": "a quiet waiting task refuses a takeover even after quiet_after",
+      "board": {
+        "tasks": [
+          {
+            "title": "Quiet wait",
+            "lane": "Doing",
+            "assignees": ["${me}"],
+            "labels": ["needs-answer"],
+            "comments": [
+              "<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>",
+              "<h3>Question</h3><p>Proceed?</p><ol><li><p>Yes</p></li><li><p>No</p></li></ol><p>Recommended: 1</p>"
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {"later": 86401},
+        {
+          "tool": "vikunja_claim_task",
+          "args": {"task_id": "DEMO-1", "worker": "second-agent"},
+          "error": ["demo-agent"],
+          "expect": {"code": "conflict", "write": "not_sent", "held_by": {"worker": "demo-agent"}}
+        },
+        {
+          "tool": "vikunja_claim_task",
+          "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true},
+          "error": ["waits for a person"],
+          "expect": {"code": "refused", "write": "not_sent", "held_by": {"worker": "demo-agent"}}
+        }
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "a quiet waiting task in Doing without a claim refuses takeover",
+      "board": {
+        "tasks": [
+          {
+            "title": "Unclaimed wait",
+            "lane": "Doing",
+            "labels": ["needs-answer"]
+          }
+        ]
+      },
+      "steps": [
+        {"later": 86401},
+        {
+          "tool": "vikunja_claim_task",
+          "args": {"task_id": "DEMO-1", "worker": "second-agent", "take_over": true},
+          "error": ["waits for a person"],
+          "expect": {"code": "refused", "write": "not_sent"}
+        }
+      ],
+      "after": "unchanged"
+    }
+  ]
+}
