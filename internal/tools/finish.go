@@ -9,6 +9,7 @@ import (
 
 	"github.com/mikomiel/vikunja-agent-mcp/internal/args"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/board"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/richtext"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
 )
 
@@ -23,6 +24,7 @@ type completeTaskArgs struct {
 type completeTaskResult struct {
 	CommentID int64   `json:"comment_id,omitzero"`
 	PR        string  `json:"pr,omitempty"`
+	Note      string  `json:"note,omitempty"`
 	Task      taskRow `json:"task"`
 }
 
@@ -50,52 +52,146 @@ func runCompleteTask(ctx context.Context, s *board.Session, in completeTaskArgs)
 		}
 		result.PR, evidence = pr, append(evidence, "PR: "+pr)
 	}
+	if bool(in.Done) && s.Policy.Closing.RequireEvidence && len(evidence) == 0 {
+		return result, board.Fail(board.Refused, "CLOSING_EVIDENCE_REQUIRED: cannot close task because closing.require_evidence is enabled. "+
+			"Provide a non-blank comment or pr")
+	}
 	current, leave, err := s.TaskInTurn(ctx, in.TaskID)
 	if err != nil {
 		return result, err
 	}
 	defer leave()
-	if in.Done && !in.Force {
-		if err := checkSubtasks(ctx, s, current, "Finish or unlink them first, or pass force=true"); err != nil {
+	var reviewLane *board.Lane
+	if in.Done {
+		if review := s.Policy.Closing.ReviewLane; review != "" && current.Done {
+			return result, board.Fail(board.Refused, "CLOSING_ALREADY_DONE: %s is already done; moving it to closing.review_lane %q would reopen it. Pass done=false to reopen it",
+				current.Identifier, review)
+		}
+		if err := checkChecklist(s, current, "Tick them with vikunja_check_item first"); err != nil {
+			return result, err
+		}
+		if !in.Force {
+			if err := checkSubtasks(ctx, s, current, "Finish or unlink them first, or pass force=true"); err != nil {
+				return result, err
+			}
+		}
+		if reviewLane, err = reviewLaneFor(ctx, s, current.ProjectID); err != nil {
 			return result, err
 		}
 	}
-	result.CommentID, result.Task, err = setDone(ctx, s, current, bool(in.Done), strings.Join(evidence, "\n\n"))
+	result.CommentID, result.Task, result.Note, err = setDoneOrReview(ctx, s, current, bool(in.Done), reviewLane, strings.Join(evidence, "\n\n"))
 	return result, err
 }
 
-// setDone closes a task or opens it again, after it wrote the reason as a comment. The caller has the
-// turn of the task. An error also names what the call has made before.
-func setDone(ctx context.Context, s *board.Session, current vikunja.Task, done bool, reason string, made ...string,
-) (commentID int64, shown taskRow, err error) {
+// setDoneOrReview closes a task, opens it again, or moves it to reviewLane instead of setting done,
+// after it wrote the reason as a comment. The caller has the turn of the task. An error also names
+// what the call has made before.
+func setDoneOrReview(ctx context.Context, s *board.Session, current vikunja.Task, done bool, reviewLane *board.Lane, reason string, made ...string,
+) (commentID int64, shown taskRow, note string, err error) {
 	step := "comment"
 	s.Step() // The caller can have made a relation.
 	defer func() { err = withComment(commentID, stopped(current, step, made, err)) }()
 	if reason != "" {
 		if commentID, err = s.Comment(ctx, current.ID, reason); err != nil {
-			return 0, taskRow{}, err
+			return 0, taskRow{}, "", err
 		}
 		made = append(made, step)
 	}
-	step = "done"
-	s.Step()
-	if err := s.Write(ctx, vikunja.PatchTask.With(current.ID), changes{Done: &done}, nil); err != nil {
-		return commentID, taskRow{}, err
+	if reviewLane != nil {
+		step = "lane"
+		s.Step()
+		if err = s.Move(ctx, current.ID, *reviewLane); err != nil {
+			return commentID, taskRow{}, "", err
+		}
+		made = append(made, "lane "+reviewLane.Title)
+		note = fmt.Sprintf("Moved to %s for a person to close; done was not set.", reviewLane.Title)
+	} else {
+		step = "done"
+		s.Step()
+		if err = s.Write(ctx, vikunja.PatchTask.With(current.ID), changes{Done: &done}, nil); err != nil {
+			return commentID, taskRow{}, "", err
+		}
+		made = append(made, fmt.Sprintf("done=%t", done))
 	}
-	made = append(made, fmt.Sprintf("done=%t", done))
 	step = "read"
 	s.Step()
 	changed, err := s.TaskByID(ctx, current.ID)
-	return commentID, confirm(s, changed), err
+	return commentID, confirm(s, changed), note, err
 }
 
-// checkClosing refuses a lane that would close a task before the tasks below it.
+// checkClosing refuses a lane that would close a task before closing rules or open subtasks allow it.
 func checkClosing(ctx context.Context, s *board.Session, current vikunja.Task, lane board.Lane) error {
 	if !lane.Closes || current.Done {
 		return nil
 	}
+	if review := s.Policy.Closing.ReviewLane; review != "" {
+		return board.Fail(board.Refused, "CLOSING_REVIEW_REQUIRED: %s cannot be moved to %s because closing.review_lane is set to %q. "+
+			"A person closes tasks: move finished work to %q, or use vikunja_complete_task or vikunja_resolve_bug",
+			current.Identifier, lane.Title, review, review)
+	}
+	if s.Policy.Closing.RequireEvidence {
+		return board.Fail(board.Refused, "CLOSING_EVIDENCE_REQUIRED: %s cannot be moved to %s because closing.require_evidence is enabled. "+
+			"Use vikunja_complete_task or vikunja_resolve_bug with a comment or pull request",
+			current.Identifier, lane.Title)
+	}
+	if err := checkChecklist(s, current, fmt.Sprintf("The lane %s closes the task: tick them with vikunja_check_item first", lane.Title)); err != nil {
+		return err
+	}
 	return checkSubtasks(ctx, s, current, fmt.Sprintf("The lane %s closes the task: finish or unlink them first, "+
 		"or use vikunja_complete_task with force=true", lane.Title))
+}
+
+// checkChecklist refuses to close a task whose description has unchecked checklist items when
+// closing.require_checklist is enabled.
+func checkChecklist(s *board.Session, current vikunja.Task, advice string) error {
+	if !s.Policy.Closing.RequireChecklist {
+		return nil
+	}
+	open := 0
+	for _, item := range richtext.Checklist(current.Description) {
+		if !item.Checked {
+			open++
+		}
+	}
+	if open == 0 {
+		return nil
+	}
+	noun, verb := "items", "remain"
+	if open == 1 {
+		noun, verb = "item", "remains"
+	}
+	return board.Fail(board.Refused, "CLOSING_CHECKLIST_OPEN: %s cannot be closed because closing.require_checklist is enabled "+
+		"and %d checklist %s %s open. %s", current.Identifier, open, noun, verb, advice)
+}
+
+// reviewLaneFor resolves closing.review_lane before the first write. It refuses if the project has
+// no kanban view, lacks the lane, or maps it to the closing lane.
+func reviewLaneFor(ctx context.Context, s *board.Session, projectID int64) (*board.Lane, error) {
+	review := s.Policy.Closing.ReviewLane
+	if review == "" {
+		return nil, nil
+	}
+	lane, err := s.PolicyLane(ctx, projectID, review)
+	if err != nil {
+		switch codeOf(err) {
+		case board.NotFound:
+			return nil, board.Fail(board.Refused, "CLOSING_REVIEW_LANE_MISSING: closing.review_lane %q is not available on project %d: %s",
+				review, projectID, err)
+		case board.Ambiguous:
+			return nil, board.Fail(board.Ambiguous, "CLOSING_REVIEW_LANE_AMBIGUOUS: closing.review_lane %q is ambiguous on project %d: %s",
+				review, projectID, err)
+		}
+		return nil, err
+	}
+	if lane.Closes {
+		return nil, board.Fail(board.Refused, "CLOSING_REVIEW_LANE_INVALID: closing.review_lane %q is the closing lane of project %d; choose a non-closing lane",
+			review, projectID)
+	}
+	if s.LanePriority(lane) != 0 {
+		return nil, board.Fail(board.Refused, "CLOSING_REVIEW_LANE_INVALID: closing.review_lane %q is a severity lane on project %d; choose a non-severity lane",
+			review, projectID)
+	}
+	return &lane, nil
 }
 
 // checkSubtasks refuses to close a task before the tasks below it. The refusal ends with advice.

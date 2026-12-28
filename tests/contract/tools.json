@@ -257,7 +257,8 @@
         "actor": "string",
         "task": "Task",
         "comment_id": "integer",
-        "pr": "string"
+        "pr": "string",
+        "note": "string"
       }
     },
     "vikunja_check_item": {
@@ -525,6 +526,7 @@
         "comment_id": "integer",
         "relations": "Relation[]",
         "pr": "string or null",
+        "note": "string",
         "task": "Task"
       }
     }

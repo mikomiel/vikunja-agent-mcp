@@ -1,0 +1,75 @@
+{
+  "about": "Optional [closing] rules enforced before the first write across all closing tools.",
+  "cases": [
+    {
+      "name": "require_evidence refuses closing without comment or pr across all closing tools",
+      "config": ["[closing]", "require_evidence = true"],
+      "board": {"tasks": [{"title": "One"}, {"title": "Two"}, {"title": "Three"}, {"title": "Bug", "labels": ["bug"]}]},
+      "steps": [
+        {"tool": "vikunja_complete_task", "args": {"task_id": "DEMO-1"}, "error": ["closing.require_evidence"], "expect": {"code": "refused", "write": "not_sent"}},
+        {"tool": "vikunja_complete_task", "args": {"task_id": "DEMO-1", "comment": "   ", "force": true}, "error": ["closing.require_evidence"], "expect": {"code": "refused", "write": "not_sent"}},
+        {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-4", "resolution": "   "}, "error": ["closing.require_evidence"], "expect": {"code": "refused", "write": "not_sent"}},
+        {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "Done", "comment": "Done"}, "error": ["closing.require_evidence", "vikunja_complete_task"], "expect": {"code": "refused", "write": "not_sent"}},
+        {"tool": "vikunja_update_task", "args": {"task_id": ["DEMO-1", "DEMO-2"], "lane": "Done"}, "error": ["no task was changed", "closing.require_evidence"], "expect": {"code": "refused", "write": "not_sent"}}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "require_evidence allows complete with comment or pr and reopening without them",
+      "config": ["[closing]", "require_evidence = true"],
+      "board": {"tasks": [{"title": "One"}, {"title": "Two"}, {"title": "Three", "done": true}]},
+      "steps": [
+        {"tool": "vikunja_complete_task", "args": {"task_id": "DEMO-1", "comment": "Merged"}, "expect": {"task": {"done": true}}},
+        {"tool": "vikunja_complete_task", "args": {"task_id": "DEMO-2", "pr": "example/widget#4"}, "expect": {"pr": "example/widget#4", "task": {"done": true}}},
+        {"tool": "vikunja_complete_task", "args": {"task_id": "DEMO-3", "done": false}, "expect": {"task": {"done": false}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"done": true}, "DEMO-2": {"done": true}, "DEMO-3": {"done": false}}}
+    },
+    {
+      "name": "require_checklist refuses open items and exempts non-fixed bug resolutions",
+      "config": ["[closing]", "require_checklist = true"],
+      "board": {"tasks": [
+        {"title": "Clean", "description": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"true\"><p>Done</p></li></ul>"},
+        {"title": "Open", "description": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"false\"><p>Todo</p></li></ul>"},
+        {"title": "Bug fixed", "labels": ["bug"], "description": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"false\"><p>Fix</p></li></ul>"},
+        {"title": "Bug dup", "labels": ["bug"], "description": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"false\"><p>Fix</p></li></ul>"}
+      ]},
+      "steps": [
+        {"tool": "vikunja_complete_task", "args": {"task_id": "DEMO-2", "comment": "Done", "force": true}, "error": ["closing.require_checklist", "1 checklist item"], "expect": {"code": "refused", "write": "not_sent"}},
+        {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-3", "resolution": "Patched"}, "error": ["closing.require_checklist"], "expect": {"code": "refused", "write": "not_sent"}},
+        {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-2", "lane": "Done"}, "error": ["closing.require_checklist"], "expect": {"code": "refused", "write": "not_sent"}},
+        {"tool": "vikunja_update_task", "args": {"task_id": ["DEMO-1", "DEMO-2"], "lane": "Done"}, "error": ["no task was changed", "DEMO-2", "closing.require_checklist"], "expect": {"code": "refused", "write": "not_sent"}},
+        {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-4", "resolution": "Duplicate", "resolution_kind": "duplicate", "duplicate_of": "DEMO-3"}, "expect": {"task": {"done": true}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"done": false}, "DEMO-2": {"done": false}, "DEMO-3": {"done": false}, "DEMO-4": {"done": true, "relations": {"duplicateof": ["DEMO-3"]}}}}
+    },
+    {
+      "name": "review_lane moves completed tasks and resolved bugs to review and refuses direct closes",
+      "config": ["[lanes]", "blocking = ['Review']", "[closing]", "review_lane = 'Review'"],
+      "board": {"lanes": ["Review"], "tasks": [{"title": "Task"}, {"title": "Bug", "labels": ["bug"]}, {"title": "Other"}, {"title": "Closed", "done": true}]},
+      "steps": [
+        {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "Done"}, "error": ["closing.review_lane", "Review"], "expect": {"code": "refused", "write": "not_sent"}},
+        {"tool": "vikunja_update_task", "args": {"task_id": ["DEMO-1", "DEMO-3"], "lane": "Done"}, "error": ["no task was changed", "closing.review_lane"], "expect": {"code": "refused", "write": "not_sent"}},
+        {"tool": "vikunja_complete_task", "args": {"task_id": "DEMO-1", "comment": "Ready for review"}, "expect": {"note": {"$contains": "Review"}, "task": {"done": false, "lane": "Review"}}},
+        {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-2", "resolution": "Fixed in patch", "pr": "example/widget#9"}, "expect": {"note": {"$contains": "Review"}, "pr": "example/widget#9", "task": {"done": false, "lane": "Review"}}},
+        {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-4", "lane": "Done"}, "expect": {"lane": "Done", "task": {"done": true}}}
+      ],
+      "after": {"tasks": {
+        "DEMO-1": {"done": false, "lane": "Review", "comments": {"$exact": ["<p>Ready for review</p>"]}},
+        "DEMO-2": {"done": false, "lane": "Review", "comments": {"$exact": ["<p>Resolved (fixed): Fixed in patch<br>PR: example/widget#9</p>"]}},
+        "DEMO-3": {"done": false},
+        "DEMO-4": {"done": true, "lane": "Done"}
+      }}
+    },
+    {
+      "name": "review_lane refuses before writing when the lane is missing on the project",
+      "config": ["[closing]", "review_lane = 'Review'"],
+      "board": {"tasks": [{"title": "Task"}, {"title": "Bug", "labels": ["bug"]}, {"title": "Target", "labels": ["bug"]}]},
+      "steps": [
+        {"tool": "vikunja_complete_task", "args": {"task_id": "DEMO-1", "comment": "Ready"}, "error": ["CLOSING_REVIEW_LANE_MISSING", "Review"], "expect": {"code": "refused", "write": "not_sent"}},
+        {"tool": "vikunja_resolve_bug", "args": {"task_id": "DEMO-2", "resolution": "Dup", "resolution_kind": "duplicate", "duplicate_of": "DEMO-3"}, "error": ["CLOSING_REVIEW_LANE_MISSING", "Review"], "expect": {"code": "refused", "write": "not_sent"}}
+      ],
+      "after": "unchanged"
+    }
+  ]
+}
