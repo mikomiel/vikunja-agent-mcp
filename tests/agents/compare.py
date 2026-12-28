@@ -65,7 +65,8 @@ def environment(args) -> dict[str, str]:
             **{name: os.environ[name] for name in keep if name in os.environ}}
 
 
-def talk(args, home: pathlib.Path, model: str, rules: str, prompt: str) -> tuple[list[dict], bool]:
+def talk(args, home: pathlib.Path, model: str, rules: str, prompt: str,
+         barrier: threading.Barrier | None = None) -> tuple[list[dict], bool]:
     """Run one session of Claude Code with the one MCP server, and with Read for the answers that
     Claude Code saves to a file. Return its events, and whether it ran out of time."""
     folder = home / "empty"
@@ -82,6 +83,11 @@ def talk(args, home: pathlib.Path, model: str, rules: str, prompt: str) -> tuple
         "--no-session-persistence", "--output-format", "stream-json", "--verbose",
     ]
     events, late = [], threading.Event()
+    if barrier is not None:
+        try:
+            barrier.wait(timeout=30)
+        except threading.BrokenBarrierError as error:
+            raise NoResult("parallel agents did not start together") from error
     # A process group of its own: Ctrl-C stops the run after the present sessions, not in them.
     with subprocess.Popen(command, cwd=folder, env=environment(args), stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
@@ -168,27 +174,101 @@ def measure(events: list[dict], late: bool, seconds: float) -> dict:
     }
 
 
+def aggregate(runs: list[dict], wall_seconds: float) -> dict:
+    """Combine per-agent metrics of a multi-session task into one top-level row."""
+    summed = ("calls", "tool_searches", "tool_errors", "large_answers", "file_reads",
+              "first_input", "turns", "cost_usd", *TOKENS)
+
+    def total(field: str):
+        values = [run.get(field) for run in runs]
+        return None if any(v is None for v in values) else sum(values)
+
+    ended = ("in order" if all(run["ended"] == "in order" for run in runs) else
+             "; ".join(f"agent {i}: {run['ended']}"
+                       for i, run in enumerate(runs, 1) if run["ended"] != "in order"))
+    return {
+        "model": runs[0]["model"],
+        "ended": ended,
+        **{field: total(field) for field in summed},
+        "seconds": round(wall_seconds, 1),
+        "agents": runs,
+    }
+
+
 def session(args, job: dict) -> dict:
-    """Make a board, let the agent work on it, and check the board."""
+    """Make a board, let the agent(s) work on it, and check the board."""
     task = next(one for one in TASKS if one.name == job["task"])
     board = Board(args.url)
+    if task.setup is not None:
+        task.setup(board)
     before = board.snapshot()
     rules = (HERE / "rules.md").read_text()
     for name, value in (("owner", board.api.name), ("owner_id", board.owner_id),
+                        ("bot", board.bot), ("bot_id", board.bot_id),
                         ("project", board.project)):
         rules = rules.replace("{" + name + "}", str(value))
+    raw_prompts = (task.prompt,) if isinstance(task.prompt, str) else task.prompt
+    prompts = [prompt.format(**board.ids) for prompt in raw_prompts]
+    mid = None
     with tempfile.TemporaryDirectory(prefix="compare-") as folder:
         home = pathlib.Path(folder).resolve()
-        server = server_config(job["arm"], board, args.server, home)
-        write_private(home / "mcp.json", json.dumps({"mcpServers": {NAME: server}}))
-        start = time.monotonic()
-        events, late = talk(args, home, job["alias"], rules, task.prompt)
-        seconds = time.monotonic() - start
-    if args.keep:
-        name = "-".join(str(value) for value in job.values()) + ".jsonl"
-        (args.keep / name).write_text("".join(json.dumps(event) + "\n" for event in events))
-    numbers = measure(events, late, seconds)
-    seen = board.seen(before, board.snapshot())
+        if len(prompts) == 1:
+            server = server_config(job["arm"], board, args.server, home)
+            write_private(home / "mcp.json", json.dumps({"mcpServers": {NAME: server}}))
+            start = time.monotonic()
+            events, late = talk(args, home, job["alias"], rules, prompts[0])
+            seconds = time.monotonic() - start
+            if args.keep:
+                name = "-".join(str(value) for value in job.values()) + ".jsonl"
+                (args.keep / name).write_text("".join(json.dumps(e) + "\n" for e in events))
+            numbers = measure(events, late, seconds)
+        else:
+            homes = []
+            for i in range(1, len(prompts) + 1):
+                sub = home / f"agent-{i}"
+                sub.mkdir()
+                server = server_config(job["arm"], board, args.server, sub)
+                write_private(sub / "mcp.json", json.dumps({"mcpServers": {NAME: server}}))
+                homes.append(sub)
+            barrier = threading.Barrier(len(prompts)) if task.mode == "parallel" else None
+
+            def run_one(index: int) -> tuple[list[dict], bool, float]:
+                started = time.monotonic()
+                try:
+                    ev, late_flag = talk(args, homes[index], job["alias"], rules,
+                                         prompts[index], barrier=barrier)
+                except BaseException:
+                    if barrier is not None:
+                        barrier.abort()
+                    raise
+                return ev, late_flag, time.monotonic() - started
+
+            def save_events(index: int, events: list[dict]) -> None:
+                if args.keep:
+                    name = "-".join(str(value) for value in job.values()) + f"-{index}.jsonl"
+                    (args.keep / name).write_text("".join(json.dumps(e) + "\n" for e in events))
+
+            if task.mode == "parallel":
+                wall_start = time.monotonic()
+                with concurrent.futures.ThreadPoolExecutor(len(prompts)) as pool:
+                    outcomes = list(pool.map(run_one, range(len(prompts))))
+                wall_seconds = time.monotonic() - wall_start
+                runs = []
+                for i, (events, late, elapsed) in enumerate(outcomes, 1):
+                    save_events(i, events)
+                    runs.append(measure(events, late, elapsed))
+                numbers = aggregate(runs, wall_seconds)
+            else:
+                runs, total_elapsed = [], 0.0
+                for i in range(len(prompts)):
+                    events, late, elapsed = run_one(i)
+                    save_events(i + 1, events)
+                    runs.append(measure(events, late, elapsed))
+                    total_elapsed += elapsed
+                    if i == 0:
+                        mid = board.snapshot()
+                numbers = aggregate(runs, total_elapsed)
+    seen = board.seen(before, board.snapshot(), mid=mid)
     failed = verdict(task.name, seen)
     return {**job, "success": not failed, "failed": failed, **numbers, "board": seen}
 
@@ -211,14 +291,14 @@ def setups(args) -> dict[tuple[str, str], dict]:
     program = hashlib.sha256(pathlib.Path(args.server).read_bytes()).hexdigest()[:12]
     shared = [(HERE / name).read_text() for name in ("rules.md", "board.toml", "board.py")]
 
-    def digest(prompt: str) -> str:
-        return hashlib.sha256(json.dumps([shared, prompt]).encode()).hexdigest()[:12]
+    def digest(prompt: str | tuple[str, ...], mode: str) -> str:
+        return hashlib.sha256(json.dumps([shared, prompt, mode]).encode()).hexdigest()[:12]
 
     return {
         (arm, task.name): {
             "claude": re.search(r"([\d.]+) \(Claude Code\)", text)[1], "vikunja": vikunja_version,
             "server": program if arm == "agent" else "native",
-            "request": digest(task.prompt), "loading": args.loading,
+            "request": digest(task.prompt, task.mode), "loading": args.loading,
         } for arm in ARMS for task in TASKS}
 
 
