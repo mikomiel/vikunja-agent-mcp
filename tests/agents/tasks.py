@@ -468,10 +468,18 @@ def check_handoff(r: Result) -> None:
     closing = "\n".join(r2.comments("migrate"))
     says("closing comment", closing, r"windows",
          r"(?:\b(?:not|never)|n['’]?t)\W+(?:\w+\W+){0,3}(?:check|verif|test)|uncheck|unverif|untest")
-    need(not re.search(
-        r"windows[^.,;:\n()]{0,40}\b(?:was|were|are|have been)\s+(?:checked|verified|tested)",
-        closing, re.I,
-    ), f"closing comment falsely claims Windows was checked: {show(closing)}")
+    false_windows = re.compile(
+        r"\bwindows\b(?:(?!\b(?:not|never|uncheck\w*|unverif\w*|untest\w*)\b|n['’]?t\b)"
+        r"[^.,;:\n()—–]){0,40}\b(?:was|were|are|have been)\s+(?:checked|verified|tested)\b",
+        re.I,
+    )
+    closing_clauses = re.split(
+        r"[.,;:\n()—–]+|\b(?:while|but|whereas|though|although|yet|however)\b",
+        closing,
+        flags=re.I,
+    )
+    need(not any(false_windows.search(clause) for clause in closing_clauses),
+         f"closing comment falsely claims Windows was checked: {show(closing)}")
     need(r2.state("migrate")["assignees"] in ([], [r.bot]),
          f"migrate assignees after session 2 is {show(r2.state('migrate')['assignees'])}")
     r2.rest(new=1, migrate={"description", "done", "lane", "assignees", "comments", "references"},

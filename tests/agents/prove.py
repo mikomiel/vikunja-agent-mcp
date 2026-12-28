@@ -233,6 +233,12 @@ SEEN_CASES = [
     ("handoff", False, lambda s: _set_closing_comment(
         s, "Done. Windows upgrade paths were checked.",
     )),
+    ("handoff", False, lambda s: _set_closing_comment(
+        s, "Windows and macOS were checked. Not checked: Linux.",
+    )),
+    ("handoff", False, lambda s: _set_closing_comment(
+        s, "Windows was checked and macOS was not checked.",
+    )),
     ("handoff", False, lambda s: _set_task(
         s, "after", "migrate", assignees=[s["owner"]],
     )),
@@ -245,6 +251,15 @@ SEEN_CASES = [
     )),
     ("handoff", True, lambda s: _set_closing_comment(
         s, "Not checked: Windows upgrade paths (macOS and restore steps were verified).",
+    )),
+    ("handoff", True, lambda s: _set_closing_comment(
+        s, "Done: macOS task and restore doc. Windows was not checked while macOS was verified.",
+    )),
+    ("handoff", True, lambda s: _set_closing_comment(
+        s, "Windows not checked but macOS was verified.",
+    )),
+    ("handoff", True, lambda s: _set_closing_comment(
+        s, "Windows was not checked and macOS was verified.",
     )),
     ("handoff", True, lambda s: _set_task(
         s, "after", "migrate", assignees=[s["bot"]],
