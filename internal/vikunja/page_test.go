@@ -3,8 +3,10 @@ package vikunja_test
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -65,6 +67,55 @@ func TestSmallerPagesWhenOneIsTooLarge(t *testing.T) {
 			}
 			if _, err := vikunja.ReadAll[vikunja.Label](t.Context(), call, vikunja.ListLabels, nil); (err == nil) != one.whole {
 				t.Errorf("reading all of it gives %v", err)
+			}
+		})
+	}
+}
+
+func TestReadMostOf(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		total, perPage int
+		most           int
+		wantSize       int
+		wantRows       int
+		wantWhole      bool
+	}{
+		{"custom 37", 104, 37, 50, 37, 104, true},
+		{"custom 29", 104, 29, 50, 29, 104, true},
+		{"zero clamped to PerPage", 60, 0, 50, vikunja.PerPage, 60, true},
+		{"negative clamped to PerPage", 60, -5, 50, vikunja.PerPage, 60, true},
+		{"above PerPage clamped", 60, 100, 50, vikunja.PerPage, 60, true},
+		{"too large shrinks odd page size", 80, 37, 10, 37, 80, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tooLarge := strings.Repeat(" ", 5<<20+1)
+			var mu sync.Mutex
+			var firstSize int
+			var sizes []int
+			call := served(t, 20*time.Second, func(w http.ResponseWriter, r *http.Request) {
+				page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+				size, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
+				mu.Lock()
+				if firstSize == 0 {
+					firstSize = size
+				}
+				sizes = append(sizes, size)
+				mu.Unlock()
+				if size > tc.most && (tc.perPage != 37 || page > 1) {
+					answer(w, 200, tooLarge)
+					return
+				}
+				answer(w, 200, listPage(page, size, tc.total))
+			})
+			rows, whole, err := vikunja.ReadMostOf[vikunja.Label](t.Context(), call, vikunja.ListLabels, nil, tc.perPage)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil || whole != tc.wantWhole || len(rows) != tc.wantRows || firstSize != tc.wantSize {
+				t.Fatalf("got len=%d whole=%t firstSize=%d err=%v (sizes=%v)", len(rows), whole, firstSize, err, sizes)
+			}
+			if tc.most < tc.wantSize && !slices.Contains(sizes, 1) {
+				t.Fatalf("expected shrink to 1 for odd page size, got sizes=%v", sizes)
 			}
 		})
 	}

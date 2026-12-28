@@ -5,6 +5,7 @@ import (
 	json "encoding/json/v2"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -76,13 +77,39 @@ func TestClaimReadsCommentsFromBothEnds(t *testing.T) {
 				}
 				query := r.URL.Query()
 				page := cmp.Or(query.Get("page"), "1")
+				perPage := cmp.Or(query.Get("per_page"), "50")
 				var items string
 				switch {
 				case !strings.HasSuffix(r.URL.Path, "/comments"):
 					fmt.Fprintf(w, `{"id":7,"identifier":"DEMO-1","comment_count":%d,"comments":[%s]}`, total, rows(1, 1, 50))
 					return
-				case query.Get("per_page") == "1":
+				case perPage == "1":
 					fmt.Fprintf(w, `{"items":[%s],"page":1,"per_page":1,"total":%d,"total_pages":%d}`, rows(1, 1, 1), total, total)
+					return
+				case perPage != "50":
+					size, _ := strconv.Atoi(perPage)
+					at, _ := strconv.Atoi(page)
+					start := (at-1)*size + 1
+					end := min(at*size, total)
+					var picked []int
+					for id := start; id <= end; id++ {
+						if one.newest < total && id == claimed {
+							picked = append(picked, 1) // Still repeats 1 (never on the last page) instead of 60.
+						} else {
+							picked = append(picked, id)
+						}
+					}
+					var all []string
+					for _, id := range picked {
+						body := "<p>note</p>"
+						if id == claimed {
+							body = fmt.Sprintf(claimForm, "demo-agent")
+						}
+						all = append(all, fmt.Sprintf(`{"id":%d,"comment":%q,"created":%q,"author":{"id":1,"username":"alex"}}`,
+							id, body, time.Now().UTC().Format(time.RFC3339)))
+					}
+					fmt.Fprintf(w, `{"items":[%s],"page":%d,"per_page":%d,"total":%d,"total_pages":%d}`,
+						strings.Join(all, ","), at, size, total, (total+size-1)/size)
 					return
 				case query.Get("order_by") == "desc" && page == "1":
 					items = rows(one.newest, -1, 50)
@@ -185,4 +212,204 @@ func TestClaimReleasedMidwayIsUndone(t *testing.T) {
 	if !result.IsError || !strings.Contains(said, "does not hold any more: it was released") || !removed {
 		t.Errorf("got %s, and removed=%t", said, removed)
 	}
+}
+
+// TestAllCommentsRecoversUnstableTies covers staggered page recovery under PostgreSQL-style tie
+// shuffling, the 2*MaxRows fast-fail, concurrent deletion retry, and fail-closed incomplete reads.
+func TestAllCommentsRecoversUnstableTies(t *testing.T) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	format := func(ids []int, claimed int) string {
+		all := make([]string, len(ids))
+		for i, id := range ids {
+			body := "<p>note</p>"
+			if id == claimed {
+				body = fmt.Sprintf(claimForm, "demo-agent")
+			}
+			all[i] = fmt.Sprintf(`{"id":%d,"comment":%q,"created":%q,"author":{"id":1,"username":"alex"}}`, id, body, now)
+		}
+		return strings.Join(all, ",")
+	}
+	t.Run("staggered page sizes recover rows dropped at 50", func(t *testing.T) {
+		const total = 104
+		var sawStaggered atomic.Bool
+		code, worker, said := tryClaim(t, func(w http.ResponseWriter, r *http.Request) {
+			if !strings.HasSuffix(r.URL.Path, "/comments") {
+				fmt.Fprintf(w, `{"id":7,"identifier":"DEMO-1","comment_count":%d,"comments":[]}`, total)
+				return
+			}
+			q := r.URL.Query()
+			size, _ := strconv.Atoi(cmp.Or(q.Get("per_page"), "50"))
+			page, _ := strconv.Atoi(cmp.Or(q.Get("page"), "1"))
+			desc := q.Get("order_by") == "desc"
+			if size == 1 {
+				fmt.Fprintf(w, `{"items":[%s],"page":1,"per_page":1,"total":%d,"total_pages":%d}`, format([]int{1}, 1), total, total)
+				return
+			}
+			if size != 50 {
+				sawStaggered.Store(true)
+			}
+			ids := make([]int, total)
+			for i := range ids {
+				if desc {
+					ids[i] = total - i
+				} else {
+					ids[i] = i + 1
+				}
+			}
+			if size == 50 {
+				// Simulate PG top-N heapsort vs quicksort dropping 51 and 52 from both ASC and DESC 50.
+				filtered := ids[:0]
+				for _, id := range ids {
+					if id == 51 || id == 52 {
+						continue
+					}
+					filtered = append(filtered, id)
+				}
+				if desc {
+					ids = append(filtered, 104, 103)
+				} else {
+					ids = append(filtered, 1, 2)
+				}
+			}
+			start := (page - 1) * size
+			end := min(start+size, total)
+			fmt.Fprintf(w, `{"items":[%s],"page":%d,"per_page":%d,"total":%d,"total_pages":%d}`,
+				format(ids[start:end], 51), page, size, total, (total+size-1)/size)
+		})
+		if !sawStaggered.Load() || code != "conflict" || worker != "demo-agent" {
+			t.Fatalf("sawStaggered=%t code=%q worker=%q said=%q", sawStaggered.Load(), code, worker, said)
+		}
+	})
+	t.Run("total above 2*MaxRows fast-fails without desc", func(t *testing.T) {
+		const total = 2001
+		var sawDesc atomic.Bool
+		var countCalls atomic.Int64
+		code, _, said := tryClaim(t, func(w http.ResponseWriter, r *http.Request) {
+			if !strings.HasSuffix(r.URL.Path, "/comments") {
+				fmt.Fprintf(w, `{"id":7,"identifier":"DEMO-1","comment_count":%d,"comments":[]}`, total)
+				return
+			}
+			q := r.URL.Query()
+			if q.Get("order_by") == "desc" {
+				sawDesc.Store(true)
+			}
+			size, _ := strconv.Atoi(cmp.Or(q.Get("per_page"), "50"))
+			if size == 1 {
+				countCalls.Add(1)
+			}
+			page, _ := strconv.Atoi(cmp.Or(q.Get("page"), "1"))
+			start := (page - 1) * size
+			end := min(start+size, total)
+			ids := make([]int, 0, end-start)
+			for id := start + 1; id <= end; id++ {
+				ids = append(ids, id)
+			}
+			fmt.Fprintf(w, `{"items":[%s],"page":%d,"per_page":%d,"total":%d,"total_pages":%d}`,
+				format(ids, 0), page, size, total, (total+size-1)/size)
+		})
+		if sawDesc.Load() || countCalls.Load() != 1 || code != "incomplete" || !strings.Contains(said, "2001") {
+			t.Fatalf("sawDesc=%t countCalls=%d code=%q said=%q", sawDesc.Load(), countCalls.Load(), code, said)
+		}
+	})
+	t.Run("concurrent deletion triggers retry to live set", func(t *testing.T) {
+		formatClaim := func(ids []int) string {
+			all := make([]string, len(ids))
+			for i, id := range ids {
+				body := "<p>note</p>"
+				switch id {
+				case 55:
+					body = fmt.Sprintf(claimForm, "deleted-agent")
+				case 60:
+					body = fmt.Sprintf(claimForm, "live-agent")
+				}
+				all[i] = fmt.Sprintf(`{"id":%d,"comment":%q,"created":%q,"author":{"id":1,"username":"alex"}}`, id, body, now)
+			}
+			return strings.Join(all, ",")
+		}
+		var countCalls atomic.Int64
+		code, worker, said := tryClaim(t, func(w http.ResponseWriter, r *http.Request) {
+			deleted := countCalls.Load() >= 2
+			total := 104
+			if deleted {
+				total = 103
+			}
+			if !strings.HasSuffix(r.URL.Path, "/comments") {
+				fmt.Fprintf(w, `{"id":7,"identifier":"DEMO-1","comment_count":%d,"comments":[]}`, total)
+				return
+			}
+			q := r.URL.Query()
+			size, _ := strconv.Atoi(cmp.Or(q.Get("per_page"), "50"))
+			page, _ := strconv.Atoi(cmp.Or(q.Get("page"), "1"))
+			desc := q.Get("order_by") == "desc"
+			if size == 1 {
+				if countCalls.Add(1) == 2 {
+					total = 103 // Deleted between start and end of attempt 1.
+				}
+				fmt.Fprintf(w, `{"items":[%s],"page":1,"per_page":1,"total":%d,"total_pages":%d}`, formatClaim([]int{1}), total, total)
+				return
+			}
+			ids := make([]int, 0, total)
+			for id := 1; id <= 104; id++ {
+				if deleted && id == 55 {
+					continue
+				}
+				ids = append(ids, id)
+			}
+			if !deleted && size == 50 && !desc {
+				// Drop 104 on Attempt 1 ASC 50 so fromBothEnds runs, sees 104 > 103 at after, and retries cleanly.
+				ids[len(ids)-1] = 1
+			}
+			if desc {
+				for i, j := 0, len(ids)-1; i < j; i, j = i+1, j-1 {
+					ids[i], ids[j] = ids[j], ids[i]
+				}
+			}
+			start := (page - 1) * size
+			end := min(start+size, len(ids))
+			fmt.Fprintf(w, `{"items":[%s],"page":%d,"per_page":%d,"total":%d,"total_pages":%d}`,
+				formatClaim(ids[start:end]), page, size, len(ids), (len(ids)+size-1)/size)
+		})
+		if countCalls.Load() != 2 || code != "conflict" || worker != "live-agent" {
+			t.Fatalf("countCalls=%d code=%q worker=%q said=%q", countCalls.Load(), code, worker, said)
+		}
+	})
+	t.Run("permanently missing rows still fail closed without extra retries", func(t *testing.T) {
+		const total = 104
+		var countCalls atomic.Int64
+		code, _, said := tryClaim(t, func(w http.ResponseWriter, r *http.Request) {
+			if !strings.HasSuffix(r.URL.Path, "/comments") {
+				fmt.Fprintf(w, `{"id":7,"identifier":"DEMO-1","comment_count":%d,"comments":[]}`, total)
+				return
+			}
+			q := r.URL.Query()
+			size, _ := strconv.Atoi(cmp.Or(q.Get("per_page"), "50"))
+			page, _ := strconv.Atoi(cmp.Or(q.Get("page"), "1"))
+			if size == 1 {
+				countCalls.Add(1)
+				fmt.Fprintf(w, `{"items":[%s],"page":1,"per_page":1,"total":%d,"total_pages":%d}`, format([]int{1}, 0), total, total)
+				return
+			}
+			ids := make([]int, 0, total)
+			for id := 1; id <= total; id++ {
+				if id == 51 || id == 52 {
+					continue
+				}
+				ids = append(ids, id)
+			}
+			if q.Get("order_by") == "desc" {
+				for i, j := 0, len(ids)-1; i < j; i, j = i+1, j-1 {
+					ids[i], ids[j] = ids[j], ids[i]
+				}
+			}
+			// Always omit 51 and 52 across every page size without duplicating within a single page.
+			ids = append(ids, ids[0], ids[1])
+			start := (page - 1) * size
+			end := min(start+size, total)
+			fmt.Fprintf(w, `{"items":[%s],"page":%d,"per_page":%d,"total":%d,"total_pages":%d}`,
+				format(ids[start:end], 0), page, size, total, (total+size-1)/size)
+		})
+		if countCalls.Load() != 2 || code != "incomplete" || !strings.Contains(said, "only 102 of the 104 comments") {
+			t.Fatalf("countCalls=%d code=%q said=%q", countCalls.Load(), code, said)
+		}
+	})
 }

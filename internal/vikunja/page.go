@@ -13,10 +13,10 @@ import (
 const (
 	// PerPage is the default page limit of Vikunja. A server may allow fewer rows.
 	PerPage = 50
-	// maxRows and maxBytes are how much of one list a tool call reads. Full pages of the largest size that
+	// MaxRows and maxBytes are how much of one list a tool call reads. Full pages of the largest size that
 	// can be read reach both. The last page may go a little beyond them.
-	maxRows  = 1000
-	maxBytes = maxRows / PerPage * maxBody
+	MaxRows  = 1000
+	maxBytes = MaxRows / PerPage * maxBody
 	// maxAhead is how many pages of one list are asked for at the same time.
 	maxAhead = 4
 )
@@ -118,7 +118,7 @@ func ReadAll[T Row](ctx context.Context, call *Call, route Route, query url.Valu
 	if !whole {
 		return nil, &Error{Kind: Incomplete, Message: fmt.Sprintf(
 			"only %d rows of the list %s were read: it has more than %d rows or %d MiB, or it changed meanwhile. Try again",
-			len(rows), route, maxRows, maxBytes>>20)}
+			len(rows), route, MaxRows, maxBytes>>20)}
 	}
 	return rows, nil
 }
@@ -126,8 +126,14 @@ func ReadAll[T Row](ctx context.Context, call *Call, route Route, query url.Valu
 // ReadMost reads a list like ReadAll, but a list that is too long or that changes meanwhile is no
 // error. It reports whether the rows are the whole list. With an error it returns the rows read before it.
 func ReadMost[T Row](ctx context.Context, call *Call, route Route, query url.Values) (rows []T, whole bool, err error) {
+	return ReadMostOf[T](ctx, call, route, query, PerPage)
+}
+
+// ReadMostOf reads a list like ReadMost, requesting perPage rows per page instead of PerPage.
+// Values outside 1..PerPage fall back to PerPage.
+func ReadMostOf[T Row](ctx context.Context, call *Call, route Route, query url.Values, perPage int) (rows []T, whole bool, err error) {
 	rows = []T{}
-	whole, err = ReadEach(ctx, call, route, query, func(row T) { rows = append(rows, row) })
+	whole, err = readEach(ctx, call, route, query, perPage, func(row T) { rows = append(rows, row) })
 	return rows, whole, err
 }
 
@@ -140,8 +146,15 @@ func ReadMost[T Row](ctx context.Context, call *Call, route Route, query url.Val
 // before it, the pages after it are asked for again, because they can be older: they can end too soon,
 // or still have rows that are gone.
 func ReadEach[T Row](ctx context.Context, call *Call, route Route, query url.Values, use func(T)) (whole bool, err error) {
+	return readEach(ctx, call, route, query, PerPage, use)
+}
+
+func readEach[T Row](ctx context.Context, call *Call, route Route, query url.Values, perPage int, use func(T)) (whole bool, err error) {
+	if perPage <= 0 || perPage > PerPage {
+		perPage = PerPage
+	}
 	seen := map[int64]bool{}
-	size, bytes, most := PerPage, 0, 1
+	size, bytes, most := perPage, 0, 1
 	total, last := 0, 0       // The most rows that a page stated, and what the last page stated.
 	var ahead []<-chan answer // The window: the answers for this page and the next ones.
 	window, drop := context.WithCancel(ctx)
@@ -152,9 +165,9 @@ func ReadEach[T Row](ctx context.Context, call *Call, route Route, query url.Val
 		window, drop = context.WithCancel(ctx)
 		size, ahead = to, nil
 	}
-	for start := 0; start < maxRows && bytes < maxBytes; {
+	for start := 0; start < MaxRows && bytes < maxBytes; {
 		number := start/size + 1
-		for next := number + len(ahead); len(ahead) == 0 || len(ahead) < most && (next-1)*size < min(last, maxRows); next++ {
+		for next := number + len(ahead); len(ahead) == 0 || len(ahead) < most && (next-1)*size < min(last, MaxRows); next++ {
 			ahead = append(ahead, ask(window, call, route, query, next, size))
 		}
 		got := <-ahead[0]

@@ -464,6 +464,18 @@
       "after": {"tasks": {"DEMO-1": {"lane": "To-Do", "comments": {"$length": 105}}}}
     },
     {
+      "name": "a claim reads a long history whole despite unstable timestamp ties",
+      "board": {"tasks": [{"title": "Work"}]},
+      "faults": [{"method": "GET", "path": "/tasks/\\d+/comments", "times": 100, "unstable_ties": true}],
+      "steps": [
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "demo-agent"}, "save": "mine"},
+        {"api": ["POST", "/tasks/${DEMO-1}/comments", {"comment": "<p>note</p>"}], "times": 103},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "second-agent"}, "error": ["demo-agent"], "expect": {"held_by": {"worker": "demo-agent", "account": "${account}", "created": {"$any": true}}}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "claim_id": "${mine.claim_id}", "release": true}, "expect": {"released": true}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "To-Do", "comments": {"$length": 105}}}}
+    },
+    {
       "name": "of a repeat of a left-over claim and a new claim, one holds",
       "account": "user",
       "board": {"tasks": [{"title": "Work"}]},

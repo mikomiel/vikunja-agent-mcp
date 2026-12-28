@@ -74,7 +74,8 @@ func readClaims(ctx context.Context, s *board.Session, id int64) (vikunja.Task, 
 // rows of a page differ, and agents that claim one task write just then. So an incomplete read is repeated.
 func allComments(ctx context.Context, s *board.Session, id int64) (rows []vikunja.Comment, err error) {
 	for try := 1; ; try++ {
-		if rows, err = fromBothEnds(ctx, s, id); err == nil || codeOf(err) != string(vikunja.Incomplete) || try == 5 {
+		var retry bool
+		if rows, retry, err = fromBothEnds(ctx, s, id); err == nil || !retry || codeOf(err) != string(vikunja.Incomplete) || try == 5 {
 			return rows, err
 		}
 		select {
@@ -86,30 +87,75 @@ func allComments(ctx context.Context, s *board.Session, id int64) (rows []vikunj
 }
 
 // fromBothEnds reads the comments from both ends when one is not enough: Vikunja sorts them by the second
-// only, so a page can repeat one and miss another.
-func fromBothEnds(ctx context.Context, s *board.Session, id int64) ([]vikunja.Comment, error) {
+// only, and PostgreSQL can reorder ties differently across pages, so a page can repeat one comment and miss
+// another. When ascending and descending 50-row passes still fall short, staggered smaller page sizes shift
+// the page boundaries to pick up rows missed at tie boundaries, up to 2*vikunja.MaxRows comments.
+// It reports retry=false when retrying the same pass cannot help (above 2*MaxRows or still short after all
+// staggered passes with an unchanged total).
+func fromBothEnds(ctx context.Context, s *board.Session, id int64) ([]vikunja.Comment, bool, error) {
 	route := vikunja.ListComments.With(id)
-	rows, whole, err := vikunja.ReadMost[vikunja.Comment](ctx, s.Call, route, nil)
+	rows, whole, err := vikunja.ReadMostOf[vikunja.Comment](ctx, s.Call, route, nil, vikunja.PerPage)
 	if err != nil || whole {
-		return rows, err
-	}
-	newest, _, err := vikunja.ReadMost[vikunja.Comment](ctx, s.Call, route, url.Values{"order_by": {"desc"}})
-	if err != nil {
-		return nil, err
+		return rows, true, err
 	}
 	counted, err := vikunja.ReadPage[vikunja.Comment](ctx, s.Call, route, nil, 1, 1)
 	if err != nil {
-		return nil, err
+		return nil, true, err
 	}
-	both := map[int64]vikunja.Comment{}
-	for _, one := range slices.Concat(rows, newest) {
-		both[one.ID] = one
+	if counted.Total > 2*vikunja.MaxRows {
+		return nil, false, &vikunja.Error{Kind: vikunja.Incomplete, Message: fmt.Sprintf("only %d of the %d comments could be read, "+
+			"so it is not known who has the task", len(rows), counted.Total)}
 	}
-	if len(both) < counted.Total {
-		return nil, &vikunja.Error{Kind: vikunja.Incomplete, Message: fmt.Sprintf("only %d of the %d comments could be read, "+
-			"so it is not known who has the task", len(both), counted.Total)}
+	seen := map[int64]vikunja.Comment{}
+	add := func(list []vikunja.Comment) {
+		for _, one := range list {
+			seen[one.ID] = one
+		}
 	}
-	return slices.Collect(maps.Values(both)), nil
+	add(rows)
+	newest, _, err := vikunja.ReadMostOf[vikunja.Comment](ctx, s.Call, route, url.Values{"order_by": {"desc"}}, vikunja.PerPage)
+	if err != nil {
+		return nil, true, err
+	}
+	add(newest)
+	staggered := false
+	if len(seen) < counted.Total {
+		staggered = true
+		tried := map[int]bool{vikunja.PerPage: true}
+		for _, size := range []int{min(vikunja.PerPage-1, max(1, (counted.Total+3)/4)), 37, 29} {
+			if size <= 0 || size >= vikunja.PerPage || tried[size] {
+				continue
+			}
+			tried[size] = true
+			for _, query := range []url.Values{nil, {"order_by": {"desc"}}} {
+				extra, _, err := vikunja.ReadMostOf[vikunja.Comment](ctx, s.Call, route, query, size)
+				if err != nil {
+					return nil, true, err
+				}
+				add(extra)
+				if len(seen) >= counted.Total {
+					break
+				}
+			}
+			if len(seen) >= counted.Total {
+				break
+			}
+		}
+	}
+	after, err := vikunja.ReadPage[vikunja.Comment](ctx, s.Call, route, nil, 1, 1)
+	if err != nil {
+		return nil, true, err
+	}
+	if len(seen) < after.Total {
+		retry := !staggered || counted.Total != after.Total
+		return nil, retry, &vikunja.Error{Kind: vikunja.Incomplete, Message: fmt.Sprintf("only %d of the %d comments could be read, "+
+			"so it is not known who has the task", len(seen), after.Total)}
+	}
+	if len(seen) > after.Total {
+		return nil, true, &vikunja.Error{Kind: vikunja.Incomplete, Message: fmt.Sprintf("read %d comments while %d exist (comments changed meanwhile), "+
+			"so it is not known who has the task", len(seen), after.Total)}
+	}
+	return slices.Collect(maps.Values(seen)), false, nil
 }
 
 type claimTaskArgs struct {
