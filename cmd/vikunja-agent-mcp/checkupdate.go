@@ -168,6 +168,10 @@ func validateReleaseURL(raw, latestVersion string) (string, error) {
 	if parsed.RawQuery != "" || parsed.ForceQuery {
 		return "", errors.New("release URL must not contain a query string")
 	}
+	want := canonicalReleaseTagPrefix + "v" + latestVersion
+	if trimmed != want {
+		return "", errors.New("release URL does not match release tag")
+	}
 	return trimmed, nil
 }
 
@@ -260,7 +264,7 @@ func detectInstallMethod(exe string, fileExists func(string) bool, latest string
 				strings.Contains(normalized, "/uv-cache/") ||
 				strings.Contains(normalized, "/.cache/uv/") ||
 				strings.Contains(normalized, "/caches/uv/"))):
-		return "claude_plugin", "claude plugin update vikunja-agent-mcp@vikunja-agent-mcp"
+		return "claude_plugin", "claude plugin marketplace update vikunja-agent-mcp && claude plugin update vikunja-agent-mcp@vikunja-agent-mcp"
 	case strings.Contains(normalized, strings.Join([]string{"", "opt", "homebrew", ""}, "/")),
 		strings.Contains(normalized, strings.Join([]string{"", "home", "linuxbrew", ""}, "/")),
 		strings.Contains(normalized, "/cellar/"):

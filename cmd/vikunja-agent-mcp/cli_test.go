@@ -261,6 +261,35 @@ func TestCheckConfigValidAndNoNetworkCalls(t *testing.T) {
 	})
 }
 
+func TestCheckConfigPinnedActorTokenFiles(t *testing.T) {
+	validToken := write(t, "valid-token", "synthetic-pinned-secret\n")
+	missingToken := filepath.Join(t.TempDir(), "missing-token")
+	cfg := write(t, "pinned-actors.toml", fmt.Sprintf(
+		"[actors.alex]\ntoken_file = '%s'\n[actors.sam]\ntoken_file = '%s'\n", validToken, missingToken))
+
+	t.Run("skips_non_pinned_missing_file", func(t *testing.T) {
+		var stdout, stderr strings.Builder
+		code := runCheckConfig(nil, from(map[string]string{
+			"VIKUNJA_MCP_CONFIG":       cfg,
+			"VIKUNJA_MCP_PINNED_ACTOR": "alex",
+		}), &stdout, &stderr)
+		if code != 0 || stdout.String() != "config ok (transport=stdio)\n" || stderr.Len() != 0 {
+			t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		}
+	})
+
+	t.Run("fails_on_pinned_missing_file", func(t *testing.T) {
+		var stdout, stderr strings.Builder
+		code := runCheckConfig(nil, from(map[string]string{
+			"VIKUNJA_MCP_CONFIG":       cfg,
+			"VIKUNJA_MCP_PINNED_ACTOR": "sam",
+		}), &stdout, &stderr)
+		if code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "actors.sam.token_file") {
+			t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		}
+	})
+}
+
 func TestCheckConfigInvalidAndSecretRedaction(t *testing.T) {
 	const (
 		secretToken = "tk_synthetic_super_secret_123456"
@@ -781,6 +810,20 @@ func TestCheckUpdateFailures(t *testing.T) {
 			},
 			wantErr: "maximum length",
 		},
+		{
+			name: "url_wrong_tag",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprint(w, `{"tag_name":"v1.2.3","html_url":"https://github.com/mikomiel/vikunja-agent-mcp/releases/tag/v9.9.9"}`)
+			},
+			wantErr: "does not match release tag",
+		},
+		{
+			name: "url_releases_index",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprint(w, `{"tag_name":"v1.2.3","html_url":"https://github.com/mikomiel/vikunja-agent-mcp/releases/"}`)
+			},
+			wantErr: "does not match release tag",
+		},
 	}
 
 	for _, tc := range cases {
@@ -962,28 +1005,28 @@ func TestDetectInstallMethod(t *testing.T) {
 			exe:        "/var/lib/alex/.cache/uv/archive-v0/abc123/bin/vikunja-agent-mcp",
 			fileExists: noFiles,
 			wantMethod: "claude_plugin",
-			wantHint:   "claude plugin update vikunja-agent-mcp@vikunja-agent-mcp",
+			wantHint:   "claude plugin marketplace update vikunja-agent-mcp && claude plugin update vikunja-agent-mcp@vikunja-agent-mcp",
 		},
 		{
 			name:       "claude_plugin_uv_cache_macos",
 			exe:        strings.Join([]string{"", "Users", "alex", "Library", "Caches", "uv", "archive-v0", "abc123", "bin", "vikunja-agent-mcp"}, "/"),
 			fileExists: noFiles,
 			wantMethod: "claude_plugin",
-			wantHint:   "claude plugin update vikunja-agent-mcp@vikunja-agent-mcp",
+			wantHint:   "claude plugin marketplace update vikunja-agent-mcp && claude plugin update vikunja-agent-mcp@vikunja-agent-mcp",
 		},
 		{
 			name:       "claude_plugin_uv_cache_windows",
 			exe:        `C:\Users\alex\AppData\Local\uv\cache\archive-v0\abc123\Scripts\vikunja-agent-mcp.exe`,
 			fileExists: noFiles,
 			wantMethod: "claude_plugin",
-			wantHint:   "claude plugin update vikunja-agent-mcp@vikunja-agent-mcp",
+			wantHint:   "claude plugin marketplace update vikunja-agent-mcp && claude plugin update vikunja-agent-mcp@vikunja-agent-mcp",
 		},
 		{
 			name:       "claude_plugin_dir",
 			exe:        "/var/lib/alex/.claude/plugins/vikunja-agent-mcp/bin/vikunja-agent-mcp",
 			fileExists: noFiles,
 			wantMethod: "claude_plugin",
-			wantHint:   "claude plugin update vikunja-agent-mcp@vikunja-agent-mcp",
+			wantHint:   "claude plugin marketplace update vikunja-agent-mcp && claude plugin update vikunja-agent-mcp@vikunja-agent-mcp",
 		},
 		{
 			name:       "homebrew_macos",

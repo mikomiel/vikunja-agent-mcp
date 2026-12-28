@@ -371,7 +371,7 @@ Without a subcommand, `vikunja-agent-mcp` serves MCP over stdio (or HTTP when `V
 vikunja-agent-mcp check-config
 ```
 
-Validates the environment variables, `VIKUNJA_MCP_CONFIG` board file, `VIKUNJA_CA_FILE` PEM certificates, and every configured token file (including actor `token_file` entries), using the same loading path as server startup. It does not bind a port, start an MCP transport, or make any network calls, so it runs cleanly under `--read-only --cap-drop=ALL --network none`. Token values are never printed.
+Validates the environment variables, `VIKUNJA_MCP_CONFIG` board file, `VIKUNJA_CA_FILE` PEM certificates, and every active token file that server startup loads (when `VIKUNJA_MCP_PINNED_ACTOR` is set, other actors' token files are skipped; when `[actors]` is configured, `VIKUNJA_TOKEN_FILE` is unused). It does not bind a port, start an MCP transport, or make any network calls, so it runs cleanly under `--read-only --cap-drop=ALL --network none`. Token values are never printed.
 
 | Exit code | Meaning |
 |---|---|
@@ -386,7 +386,7 @@ vikunja-agent-mcp check-update
 vikunja-agent-mcp check-update --json
 ```
 
-On-demand only: it is never called during MCP server startup or tool calls. It queries `https://api.github.com/repos/mikomiel/vikunja-agent-mcp/releases/latest` over TLS 1.2+ with a 10-second timeout, refuses redirects, enforces a 1 MiB response limit, and validates both the semver tag (`vMAJOR.MINOR.PATCH`) and the `html_url` release prefix.
+On-demand only: it is never called during MCP server startup or tool calls. It queries `https://api.github.com/repos/mikomiel/vikunja-agent-mcp/releases/latest` over TLS 1.2+ with a 10-second timeout, refuses redirects, enforces a 1 MiB response limit, and validates both the semver tag (`vMAJOR.MINOR.PATCH`) and that `html_url` (when non-empty) equals the canonical release tag URL (`https://github.com/mikomiel/vikunja-agent-mcp/releases/tag/vMAJOR.MINOR.PATCH`).
 
 Non-semver or `dev` builds report `status: "dev_build"` with `update_available: false`. With `--json`, stdout receives a single deterministic JSON line containing `current_version`, `latest_version`, `status`, `update_available`, `release_url`, `install_method`, and `update_command`.
 

@@ -17,7 +17,7 @@ func parseCheckConfigFlags(args []string) (string, bool, error) {
 	fs.SetOutput(&out)
 	fs.Usage = func() {
 		fmt.Fprintf(&out, "Usage: %s check-config\n", name)
-		fmt.Fprintln(&out, "\nValidate environment settings, board config, CA PEM, and token files without starting the server or making network calls.")
+		fmt.Fprintln(&out, "\nValidate environment settings, board config, CA PEM, and active token files without starting the server or making network calls.")
 	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -31,8 +31,9 @@ func parseCheckConfigFlags(args []string) (string, bool, error) {
 	return "", false, nil
 }
 
-// runCheckConfig validates configuration and actor token files without binding a port,
-// starting an MCP transport, or making any network calls.
+// runCheckConfig validates configuration and active actor token files (matching server startup:
+// when VIKUNJA_MCP_PINNED_ACTOR is set, other actors' files are skipped, and [actors] replaces
+// VIKUNJA_TOKEN_FILE) without binding a port, starting an MCP transport, or making any network calls.
 // Exit codes: 0 when valid or --help; 1 on stdout write error; 2 on invalid flags, args, or config.
 func runCheckConfig(args []string, environment config.Environment, stdout, stderr io.Writer) int {
 	helpText, showHelp, err := parseCheckConfigFlags(args)
