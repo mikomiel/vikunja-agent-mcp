@@ -1616,7 +1616,7 @@
       "steps": [
         {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "kind": "handoff", "comment": "Done"}, "error": ["next"]},
         {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "comment": "Done", "next": "Test it"}, "error": ["kind=handoff"]},
-        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "kind": "question", "comment": "Why"}, "error": ["question"]}
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "kind": "note", "comment": "Why"}, "error": ["note"]}
       ],
       "after": "unchanged"
     },

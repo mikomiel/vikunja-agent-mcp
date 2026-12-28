@@ -129,10 +129,7 @@ func (s *Session) Labels(ctx context.Context, projectID int64, titles []string) 
 	}
 	var labels []vikunja.Label
 	for _, title := range titles {
-		label, err := FindLabel(known, title)
-		if err != nil && HasLabel([]string{s.Policy.Labels.Bug, s.Policy.Labels.Assessment, s.Policy.Labels.Waiting}, title) {
-			label, err = oldestLabel(known, title)
-		}
+		label, err := s.findLabel(known, title)
 		if err != nil {
 			return nil, err
 		}
@@ -216,6 +213,15 @@ func (s *Session) attach(ctx context.Context, taskID int64, label vikunja.Label)
 	return label, created, s.Write(ctx, vikunja.AttachLabel.With(taskID), map[string]int64{"label_id": label.ID}, nil)
 }
 
+// findLabel returns the label with title, taking the oldest id when a policy label has duplicate titles.
+func (s *Session) findLabel(known []vikunja.Label, title string) (vikunja.Label, error) {
+	label, err := FindLabel(known, title)
+	if err != nil && HasLabel([]string{s.Policy.Labels.Bug, s.Policy.Labels.Assessment, s.Policy.Labels.Waiting}, title) {
+		return oldestLabel(known, title)
+	}
+	return label, err
+}
+
 // newLabel makes a label, unless another call made it a moment ago: two labels with one title are
 // hard to tell apart. The caller has the turn for that.
 func (s *Session) newLabel(ctx context.Context, title string) (label vikunja.Label, created bool, err error) {
@@ -224,7 +230,7 @@ func (s *Session) newLabel(ctx context.Context, title string) (label vikunja.Lab
 	if err != nil {
 		return label, false, err
 	}
-	if label, err = FindLabel(known, title); err != nil || label.ID != 0 {
+	if label, err = s.findLabel(known, title); err != nil || label.ID != 0 {
 		return label, false, err
 	}
 	if err := s.Write(ctx, vikunja.CreateLabel, map[string]string{"title": title}, &label); err != nil {

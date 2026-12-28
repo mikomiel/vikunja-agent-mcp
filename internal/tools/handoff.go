@@ -24,17 +24,29 @@ const (
 	maxHandoff = 4000
 )
 
+func (in commentArgs) hasHandoffFields() bool {
+	return strings.TrimSpace(text(in.Next)+text(in.NotChecked)+text(in.Where)) != ""
+}
+
+func (in commentArgs) hasQuestionFields() bool {
+	return in.Options != nil || in.Recommended != nil || strings.TrimSpace(text(in.Person)) != ""
+}
+
 // html is the comment that the call stores. A handoff is an ordinary comment in a fixed form, with the
 // next step first and what is done last, so that a cut takes the history and nothing that leads on.
 func (in commentArgs) html() (string, error) {
 	next, notChecked, where := text(in.Next), text(in.NotChecked), text(in.Where)
 	switch kind := strings.TrimSpace(text(in.Kind)); {
-	case kind == "" && strings.TrimSpace(next+notChecked+where) != "":
+	case kind == "" && in.hasHandoffFields():
 		return "", errors.New("next, not_checked and where are parts of a handoff: pass kind=handoff, or put it all into comment")
+	case kind == "" && in.hasQuestionFields():
+		return "", errors.New("options, recommended and person are parts of a question: pass kind=question, or put it all into comment")
 	case kind == "":
 		return richtext.ToHTML(in.Comment), notARecord(in.Comment)
 	case !strings.EqualFold(kind, "handoff"):
-		return "", fmt.Errorf("unknown kind %q: use handoff, or leave it out", kind)
+		return "", fmt.Errorf("unknown kind %q: use handoff or question, or leave it out", kind)
+	case in.hasQuestionFields():
+		return "", errors.New("options, recommended and person are for kind=question, not kind=handoff")
 	case section(next) == "":
 		return "", errors.New("next must not be blank: a handoff says what to do next")
 	}

@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/mikomiel/vikunja-agent-mcp/internal/args"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/board"
@@ -18,30 +19,42 @@ type commentArgs struct {
 	Next       *string `json:"next"`
 	NotChecked *string `json:"not_checked"`
 	Where      *string `json:"where"`
+	// These make a question.
+	Options     *args.Choices `json:"options"`
+	Recommended *args.Int     `json:"recommended"`
+	Person      *string       `json:"person"`
 }
 
 type commentResult struct {
-	TaskID    int64   `json:"task_id"`
-	Task      taskRef `json:"task"`
-	CommentID int64   `json:"comment_id"`
+	TaskID    int64                `json:"task_id"`
+	Task      taskRef              `json:"task"`
+	CommentID int64                `json:"comment_id"`
+	Label     *board.AttachedLabel `json:"label,omitempty"`
+	Mentioned string               `json:"mentioned,omitempty"`
+	Note      string               `json:"note,omitempty"`
 }
 
 var addComment = tool[commentArgs, commentResult]{
 	name:        "vikunja_comment",
-	description: `Add a comment in Markdown to a task. kind=handoff hands work over: comment says what is done, next is required.`,
+	description: `Add a comment in Markdown. kind=handoff hands work over: comment is done, next required. kind=question asks a person (default: actor): options (2-4) and recommended (number).`,
 	effect:      adds,
-	run: func(ctx context.Context, s *board.Session, in commentArgs) (commentResult, error) {
-		body, err := in.html()
-		if err != nil {
-			return commentResult{}, err
-		}
-		task, err := s.Task(ctx, in.TaskID)
-		if err != nil {
-			return commentResult{}, err
-		}
-		id, err := s.CommentHTML(ctx, task.ID, body)
-		return commentResult{TaskID: task.ID, Task: refTo(task), CommentID: id}, err
-	},
+	run:         runAddComment,
+}
+
+func runAddComment(ctx context.Context, s *board.Session, in commentArgs) (commentResult, error) {
+	if strings.EqualFold(strings.TrimSpace(text(in.Kind)), "question") {
+		return askQuestion(ctx, s, in)
+	}
+	body, err := in.html()
+	if err != nil {
+		return commentResult{}, err
+	}
+	task, err := s.Task(ctx, in.TaskID)
+	if err != nil {
+		return commentResult{}, err
+	}
+	id, err := s.CommentHTML(ctx, task.ID, body)
+	return commentResult{TaskID: task.ID, Task: refTo(task), CommentID: id}, err
 }
 
 type relateTasksArgs struct {
