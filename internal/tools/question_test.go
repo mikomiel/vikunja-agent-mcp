@@ -902,6 +902,56 @@ func TestAskQuestionLabelsAndPeople(t *testing.T) {
 		}
 	})
 
+	t.Run("slow /user does not block or fail question write", func(t *testing.T) {
+		var mu sync.Mutex
+		var order []string
+		session := logged(t, map[string]config.Actor{"alex": {Username: "alex", TokenEnv: "VIKUNJA_TOKEN"}}, slog.DiscardHandler, func(w http.ResponseWriter, r *http.Request) {
+			path := strings.TrimPrefix(r.URL.Path, "/api/v2")
+			mu.Lock()
+			order = append(order, r.Method+" "+path)
+			mu.Unlock()
+			switch {
+			case r.Method == http.MethodGet && path == "/tasks/7":
+				fmt.Fprint(w, `{"id":7,"project_id":3,"identifier":"DEMO-1","labels":[{"id":9,"title":"needs-answer"}]}`)
+			case r.Method == http.MethodGet && path == "/projects/3/users/search":
+				fmt.Fprint(w, `{"items":[{"id":1,"username":"alex"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+			case r.Method == http.MethodPost && path == "/tasks/7/comments":
+				fmt.Fprint(w, `{"id":31}`)
+			case r.Method == http.MethodGet && path == "/user":
+				select {
+				case <-r.Context().Done():
+				case <-time.After(time.Second):
+				}
+			default:
+				t.Errorf("unexpected %s %s", r.Method, path)
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}, func(s *config.Settings) { s.Deadline = 250 * time.Millisecond })
+		got, failed := callComment(t, session, map[string]any{
+			"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"A", "B"}, "recommended": 1,
+		})
+		if failed || got["comment_id"].(float64) != 31 || got["mentioned"] != "alex" {
+			t.Fatalf("failed=%t got=%v", failed, got)
+		}
+		if _, hasNote := got["note"]; hasNote {
+			t.Errorf("timed-out /user must omit note: %v", got)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		commentIdx, userIdx := -1, -1
+		for i, req := range order {
+			if req == "POST /tasks/7/comments" {
+				commentIdx = i
+			}
+			if req == "GET /user" {
+				userIdx = i
+			}
+		}
+		if commentIdx < 0 || userIdx < 0 || userIdx < commentIdx {
+			t.Errorf("expected GET /user after POST /tasks/7/comments, got order=%v", order)
+		}
+	})
+
 	t.Run("unknown and ambiguous people fail before any write", func(t *testing.T) {
 		policy, err := config.LoadPolicy("")
 		if err != nil {

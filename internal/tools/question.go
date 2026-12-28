@@ -150,12 +150,6 @@ func askQuestion(ctx context.Context, s *board.Session, in commentArgs) (comment
 		}
 	}
 
-	note := ""
-	if me := readAccount(ctx, s); me.ID != nil && *me.ID == target.ID {
-		note = fmt.Sprintf("The comment was written with the account %s, which is the person you asked, "+
-			"so Vikunja does not notify them. Tell them directly, or use a bot account.", target.Username)
-	}
-
 	var label *board.AttachedLabel
 	var made []string
 	if len(toAttach) > 0 {
@@ -180,6 +174,14 @@ func askQuestion(ctx context.Context, s *board.Session, in commentArgs) (comment
 			"%s was marked with %s, but the step %q failed: %w. "+
 				"Read the task: if the question is not there, repeat this call, or take the label off with vikunja_manage_labels",
 			task.Identifier, strings.Join(made, ", "), "comment", err))
+	}
+
+	// Check self-mention only after the comment lands so a slow optional /user read cannot
+	// exhaust the call deadline before the label or comment write runs.
+	note := ""
+	if me := readAccount(ctx, s); me.ID != nil && *me.ID == target.ID {
+		note = fmt.Sprintf("The comment was written with the account %s, which is the person you asked, "+
+			"so Vikunja does not notify them. Tell them directly, or use a bot account.", target.Username)
 	}
 
 	return commentResult{
