@@ -53,26 +53,35 @@ type Label struct {
 	Title string `json:"title"`
 }
 
+type Attachment struct {
+	ID int64 `json:"id"`
+}
+
 type Task struct {
-	ID          int64             `json:"id"`
-	Index       int64             `json:"index"`
-	Identifier  string            `json:"identifier"`
-	Title       string            `json:"title"`
-	Description string            `json:"description"`
-	Done        bool              `json:"done"`
-	ProjectID   int64             `json:"project_id"`
-	Priority    int               `json:"priority"`
-	PercentDone float64           `json:"percent_done"`
-	RepeatAfter int64             `json:"repeat_after"`
-	RepeatMode  int               `json:"repeat_mode"`
-	DueDate     string            `json:"due_date"`
-	StartDate   string            `json:"start_date"`
-	Created     string            `json:"created"`
-	Updated     string            `json:"updated"`
-	Labels      []Label           `json:"labels"`
-	Assignees   []User            `json:"assignees"`
-	Reminders   []jsontext.Value  `json:"reminders"`
-	Related     map[string][]Task `json:"related_tasks"`
+	ID                     int64             `json:"id"`
+	Index                  int64             `json:"index"`
+	Identifier             string            `json:"identifier"`
+	Title                  string            `json:"title"`
+	Description            string            `json:"description"`
+	Done                   bool              `json:"done"`
+	ProjectID              int64             `json:"project_id"`
+	Priority               int               `json:"priority"`
+	PercentDone            float64           `json:"percent_done"`
+	RepeatAfter            int64             `json:"repeat_after"`
+	RepeatMode             int               `json:"repeat_mode"`
+	DueDate                string            `json:"due_date"`
+	StartDate              string            `json:"start_date"`
+	EndDate                string            `json:"end_date"`
+	DoneAt                 string            `json:"done_at"`
+	HexColor               string            `json:"hex_color"`
+	CoverImageAttachmentID int64             `json:"cover_image_attachment_id"`
+	Created                string            `json:"created"`
+	Updated                string            `json:"updated"`
+	Labels                 []Label           `json:"labels"`
+	Assignees              []User            `json:"assignees"`
+	Reminders              []jsontext.Value  `json:"reminders"`
+	Attachments            []Attachment      `json:"attachments"`
+	Related                map[string][]Task `json:"related_tasks"`
 	// Buckets is only there when the read asked for `expand=buckets`.
 	Buckets []Bucket `json:"buckets"`
 	// Comments has the oldest comments at most, and only for `expand=comments`.
@@ -89,10 +98,11 @@ type Comment struct {
 	Updated string `json:"updated"`
 }
 
-func (u User) RowID() int64    { return u.ID }
-func (p Project) RowID() int64 { return p.ID }
-func (v View) RowID() int64    { return v.ID }
-func (l Label) RowID() int64   { return l.ID }
-func (t Task) RowID() int64    { return t.ID }
-func (t Team) RowID() int64    { return t.ID }
-func (c Comment) RowID() int64 { return c.ID }
+func (u User) RowID() int64       { return u.ID }
+func (p Project) RowID() int64    { return p.ID }
+func (v View) RowID() int64       { return v.ID }
+func (l Label) RowID() int64      { return l.ID }
+func (t Task) RowID() int64       { return t.ID }
+func (t Team) RowID() int64       { return t.ID }
+func (a Attachment) RowID() int64 { return a.ID }
+func (c Comment) RowID() int64    { return c.ID }

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,7 +19,9 @@ const claimGrace = time.Minute
 // A claim and its end are ordinary comments. Only this whole form counts, as the reader sees it.
 var (
 	claimText = regexp.MustCompile(`^Claim\n+(.+) takes this task\. Reference: ([a-z2-7]{12})` +
-		`(?:\n+(?:It replaces a claim that .+ left over\. Reference:|(It continues the claim with the reference)) ([a-z2-7]{12}))?$`)
+		`(?:\n+(?:(?:(It takes over a task that nobody had claimed)|` +
+		`(It takes over from) .+\. Reference: ([a-z2-7]{12}))(?:\. Assignees: ([1-9][0-9]*(?:, [1-9][0-9]*)*))?|` +
+		`(?:(It continues the claim with the reference)|It replaces a claim that .+ left over\. Reference:) ([a-z2-7]{12})))?$`)
 	releaseText = regexp.MustCompile(`^Release\n+This (ends|gives up) the claim with the reference ([a-z2-7]{12})\.?$`)
 )
 
@@ -35,12 +38,32 @@ const (
 // what counts is its latest comment. The reference guards against mistakes and is no secret.
 type claim struct {
 	worker, ref, replaces string
-	continues             bool
+	continues, takesOver  bool
+	assigned              []int64 // Positive account ids recorded by a takeover.
 	comment               vikunja.Comment
-	ended                 string // Why it does not hold, or nothing.
-	over                  *claim // The one that it replaced.
-	first                 *claim // Of the same claim.
-	now                   *claim // On the first only: the latest that was not given up.
+	before                time.Time // When the newest comment before it was written, as it was then.
+	ended                 string    // Why it does not hold, or nothing.
+	over                  *claim    // The one that it replaced.
+	first                 *claim    // Of the same claim.
+	now                   *claim    // On the first only: the latest that was not given up.
+}
+
+// parseIDs parses a comma-space list of positive account ids into a sorted, deduplicated slice.
+func parseIDs(raw string) ([]int64, bool) {
+	if raw == "" {
+		return nil, true
+	}
+	parts := strings.Split(raw, ", ")
+	ids := make([]int64, len(parts))
+	for i, part := range parts {
+		id, err := strconv.ParseInt(part, 10, 64)
+		if err != nil || id <= 0 {
+			return nil, false
+		}
+		ids[i] = id
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids), true
 }
 
 // readRecord reads a comment as a claim, or as the end of the claim with the reference ref.
@@ -50,7 +73,12 @@ func readRecord(stored string) (made *claim, ref, ended string) {
 	}
 	shown := strings.Join(richtext.HeadedParagraphs(stored), "\n")
 	if parts := claimText.FindStringSubmatch(shown); parts != nil {
-		return &claim{worker: parts[1], ref: parts[2], replaces: parts[4], continues: parts[3] != ""}, "", ""
+		assigned, ok := parseIDs(parts[6])
+		if !ok {
+			return nil, "", ""
+		}
+		return &claim{worker: parts[1], ref: parts[2], replaces: parts[5] + parts[8], continues: parts[7] != "",
+			takesOver: parts[3]+parts[4] != "", assigned: assigned}, "", ""
 	}
 	if parts := releaseText.FindStringSubmatch(shown); parts != nil {
 		return nil, parts[2], map[string]string{"ends": claimReleased, "gives up": claimGivenUp}[parts[1]]
@@ -62,6 +90,7 @@ func readRecord(stored string) (made *claim, ref, ended string) {
 type claims struct {
 	holder *claim
 	byRef  map[string]*claim
+	newest time.Time // When the last comment was written or changed.
 }
 
 // foldClaims goes through the comments by their id. Vikunja locks the task for each new comment, so an id
@@ -69,10 +98,15 @@ type claims struct {
 func foldClaims(comments []vikunja.Comment) claims {
 	found := claims{byRef: map[string]*claim{}}
 	byID := slices.SortedFunc(slices.Values(comments), func(a, b vikunja.Comment) int { return cmp.Compare(a.ID, b.ID) })
-	for _, comment := range byID {
+	for at, comment := range byID {
+		for _, stamp := range []string{comment.Created, comment.Updated} {
+			if at, _ := time.Parse(time.RFC3339, stamp); at.After(found.newest) {
+				found.newest = at
+			}
+		}
 		made, ref, ended := readRecord(comment.Comment)
 		if made != nil && found.byRef[made.ref] == nil {
-			made.comment, found.byRef[made.ref] = comment, made
+			made.comment, made.before, found.byRef[made.ref] = comment, newestUntil(byID[:at], comment.Created), made
 			found.add(made)
 		} else if one := found.byRef[ref]; one != nil {
 			if ended == claimReleased {
@@ -82,19 +116,50 @@ func foldClaims(comments []vikunja.Comment) claims {
 				continue
 			}
 			one.ended = ended
+			if ended == claimGivenUp && one == one.first.now {
+				prev := one.over
+				for prev != nil && prev.ended == claimGivenUp {
+					prev = prev.over
+				}
+				if prev != nil && prev.first == one.first {
+					one.first.now = prev
+				}
+			}
 			if one == found.holder {
 				found.holder = nil
 				// A claim that did not go through leaves things as they were before it.
-				if ended == claimGivenUp && one.over != nil && one.over.ended == claimReplaced {
-					one.over.ended, found.holder = "", one.over
-					if one.first == one.over.first {
-						one.first.now = one.over
-					}
+				old := one.over
+				for old != nil && old.ended == claimGivenUp { // It was given up after this one had replaced it.
+					old = old.over
+				}
+				if ended == claimGivenUp && old != nil && old.ended == claimReplaced {
+					old.ended, found.holder, old.first.now = "", old, old
 				}
 			}
 		}
 	}
 	return found
+}
+
+// newestUntil is when the last of these comments was written or changed. A lower id was committed before
+// until, so its created time always counts; updated leaves out edits that came later than until.
+func newestUntil(comments []vikunja.Comment, until string) (newest time.Time) {
+	end, _ := time.Parse(time.RFC3339, until)
+	for _, comment := range comments {
+		if at, _ := time.Parse(time.RFC3339, comment.Created); at.After(newest) {
+			newest = at
+		}
+		if at, _ := time.Parse(time.RFC3339, comment.Updated); at.After(newest) && !at.After(end) {
+			newest = at
+		}
+	}
+	return newest
+}
+
+// early reports that a claim was written less than quiet after another comment, too early to take over.
+func (c *claim) early(quiet time.Duration) bool {
+	made, err := time.Parse(time.RFC3339, c.comment.Created)
+	return err == nil && !c.before.IsZero() && made.Sub(c.before) < quiet
 }
 
 func (c *claims) add(made *claim) {

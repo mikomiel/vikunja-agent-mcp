@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 
@@ -23,6 +24,7 @@ type Policy struct {
 	Instructions string              `toml:"instructions"`
 	Labels       Labels              `toml:"labels"`
 	Lanes        Lanes               `toml:"lanes"`
+	Claims       Claims              `toml:"claims"`
 	PullRequests PullRequests        `toml:"pull_requests"`
 	Severities   map[string]Severity `toml:"severities"`
 	Actors       map[string]Actor    `toml:"actors"`
@@ -48,6 +50,11 @@ type Lanes struct {
 	SeverityNeedsBug bool `toml:"severity_needs_bug"`
 }
 
+type Claims struct {
+	// QuietAfter is how long nothing has to happen to a task before a claim of it can be taken over.
+	QuietAfter time.Duration `toml:"quiet_after"`
+}
+
 type Severity struct {
 	Priority int    `toml:"priority"` // Vikunja's own priority, 1 to 5.
 	Lane     string `toml:"lane"`     // The lane for a bug of this severity, if it has one.
@@ -63,6 +70,7 @@ func LoadPolicy(path string) (Policy, error) {
 	policy := Policy{
 		Labels: Labels{Bug: "bug", Epic: "epic", Deferred: "backlog", Assessment: "assessment"},
 		Lanes:  Lanes{InProgress: "Doing"},
+		Claims: Claims{QuietAfter: 24 * time.Hour},
 	}
 	if path == "" {
 		return policy, policy.finish()
@@ -119,6 +127,9 @@ func blank(name string, value any) string {
 }
 
 func (p *Policy) finish() error {
+	if p.Claims.QuietAfter < time.Minute { // A new claim needs a moment to assign and move its task.
+		return fmt.Errorf("claims.quiet_after must be a time of at least one minute, such as '90m' or '24h'")
+	}
 	if p.Severities == nil {
 		p.Severities = map[string]Severity{"P0": {Priority: 4}, "P1": {Priority: 3}, "P2": {Priority: 2}, "P3": {Priority: 1}}
 	}
