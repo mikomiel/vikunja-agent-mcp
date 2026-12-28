@@ -359,6 +359,43 @@ The server reads a task reference such as `DEMO-12` or `#21` with `projects`, `t
 
 Vikunja answers 401 for a missing permission as well as for a bad token. The server then checks the token and says which of the two it is, and names the missing permission. When that check fails too, it names both reasons. It does not send the refused request again: replace the token, then restart the server.
 
+## CLI subcommands
+
+Without a subcommand, `vikunja-agent-mcp` serves MCP over stdio (or HTTP when `VIKUNJA_MCP_TRANSPORT=http`). `--version` prints the version and `-h`/`--help` lists the available options and subcommands.
+
+### `check-config`
+
+```sh
+vikunja-agent-mcp check-config
+```
+
+Validates the environment variables, `VIKUNJA_MCP_CONFIG` board file, `VIKUNJA_CA_FILE` PEM certificates, and every configured token file (including actor `token_file` entries), using the same loading path as server startup. It does not bind a port, start an MCP transport, or make any network calls, so it runs cleanly under `--read-only --cap-drop=ALL --network none`. Token values are never printed.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Configuration is valid (prints a short OK line to stdout), or `-h`/`--help` was requested |
+| `1` | Failed to write output |
+| `2` | Invalid flags, unexpected arguments, invalid configuration, or unusable token file (diagnostic on stderr) |
+
+### `check-update [--json]`
+
+```sh
+vikunja-agent-mcp check-update
+vikunja-agent-mcp check-update --json
+```
+
+On-demand only: it is never called during MCP server startup or tool calls. It queries `https://api.github.com/repos/mikomiel/vikunja-agent-mcp/releases/latest` over TLS 1.2+ with a 10-second timeout, refuses redirects, enforces a 1 MiB response limit, and validates both the semver tag (`vMAJOR.MINOR.PATCH`) and the `html_url` release prefix.
+
+Non-semver or `dev` builds report `status: "dev_build"` with `update_available: false`. With `--json`, stdout receives a single deterministic JSON line containing `current_version`, `latest_version`, `status`, `update_available`, `release_url`, `install_method`, and `update_command`.
+
+`install_method` is inferred read-only from the executable path (and container marker files `/.dockerenv` or `/run/.containerenv` when no package-manager path matches): `container`, `uv_tool`, `pipx`, `claude_plugin` (`/.claude/plugins/` or `uv` cache `archive-v0` paths; `uv_tool` is checked first so persistent installs are not misclassified), `homebrew`, `nix`, or `standalone`.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Update check succeeded, or `-h`/`--help` was requested |
+| `1` | Network, HTTP, TLS, redirect, parse, oversize, or output write error (diagnostic on stderr) |
+| `2` | Invalid flags or unexpected arguments (diagnostic on stderr) |
+
 ## Older server
 
 If you used the older server with the same tool names, read the [migration notes](migration-notes.md).
