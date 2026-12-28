@@ -82,14 +82,11 @@ func runListTasks(ctx context.Context, s *board.Session, in listTasksArgs) (list
 			return none, err
 		}
 	}
-	project := pinned
-	if in.Project != nil {
-		found, err := s.Project(ctx, *in.Project)
-		if err != nil {
-			return none, err
-		}
-		project = &found
-	} else if project == nil && in.Parent != nil && (bool(in.ReadyOnly) || in.Lane != nil) {
+	project, err := resolveTaskProject(ctx, s, in.Project, pinned)
+	if err != nil {
+		return none, err
+	}
+	if project == nil && in.Parent != nil && (bool(in.ReadyOnly) || in.Lane != nil) {
 		// Every project has its own lanes, so these two need one.
 		project = &vikunja.Project{ID: parent.ProjectID}
 	}
@@ -109,9 +106,8 @@ func runListTasks(ctx context.Context, s *board.Session, in listTasksArgs) (list
 		query.Set("q", search)
 	}
 	var kanban vikunja.View
-	if bool(in.ReadyOnly) && project != nil {
-		query.Set("expand", "buckets")
-		if kanban, err = s.Kanban(ctx, project.ID); err != nil && codeOf(err) != board.NotFound { // No kanban view means no lanes.
+	if bool(in.ReadyOnly) {
+		if route, kanban, err = readyScope(ctx, s, project, query); err != nil {
 			return none, err
 		}
 	}
@@ -197,6 +193,32 @@ func given(ref *args.Ref) *args.Ref {
 		return nil
 	}
 	return ref
+}
+
+// resolveTaskProject picks the project specified by ref, or else pinned.
+func resolveTaskProject(ctx context.Context, s *board.Session, ref *args.Ref, pinned *vikunja.Project) (*vikunja.Project, error) {
+	if ref == nil {
+		return pinned, nil
+	}
+	found, err := s.Project(ctx, *ref)
+	if err != nil {
+		return nil, err
+	}
+	return &found, nil
+}
+
+// readyScope selects the task-list route and kanban view for ready_only filtering.
+// Without a project, every project has its own lanes, so buckets are not expanded.
+func readyScope(ctx context.Context, s *board.Session, project *vikunja.Project, query url.Values) (vikunja.Route, vikunja.View, error) {
+	if project == nil {
+		return vikunja.ListTasks, vikunja.View{}, nil
+	}
+	query.Set("expand", "buckets")
+	kanban, err := s.Kanban(ctx, project.ID)
+	if err != nil && codeOf(err) != board.NotFound { // No kanban view means no lanes.
+		return vikunja.Route{}, vikunja.View{}, err
+	}
+	return vikunja.ListTasksIn.With(project.ID), kanban, nil
 }
 
 func laneOf(task vikunja.Task, kanban int64) string {

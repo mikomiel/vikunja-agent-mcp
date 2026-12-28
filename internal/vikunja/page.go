@@ -152,6 +152,12 @@ func ReadEach[T Row](ctx context.Context, call *Call, route Route, query url.Val
 	return whole, err
 }
 
+// ReadEachOf reads a list like ReadEach and also returns the highest total count stated by any page
+// and whether any page stated a different total than the page before it.
+func ReadEachOf[T Row](ctx context.Context, call *Call, route Route, query url.Values, use func(T)) (total int, changed, whole bool, err error) {
+	return readEach(ctx, call, route, query, PerPage, use)
+}
+
 func readEach[T Row](ctx context.Context, call *Call, route Route, query url.Values, perPage int, use func(T)) (total int, changed, whole bool, err error) {
 	if perPage <= 0 || perPage > PerPage {
 		perPage = PerPage
