@@ -48,11 +48,15 @@ func TestOnlyTheWholeFormIsAClaim(t *testing.T) {
 		"a replacing one": {form("demo-agent") + "<p>It replaces a claim that old left over. Reference: abcdefgh2346</p>",
 			"demo-agent"},
 		"takes over":                             {form("demo-agent") + "<p>It takes over from old. Reference: abcdefgh2346</p>", "demo-agent"},
+		"takes over with assignees":              {form("demo-agent") + "<p>It takes over from old. Reference: abcdefgh2346. Assignees: 1, 2</p>", "demo-agent"},
 		"takes over no claim":                    {form("demo-agent") + "<p>It takes over a task that nobody had claimed</p>", "demo-agent"},
 		"takes over no claim with assignees":     {form("demo-agent") + "<p>It takes over a task that nobody had claimed. Assignees: 1, 2</p>", "demo-agent"},
 		"takes over no claim with zero assignee": {form("demo-agent") + "<p>It takes over a task that nobody had claimed. Assignees: 0</p>", ""},
+		"takes over no claim with leading zero":  {form("demo-agent") + "<p>It takes over a task that nobody had claimed. Assignees: 01</p>", ""},
 		"takes over no claim with overflow":      {form("demo-agent") + "<p>It takes over a task that nobody had claimed. Assignees: 999999999999999999999</p>", ""},
 		"takes over no claim with mixed zero":    {form("demo-agent") + "<p>It takes over a task that nobody had claimed. Assignees: 1, 0</p>", ""},
+		"replaces with assignees rejected":       {form("demo-agent") + "<p>It replaces a claim that old left over. Reference: abcdefgh2346. Assignees: 1</p>", ""},
+		"continues with assignees rejected":      {form("demo-agent") + "<p>It continues the claim with the reference abcdefgh2346. Assignees: 1</p>", ""},
 		"without a reference":                    {form("demo-agent") + "<p>It takes over from old.</p>", ""},
 		"quoted":                                 {strings.Replace(form("demo-agent"), "<p>", "<blockquote><p>", 1) + "</blockquote>", ""},
 		"as code":                                {"<pre><code>" + form("demo-agent") + "</code></pre>", ""},
@@ -461,27 +465,40 @@ func TestEdited(t *testing.T) {
 	}
 }
 
-// TestTakeoverRepeatRefusesReassignedTask verifies that repeating a stopped takeover cannot join a
-// task that has moved out of work in progress or been reassigned exclusively away from the earlier holder.
+// TestTakeoverRepeatRefusesReassignedTask verifies that repeating a stopped takeover cannot proceed
+// after the task left work in progress or its assignees changed from what the takeover recorded.
 func TestTakeoverRepeatRefusesReassignedTask(t *testing.T) {
 	old := time.Now().UTC().Add(-48 * time.Hour).Format(time.RFC3339)
 	taken := time.Now().UTC().Add(-10 * time.Hour).Format(time.RFC3339)
 	prior := fmt.Sprintf(`{"id":1,"comment":%q,"created":%q,"author":{"id":1,"username":"alex"}}`,
 		fmt.Sprintf(claimForm, "demo-agent"), old)
-	takeFromAlex := fmt.Sprintf(`{"id":2,"comment":"<h3>Claim</h3><p>second-agent takes this task. Reference: abcdefgh2346</p><p>It takes over from demo-agent. Reference: abcdefgh2345</p>","created":%q,"author":{"id":3,"username":"bot-example"}}`,
+	priorSelf := fmt.Sprintf(`{"id":1,"comment":%q,"created":%q,"author":{"id":3,"username":"bot-example"}}`,
+		fmt.Sprintf(claimForm, "demo-agent"), old)
+	takeFromAlex := fmt.Sprintf(`{"id":2,"comment":"<h3>Claim</h3><p>second-agent takes this task. Reference: abcdefgh2346</p><p>It takes over from demo-agent. Reference: abcdefgh2345. Assignees: 1</p>","created":%q,"author":{"id":3,"username":"bot-example"}}`,
+		taken)
+	takeFromAlexLegacy := fmt.Sprintf(`{"id":2,"comment":"<h3>Claim</h3><p>second-agent takes this task. Reference: abcdefgh2346</p><p>It takes over from demo-agent. Reference: abcdefgh2345</p>","created":%q,"author":{"id":3,"username":"bot-example"}}`,
+		taken)
+	takeFromAlexAndBot := fmt.Sprintf(`{"id":2,"comment":"<h3>Claim</h3><p>second-agent takes this task. Reference: abcdefgh2346</p><p>It takes over from demo-agent. Reference: abcdefgh2345. Assignees: 1, 3</p>","created":%q,"author":{"id":3,"username":"bot-example"}}`,
+		taken)
+	takeSelf := fmt.Sprintf(`{"id":2,"comment":"<h3>Claim</h3><p>second-agent takes this task. Reference: abcdefgh2346</p><p>It takes over from demo-agent. Reference: abcdefgh2345. Assignees: 3</p>","created":%q,"author":{"id":3,"username":"bot-example"}}`,
 		taken)
 	takeUnclaimed := fmt.Sprintf(`{"id":2,"comment":"<h3>Claim</h3><p>second-agent takes this task. Reference: abcdefgh2346</p><p>It takes over a task that nobody had claimed</p>","created":%q,"author":{"id":3,"username":"bot-example"}}`,
 		taken)
 	takeUnclaimedAlex := fmt.Sprintf(`{"id":2,"comment":"<h3>Claim</h3><p>second-agent takes this task. Reference: abcdefgh2346</p><p>It takes over a task that nobody had claimed. Assignees: 1</p>","created":%q,"author":{"id":3,"username":"bot-example"}}`,
 		taken)
+	takeUnclaimedBot := fmt.Sprintf(`{"id":2,"comment":"<h3>Claim</h3><p>second-agent takes this task. Reference: abcdefgh2346</p><p>It takes over a task that nobody had claimed. Assignees: 3</p>","created":%q,"author":{"id":3,"username":"bot-example"}}`,
+		taken)
+	takeUnclaimedAlexBot := fmt.Sprintf(`{"id":2,"comment":"<h3>Claim</h3><p>second-agent takes this task. Reference: abcdefgh2346</p><p>It takes over a task that nobody had claimed. Assignees: 1, 3</p>","created":%q,"author":{"id":3,"username":"bot-example"}}`,
+		taken)
 	for _, tc := range []struct {
-		name      string
-		kanban    bool
-		lane      string
-		assignees string
-		comments  string
-		count     int
-		want      string
+		name        string
+		kanban      bool
+		withoutFlag bool
+		lane        string
+		assignees   string
+		comments    string
+		count       int
+		want        string
 	}{
 		{
 			name:      "moved to To-Do still assigned to earlier holder",
@@ -490,7 +507,25 @@ func TestTakeoverRepeatRefusesReassignedTask(t *testing.T) {
 			assignees: `[{"id":1,"username":"alex"}]`,
 			comments:  prior + "," + takeFromAlex,
 			count:     2,
-			want:      "alex",
+			want:      "To-Do",
+		},
+		{
+			name:      "claimed takeover moved to To-Do with both assigned",
+			kanban:    true,
+			lane:      `[{"id":1,"title":"To-Do","project_view_id":10,"count":1}]`,
+			assignees: `[{"id":1,"username":"alex"},{"id":3,"username":"bot-example"}]`,
+			comments:  prior + "," + takeFromAlex,
+			count:     2,
+			want:      "To-Do",
+		},
+		{
+			name:      "claimed takeover extra assignee added in Doing",
+			kanban:    true,
+			lane:      `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees: `[{"id":1,"username":"alex"},{"id":2,"username":"sam"},{"id":3,"username":"bot-example"}]`,
+			comments:  prior + "," + takeFromAlex,
+			count:     2,
+			want:      "sam",
 		},
 		{
 			name:      "unclaimed takeover moved to To-Do and assigned to sam",
@@ -499,7 +534,16 @@ func TestTakeoverRepeatRefusesReassignedTask(t *testing.T) {
 			assignees: `[{"id":2,"username":"sam"}]`,
 			comments:  takeUnclaimed,
 			count:     1,
-			want:      "sam",
+			want:      "To-Do",
+		},
+		{
+			name:      "unclaimed takeover all recorded assignees removed in Doing",
+			kanban:    true,
+			lane:      `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees: `[]`,
+			comments:  takeUnclaimedAlex,
+			count:     1,
+			want:      "nobody is assigned",
 		},
 		{
 			name:      "unclaimed takeover reassigned in Doing",
@@ -527,6 +571,80 @@ func TestTakeoverRepeatRefusesReassignedTask(t *testing.T) {
 			comments:  takeUnclaimed,
 			count:     1,
 			want:      "sam",
+		},
+		{
+			name:        "claimed takeover moved to To-Do with both assigned without take_over",
+			kanban:      true,
+			withoutFlag: true,
+			lane:        `[{"id":1,"title":"To-Do","project_view_id":10,"count":1}]`,
+			assignees:   `[{"id":1,"username":"alex"},{"id":3,"username":"bot-example"}]`,
+			comments:    prior + "," + takeFromAlex,
+			count:       2,
+			want:        "To-Do",
+		},
+		{
+			name:        "claimed takeover assignees cleared in Doing without take_over",
+			kanban:      true,
+			withoutFlag: true,
+			lane:        `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees:   `[]`,
+			comments:    prior + "," + takeFromAlex,
+			count:       2,
+			want:        "nobody is assigned",
+		},
+		{
+			name:      "claimed takeover with bot recorded and removed in Doing",
+			kanban:    true,
+			lane:      `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees: `[{"id":1,"username":"alex"}]`,
+			comments:  prior + "," + takeFromAlexAndBot,
+			count:     2,
+			want:      "changed since the takeover began",
+		},
+		{
+			name:      "self takeover bot removed in Doing",
+			kanban:    true,
+			lane:      `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees: `[]`,
+			comments:  priorSelf + "," + takeSelf,
+			count:     2,
+			want:      "nobody is assigned",
+		},
+		{
+			name:      "unclaimed takeover only bot recorded and removed in Doing",
+			kanban:    true,
+			lane:      `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees: `[]`,
+			comments:  takeUnclaimedBot,
+			count:     1,
+			want:      "nobody is assigned",
+		},
+		{
+			name:      "unclaimed takeover alex and bot recorded and bot removed in Doing",
+			kanban:    true,
+			lane:      `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees: `[{"id":1,"username":"alex"}]`,
+			comments:  takeUnclaimedAlexBot,
+			count:     1,
+			want:      "changed since the takeover began",
+		},
+		{
+			name:      "legacy claimed takeover without recorded assignees fails closed",
+			kanban:    true,
+			lane:      `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees: `[{"id":1,"username":"alex"}]`,
+			comments:  prior + "," + takeFromAlexLegacy,
+			count:     2,
+			want:      "alex",
+		},
+		{
+			name:      "kanban task with empty buckets refused",
+			kanban:    true,
+			lane:      `[]`,
+			assignees: `[{"id":1,"username":"alex"}]`,
+			comments:  prior + "," + takeFromAlex,
+			count:     2,
+			want:      "is not in the lane Doing",
 		},
 		{
 			name:      "no kanban view reassigned exclusively to sam",
@@ -564,8 +682,11 @@ func TestTakeoverRepeatRefusesReassignedTask(t *testing.T) {
 						taken, tc.lane, tc.assignees, tc.count, tc.comments)
 				}
 			})
-			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_claim_task",
-				Arguments: map[string]any{"task_id": 7, "claim_id": "abcdefgh2346", "take_over": true}})
+			args := map[string]any{"task_id": 7, "claim_id": "abcdefgh2346", "take_over": !tc.withoutFlag}
+			if tc.withoutFlag {
+				delete(args, "take_over")
+			}
+			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_claim_task", Arguments: args})
 			if err != nil {
 				t.Fatal(err)
 			}

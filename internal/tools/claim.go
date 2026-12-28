@@ -25,23 +25,27 @@ import (
 
 const maxWorker = 80
 
+func assigneeSuffix(assignees []vikunja.User) string {
+	ids := sortedIDs(assignees)
+	if len(ids) == 0 {
+		return ""
+	}
+	names := make([]string, len(ids))
+	for i, id := range ids {
+		names[i] = strconv.FormatInt(id, 10)
+	}
+	return ". Assignees: " + strings.Join(names, ", ")
+}
+
 func claimHTML(worker, ref string, old, own *claim, takeOver bool, assignees []vikunja.User) string {
 	body := fmt.Sprintf("<h3>Claim</h3><p>%s takes this task. Reference: %s</p>", html.EscapeString(worker), ref)
 	switch {
 	case own != nil:
 		body += "<p>It continues the claim with the reference " + own.ref + "</p>"
 	case takeOver && old != nil:
-		body += fmt.Sprintf("<p>It takes over from %s. Reference: %s</p>", html.EscapeString(old.worker), old.ref)
+		body += fmt.Sprintf("<p>It takes over from %s. Reference: %s%s</p>", html.EscapeString(old.worker), old.ref, assigneeSuffix(assignees))
 	case takeOver:
-		body += "<p>It takes over a task that nobody had claimed"
-		if ids := sortedIDs(assignees); len(ids) > 0 {
-			names := make([]string, len(ids))
-			for i, id := range ids {
-				names[i] = strconv.FormatInt(id, 10)
-			}
-			body += ". Assignees: " + strings.Join(names, ", ")
-		}
-		body += "</p>"
+		body += "<p>It takes over a task that nobody had claimed" + assigneeSuffix(assignees) + "</p>"
 	case old != nil:
 		body += fmt.Sprintf("<p>It replaces a claim that %s left over. Reference: %s</p>", html.EscapeString(old.worker), old.ref)
 	}
@@ -258,11 +262,12 @@ type claiming struct {
 	ref    string      // Of the comment of the claim that this call writes or releases.
 	repeat bool
 	// takeOver says that the caller asked for a takeover, and once take has checked it, that this is one.
-	takeOver bool
-	from     *claim  // The claim that this call takes over. Its account leaves the task.
-	assigned []int64 // Original assignees recorded by an unclaimed takeover.
-	made     []string
-	advice   string // What to do after a failure in the middle, when it is not to repeat the call.
+	takeOver     bool
+	fromTakeOver bool    // Whether this call repeats a takeover claim, with or without take_over=true.
+	from         *claim  // The claim that this call takes over. Its account leaves the task.
+	assigned     []int64 // Original assignees recorded by a takeover.
+	made         []string
+	advice       string // What to do after a failure in the middle, when it is not to repeat the call.
 }
 
 // stopped is an error of a step, with what the call has done and how to go on.
@@ -298,31 +303,45 @@ func (c *claiming) obstacle(ctx context.Context, task vikunja.Task, lane string)
 		}
 		return board.Fail(board.Refused, "%s is not ready: %s", task.Identifier, reason)
 	}
-	if !c.mayJoin(task) && len(task.Assignees) > 0 && !has(task, c.me.ID) {
+	if !c.takeOver && len(task.Assignees) > 0 && !has(task, c.me.ID) {
 		return board.Fail(board.Conflict, "%s is assigned to %s", task.Identifier, strings.Join(board.Usernames(task.Assignees), ", "))
+	}
+	if c.repeat && c.fromTakeOver {
+		return c.takeoverRetryError(task)
 	}
 	return nil
 }
 
-// mayJoin reports whether this call may add its account alongside others already assigned to the task.
-// On a fresh takeover, mayTake rejects the call before writing unless the task is quiet; on a repeat,
-// it may join only while the task is still in the lane for work in progress (when the board has one)
-// and either the earlier claim's account is still assigned or, for an unclaimed takeover, the recorded
-// assignees match unchanged.
-func (c *claiming) mayJoin(task vikunja.Task) bool {
-	if !c.takeOver {
-		return false
+// withoutID returns ids with drop removed, preserving order and without mutating ids.
+func withoutID(ids []int64, drop int64) []int64 {
+	var out []int64
+	for _, id := range ids {
+		if id != drop {
+			out = append(out, id)
+		}
 	}
-	if !c.repeat {
-		return true
-	}
+	return out
+}
+
+// takeoverRetryError says why repeating a stopped takeover cannot go on: the task must still be
+// in lanes.in_progress (when the board has one) and everyone assigned must match the account ids
+// recorded when the takeover began, allowing only this account to have been added.
+func (c *claiming) takeoverRetryError(task vikunja.Task) error {
 	if c.lane != nil && !c.InProgress(laneTitle(task)) {
-		return false
+		if lane := laneTitle(task); lane != "" {
+			return board.Fail(board.Conflict, "%s is in the lane %s, not %s", task.Identifier, lane, c.lane.Title)
+		}
+		return board.Fail(board.Conflict, "%s is not in the lane %s", task.Identifier, c.lane.Title)
 	}
-	if c.from != nil {
-		return c.earlierOn(task)
+	current := sortedIDs(task.Assignees)
+	if !slices.Equal(current, c.assigned) && !slices.Equal(withoutID(current, c.me.ID), c.assigned) {
+		if len(task.Assignees) > 0 {
+			return board.Fail(board.Conflict, "%s is assigned to %s, which changed since the takeover began",
+				task.Identifier, strings.Join(board.Usernames(task.Assignees), ", "))
+		}
+		return board.Fail(board.Conflict, "nobody is assigned to %s, which changed since the takeover began", task.Identifier)
 	}
-	return len(c.assigned) > 0 && slices.Equal(sortedIDs(task.Assignees), c.assigned)
+	return nil
 }
 
 // laneToCheck is the lane that can keep this call from the task. Who repeats a claim is the one who can
@@ -391,7 +410,7 @@ func (c *claiming) take(ctx context.Context, before vikunja.Task, known claims, 
 		c.advice = "A call with this claim_id and take_over=true does what is missing. One with this claim_id and " +
 			"release=true ends the claim, and leaves others who are assigned on the task"
 	}
-	if c.takeOver && known.holder == nil && !c.repeat {
+	if c.takeOver && !c.repeat {
 		for _, one := range before.Assignees {
 			if one.ID <= 0 {
 				return none, &vikunja.Error{Kind: vikunja.Unreadable, Message: "Vikunja does not state the id of an assignee"}
@@ -609,9 +628,12 @@ func (c *claiming) lose(ctx context.Context, task vikunja.Task, winner *claim) e
 // else can be replacing this one, and the order of the comments says which of the two was first.
 func (c *claiming) resume(ctx context.Context, current vikunja.Task, known claims, mine *claim) (claimTaskResult, error) {
 	lane := laneTitle(current)
+	if mine.first.takesOver {
+		c.fromTakeOver, c.assigned = true, mine.first.assigned
+	}
 	// Only on request: a person can have given the task back to the earlier account.
 	if c.takeOver = c.takeOver && mine.first.takesOver; c.takeOver {
-		c.from, c.assigned = mine.first.over, mine.first.assigned
+		c.from = mine.first.over
 	}
 	switch {
 	case current.Done:
@@ -620,6 +642,8 @@ func (c *claiming) resume(ctx context.Context, current vikunja.Task, known claim
 		result := c.result(current, mine)
 		result.Note = fmt.Sprintf("The task has moved on to the lane %s, so nothing was changed.", lane)
 		return result, nil
+	case mine.first.takesOver && c.lane != nil && !c.InProgress(lane):
+		return claimTaskResult{}, c.takeoverRetryError(current)
 	case has(current, c.me.ID) && !c.earlierOn(current) && (c.lane == nil || c.InProgress(lane)):
 		return c.result(current, mine), nil
 	}
