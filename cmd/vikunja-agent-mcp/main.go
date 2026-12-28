@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"flag"
 	"fmt"
@@ -23,30 +24,95 @@ import (
 
 const name = "vikunja-agent-mcp"
 
+// exitError carries a non-zero exit code for a subcommand that has already
+// written its diagnostic message to stderr.
+type exitError struct {
+	code int
+}
+
+func (e exitError) Error() string {
+	return fmt.Sprintf("exit status %d", e.code)
+}
+
+type subcommand struct {
+	name    string
+	summary string
+	run     func(ctx context.Context, args []string, environment config.Environment, stdout, stderr io.Writer) int
+}
+
+func subcommands() []subcommand {
+	return []subcommand{
+		{
+			name:    "check-config",
+			summary: "validate configuration and token files without starting the server",
+			run: func(_ context.Context, args []string, environment config.Environment, stdout, stderr io.Writer) int {
+				return runCheckConfig(args, environment, stdout, stderr)
+			},
+		},
+		{
+			name:    "check-update",
+			summary: "check GitHub Releases for a newer version",
+			run: func(ctx context.Context, args []string, _ config.Environment, stdout, stderr io.Writer) int {
+				return runCheckUpdate(ctx, checkUpdateOptions{
+					Args:           args,
+					CurrentVersion: version(),
+					Stdout:         stdout,
+					Stderr:         stderr,
+				})
+			},
+		},
+	}
+}
+
 func main() {
 	if err := run(context.Background(), os.Args[1:], os.LookupEnv, os.Stdout, os.Stderr); err != nil {
+		if coded, ok := errors.AsType[exitError](err); ok {
+			os.Exit(coded.code)
+		}
 		fmt.Fprintln(os.Stderr, name+":", err)
 		os.Exit(1)
 	}
 }
 
-// run answers --version, or else serves MCP until ctx or a signal stops it: on stdin and stdout until
-// the client leaves, or over HTTP if the settings say so.
+// run answers --version, dispatches known subcommands, or else serves MCP until ctx or a signal
+// stops it: on stdin and stdout until the client leaves, or over HTTP if the settings say so.
 func run(ctx context.Context, arguments []string, environment config.Environment, stdout, stderr io.Writer) error {
+	commands := subcommands()
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
 	flags.SetOutput(stderr)
+	flags.Usage = func() {
+		fmt.Fprintf(stderr, "Usage: %s [options] [command]\n\n", name)
+		fmt.Fprintln(stderr, "Without a command, serve MCP on stdin and stdout (or over HTTP).")
+		fmt.Fprintln(stderr, "\nCommands:")
+		for _, cmd := range commands {
+			fmt.Fprintf(stderr, "  %-14s %s\n", cmd.name, cmd.summary)
+		}
+		fmt.Fprintln(stderr, "\nOptions:")
+		flags.PrintDefaults()
+	}
 	showVersion := flags.Bool("version", false, "print the version and stop")
 	if err := flags.Parse(arguments); errors.Is(err, flag.ErrHelp) {
 		return nil
 	} else if err != nil {
 		return err
 	}
-	if flags.NArg() > 0 {
-		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
-	}
 	if *showVersion {
+		if flags.NArg() > 0 {
+			return fmt.Errorf("unexpected argument %q", flags.Arg(0))
+		}
 		_, err := fmt.Fprintln(stdout, name, version())
 		return err
+	}
+	if flags.NArg() > 0 {
+		for _, cmd := range commands {
+			if cmd.name == flags.Arg(0) {
+				if code := cmd.run(ctx, flags.Args()[1:], environment, stdout, stderr); code != 0 {
+					return exitError{code: code}
+				}
+				return nil
+			}
+		}
+		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	}
 	log := slog.New(slog.NewTextHandler(stderr, nil)) // Never stdout, which carries the protocol.
 	server, settings, err := newServer(environment, log)
@@ -69,6 +135,34 @@ func run(ctx context.Context, arguments []string, environment config.Environment
 	return nil
 }
 
+// loadedConfig holds the validated configuration shared by server startup and check-config.
+type loadedConfig struct {
+	settings config.Settings
+	roots    *x509.CertPool
+	policy   config.Policy
+	actors   *config.Actors
+}
+
+func loadConfig(environment config.Environment) (loadedConfig, error) {
+	settings, err := config.Load(environment)
+	if err != nil {
+		return loadedConfig{}, err
+	}
+	roots, err := config.LoadRoots(environment)
+	if err != nil {
+		return loadedConfig{}, err
+	}
+	policy, err := config.LoadPolicy(strings.TrimSpace(environment.Get("VIKUNJA_MCP_CONFIG")))
+	if err != nil {
+		return loadedConfig{}, err
+	}
+	actors, err := config.NewActors(policy.Actors, settings.PinnedActor, environment.Get)
+	if err != nil {
+		return loadedConfig{}, err
+	}
+	return loadedConfig{settings: settings, roots: roots, policy: policy, actors: actors}, nil
+}
+
 // service is the MCP server, and what the HTTP routes beside it ask.
 type service struct {
 	*mcp.Server
@@ -77,35 +171,23 @@ type service struct {
 
 // newServer reads the configuration and refuses a wrong one before a client sees the server.
 func newServer(environment config.Environment, log *slog.Logger) (*service, config.Settings, error) {
-	settings, err := config.Load(environment)
+	cfg, err := loadConfig(environment)
 	if err != nil {
-		return nil, settings, err
+		return nil, cfg.settings, err
 	}
-	roots, err := config.LoadRoots(environment)
-	if err != nil {
-		return nil, settings, err
-	}
-	policy, err := config.LoadPolicy(strings.TrimSpace(environment.Get("VIKUNJA_MCP_CONFIG")))
-	if err != nil {
-		return nil, settings, err
-	}
-	actors, err := config.NewActors(policy.Actors, settings.PinnedActor, environment.Get)
-	if err != nil {
-		return nil, settings, err
-	}
-	for _, problem := range actors.Unusable() {
+	for _, problem := range cfg.actors.Unusable() {
 		log.Error("no API token from a file, so every call for that actor fails", "error", problem)
 	}
-	client := vikunja.NewClient(settings.URL, settings.Timeout, roots)
+	client := vikunja.NewClient(cfg.settings.URL, cfg.settings.Timeout, cfg.roots)
 	server, err := tools.NewServer(&mcp.Implementation{Name: name, Version: version()}, tools.Backend{
-		Settings: settings,
-		Policy:   policy,
-		Actors:   actors,
+		Settings: cfg.settings,
+		Policy:   cfg.policy,
+		Actors:   cfg.actors,
 		Client:   client,
 		Log:      log,
 	})
-	ready := &readiness{actors: actors, client: client, log: log, keep: readyFor, deadline: readyDeadline}
-	return &service{server, ready}, settings, err
+	ready := &readiness{actors: cfg.actors, client: client, log: log, keep: readyFor, deadline: readyDeadline}
+	return &service{server, ready}, cfg.settings, err
 }
 
 // version is the release that Go recorded in this program: the tag for `go install` and for a

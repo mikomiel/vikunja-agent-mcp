@@ -76,6 +76,8 @@ A comment is a handoff when it starts with a heading "Handoff", whoever wrote it
 
 Vikunja sends the oldest 50 comments with a task. For a longer history the server makes one more request, for the newest 50. When the comments cannot come with the task, such as for a history that is too large or too slow to arrive in half the time of the call, the server asks for the newest 50 alone. With more than 100 comments, or more than 50 when they cannot come with the task, a handoff that is not among the newest 50 is not found, and `partial` is true: read `vikunja_list_comments` then. The oldest second of those 50 does not count either, because Vikunja sorts by the second only and a newer comment of it can be missing.
 
+`vikunja_list_comments` orders comments by creation time and then id (so imported comments stay in chronological order). For multi-page threads up to 2,000 comments, it recovers rows missed by unstable PostgreSQL timestamp-tie pagination across pages; when completeness cannot be verified (above 2,000 comments, persistent gaps, or a count that keeps changing), it returns `partial: true` with a `note`.
+
 ### Claims
 
 A claim is a comment that says who works on a task, so that two agents do not work on the same one. The server counts only a comment in one of these whole forms, whoever wrote it: a heading, and then the paragraph. In a quotation, a list or a code block it does not count. A reference is 12 characters from `a` to `z` and `2` to `7`.
@@ -397,6 +399,43 @@ With `VIKUNJA_MCP_ADMIN_TOOLS` turned on, add to the first table:
 The server reads a task reference such as `DEMO-12` or `#21` with `projects`, `tasks_by_index`. Vikunja shows `#21` for a task of a project without an identifier. The server takes it with a pinned project, or when the account can see only one project, archived ones included. Otherwise, use the id. The permissions of a token are fixed when it is created: to add one, make a new token.
 
 Vikunja answers 401 for a missing permission as well as for a bad token. The server then checks the token and says which of the two it is, and names the missing permission. When that check fails too, it names both reasons. It does not send the refused request again: replace the token, then restart the server.
+
+## CLI subcommands
+
+Without a subcommand, `vikunja-agent-mcp` serves MCP over stdio (or HTTP when `VIKUNJA_MCP_TRANSPORT=http`). `--version` prints the version and `-h`/`--help` lists the available options and subcommands.
+
+### `check-config`
+
+```sh
+vikunja-agent-mcp check-config
+```
+
+Validates the environment variables, `VIKUNJA_MCP_CONFIG` board file, `VIKUNJA_CA_FILE` PEM certificates, and every active token file that server startup loads (when `VIKUNJA_MCP_PINNED_ACTOR` is set, other actors' token files are skipped; when `[actors]` is configured, `VIKUNJA_TOKEN_FILE` is unused). It does not bind a port, start an MCP transport, or make any network calls, so it runs cleanly under `--read-only --cap-drop=ALL --network none`. Token values are never printed.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Configuration is valid (prints a short OK line to stdout), or `-h`/`--help` was requested |
+| `1` | Failed to write output |
+| `2` | Invalid flags, unexpected arguments, invalid configuration, or unusable token file (diagnostic on stderr) |
+
+### `check-update [--json]`
+
+```sh
+vikunja-agent-mcp check-update
+vikunja-agent-mcp check-update --json
+```
+
+On-demand only: it is never called during MCP server startup or tool calls. It queries `https://api.github.com/repos/mikomiel/vikunja-agent-mcp/releases/latest` over TLS 1.2+ with a 10-second timeout, refuses redirects, enforces a 1 MiB response limit, and validates both the semver tag (`vMAJOR.MINOR.PATCH`) and that `html_url` (when non-empty) equals the canonical release tag URL (`https://github.com/mikomiel/vikunja-agent-mcp/releases/tag/vMAJOR.MINOR.PATCH`).
+
+Non-semver or `dev` builds report `status: "dev_build"` with `update_available: false`. With `--json`, stdout receives a single deterministic JSON line containing `current_version`, `latest_version`, `status`, `update_available`, `release_url`, `install_method`, and `update_command`.
+
+`install_method` is inferred read-only from the executable path (and container marker files `/.dockerenv` or `/run/.containerenv` when no package-manager path matches): `container`, `uv_tool`, `pipx`, `claude_plugin` (`/.claude/plugins/` or `uv` cache `archive-v0` paths; `uv_tool` is checked first so persistent installs are not misclassified), `homebrew`, `nix`, or `standalone`.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Update check succeeded, or `-h`/`--help` was requested |
+| `1` | Network, HTTP, TLS, redirect, parse, oversize, or output write error (diagnostic on stderr) |
+| `2` | Invalid flags or unexpected arguments (diagnostic on stderr) |
 
 ## Older server
 
