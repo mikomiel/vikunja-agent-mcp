@@ -27,6 +27,26 @@ docker compose -f examples/demo/compose.yaml down
 - Each line holds the board before and after. After a change of a check, `score --results FILE` judges the same sessions again.
 - `--keep DIR` saves the transcripts. Keep them and the result file out of the repository.
 
+### OpenAI-compatible endpoints
+
+Pass `--client openai` to run the same benchmark against any OpenAI-compatible `/chat/completions` endpoint (such as DeepSeek or Mistral):
+
+```sh
+export OPENAI_API_KEY=...
+python3 tests/agents/compare.py run \
+  --client openai \
+  --api-base https://api.deepseek.com/v1 \
+  --api-key-env OPENAI_API_KEY \
+  --models deepseek-chat \
+  --server /tmp/vikunja-agent-mcp \
+  --results /tmp/results-openai.jsonl
+```
+
+- `--api-base` requires `https://` (or `http://` for loopback hosts only) without embedded credentials, query strings, or fragments.
+- `--api-key-env` names the environment variable holding the API key (default `OPENAI_API_KEY`). The key is never printed or saved in transcripts.
+- `--models` is required for `run`. `--reasoning-effort` is forwarded only when set, and `--max-turns` caps the turns per session (default `30`).
+- All MCP tool definitions are sent at the start of every session (like `--loading start`); `--loading demand` is not supported with `--client openai`. Compare results only within the same client and model setup.
+
 ## What is the same for both
 
 - The model, the client and [the rules of the board](rules.md), which name no tool and give the ids of the project, the owner (`{owner}`) and the bot (`{bot}`), plus plain-language rules for named-worker claims, handoffs and questions.
