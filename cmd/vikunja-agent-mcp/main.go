@@ -61,6 +61,13 @@ func subcommands() []subcommand {
 				})
 			},
 		},
+		{
+			name:    "doctor",
+			summary: "check Vikunja connectivity, token permissions, and visible projects without writing",
+			run: func(ctx context.Context, args []string, environment config.Environment, stdout, stderr io.Writer) int {
+				return runDoctor(ctx, args, environment, stdout, stderr)
+			},
+		},
 	}
 }
 
@@ -135,7 +142,7 @@ func run(ctx context.Context, arguments []string, environment config.Environment
 	return nil
 }
 
-// loadedConfig holds the validated configuration shared by server startup and check-config.
+// loadedConfig holds the validated configuration shared by server startup, check-config, and doctor.
 type loadedConfig struct {
 	settings config.Settings
 	roots    *x509.CertPool

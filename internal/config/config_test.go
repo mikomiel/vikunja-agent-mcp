@@ -275,6 +275,47 @@ func TestActors(t *testing.T) {
 	}
 }
 
+func TestActorsActive(t *testing.T) {
+	t.Run("nil_receiver", func(t *testing.T) {
+		var actors *config.Actors
+		if got := actors.Active(); got != nil {
+			t.Errorf("got %+v, want nil", got)
+		}
+	})
+
+	table := map[string]config.Actor{
+		"zeta":  {TokenEnv: "ZETA"},
+		"alpha": {TokenEnv: "ALPHA"},
+		"mid":   {TokenEnv: "MID"},
+	}
+
+	t.Run("unpinned_sorted", func(t *testing.T) {
+		actors, err := config.NewActors(table, "", from(nil).Get)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, one := range actors.Active() {
+			names = append(names, one.Name)
+		}
+		want := []string{"alpha", "mid", "zeta"}
+		if !slices.Equal(names, want) {
+			t.Errorf("got %v, want %v", names, want)
+		}
+	})
+
+	t.Run("pinned_single", func(t *testing.T) {
+		actors, err := config.NewActors(table, "mid", from(nil).Get)
+		if err != nil {
+			t.Fatal(err)
+		}
+		active := actors.Active()
+		if len(active) != 1 || active[0].Name != "mid" {
+			t.Errorf("got %+v, want only mid", active)
+		}
+	})
+}
+
 func TestUsernames(t *testing.T) {
 	actors, err := config.NewActors(map[string]config.Actor{
 		"first":  {Username: "alex", DisplayName: "sam", TokenEnv: "FIRST"},
