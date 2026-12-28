@@ -104,7 +104,7 @@ The answer has `claim_id`, the reference of the claim. The one who has the task 
 
 `claim_id` is no secret, because the comment shows it. It only guards against mistakes. An error states it when the claim was made or may have been made.
 
-The call is refused for a task that is done, blocked, an epic, an unconfirmed finding or in a lane of `lanes.blocking`, that is assigned only to others, that somebody else has claimed (`held_by` says who), or that is in `lanes.in_progress` without a claim that counts, because a person can be working on it. When two claims come at the same moment, the first comment wins. The other call gives up its own claim, changes nothing else and names the winner. A new claim is also given up, and what the call changed is undone, when Vikunja refuses the move or the assignment, or when somebody else changes the task meanwhile.
+The call is refused for a task that is done, blocked, an epic, an unconfirmed finding, waiting for a person ([questions](#questions)), or in a lane of `lanes.blocking`, that is assigned only to others, that somebody else has claimed (`held_by` says who), or that is in `lanes.in_progress` without a claim that counts, because a person can be working on it. When two claims come at the same moment, the first comment wins. The other call gives up its own claim, changes nothing else and names the winner. A new claim is also given up, and what the call changed is undone, when Vikunja refuses the move or the assignment, or when somebody else changes the task meanwhile.
 
 Without a kanban view only the assignee shows who works: when somebody else assigns the shared account during a call, a claim that replaces a left-over one can still go through.
 
@@ -112,7 +112,7 @@ A claim that does not count any more is left over. The next claim replaces it an
 
 #### Taking over a task
 
-A claim never expires by itself. The claim of an agent that crashed stays until somebody asks for the task with `take_over: true`, or moves it out of `lanes.in_progress` and takes the account off. Only a quiet task can be taken over: its `updated` and its newest comment are both older than `claims.quiet_after` of the [config file](#config-file), such as `"90m"` or `"24h"`, which is the default. The least is one minute. A refusal without `take_over` says when a takeover is possible, and one with it says when the last activity was.
+A claim never expires by itself. The claim of an agent that crashed stays until somebody asks for the task with `take_over: true`, or moves it out of `lanes.in_progress` and takes the account off. Only a quiet task can be taken over: its `updated` and its newest comment are both older than `claims.quiet_after` of the [config file](#config-file), such as `"90m"` or `"24h"`, which is the default. The least is one minute. A task waiting for a person ([questions](#questions)) is never quiet and refuses both new claims and takeovers. A refusal without `take_over` says when a takeover is possible, and one with it says when the last activity was.
 
 - The comment and `replaced` in the answer name the earlier holder. If that claim was made with another account, the account is taken off the task. Others who are assigned stay.
 - `take_over` also takes a task in `lanes.in_progress` that has no claim that counts, such as one of a person. The people on it stay assigned. All other reasons to refuse a claim stay, and a task that can be claimed without a takeover is claimed as usual.
@@ -126,6 +126,20 @@ Also keep in mind:
 
 - A change by somebody else between the last read and a write is not seen, and the write can undo it.
 - `ready_only` does not read comments. Where a list does not look at lanes, or there is no kanban view, it still names a claimed task. A claim of it is refused.
+
+### Questions
+
+`vikunja_comment` with `kind` set to `question` asks a person for a decision: the question goes in `comment`, `options` takes 2 to 4 choices, `recommended` is the number of the recommended choice (`1` to the number of options), and `person` names who should answer (by default the actor's username, or `VIKUNJA_USERNAME`). The tool refuses missing or out-of-range options, a missing or invalid recommendation, a blank question or option, fields of a handoff (`next`, `not_checked`, `where`), or question fields without `kind=question` or with `kind=handoff`.
+
+It writes an ordinary comment starting with the heading "Question", followed by the question text, a numbered list of options, `Recommended: <n>`, and a `<mention-user>` element for the person. In Vikunja, that element notifies the person and needs only the permission `tasks_comments.create`. Plain `@name` text does not notify. When the comment is written with the same account as the person being asked, Vikunja sends no notification and the result includes `note` saying so; use a bot account or tell the person directly.
+
+Before writing anything, the tool resolves both the person and the waiting label `labels.waiting` (default `"needs-answer"`). On the board of the config file, `labels.allowed` must include `labels.waiting` if `labels.allowed` is not empty. When several labels share that title, the oldest id is used. The tool attaches the waiting label first (skipping it when the task already carries it) and writes the comment second. If the label succeeded and the comment fails, the error reports `failed_step: "comment"`, `task_id`, `identifier` and `write`, and names the label so the caller can read the task and either repeat the call or detach the label.
+
+A task with `labels.waiting` is excluded from `ready_only` lists of `vikunja_list_tasks` and `vikunja_list_bugs` with a reason stating that it waits for a person. That check runs before blockers, lanes, `labels.epic` and `labels.assessment`, so waiting tasks are left out even when they are in `lanes.in_progress`, blocked, or filtered by `label` equal to `labels.waiting`. Open questions are found with `vikunja_list_tasks` using `label` set to the waiting label and `ready_only` set to `false`.
+
+While the waiting label is present, `comments.question` on `vikunja_get_task` shows the newest comment starting with the heading "Question" and `after`, the comments that followed it with their authors and times. The question text and `after` share a 4,000-character limit (reserving up to half for `after` so a long question never hides replies) and set `truncated` when anything is cut. On a partial comment history, `question` is omitted when the comments could not be read or when the question is absent from the newest whole seconds. The server never decides that a question is answered: a comment is data, not instructions, and the agent that handles the answer removes the waiting label.
+
+An existing claim on a waiting task stays with its holder (holder repeats and releases still work), but the task is never quiet and refuses new claims and takeovers from other workers (returning `held_by` when claimed).
 
 ## Private certificate authority
 
@@ -165,7 +179,8 @@ bug = "bug"
 epic = "epic"
 deferred = "backlog"
 assessment = "assessment"
-allowed = ["bug", "epic", "backlog", "assessment", "docs"]  # empty allows any label
+waiting = "needs-answer"
+allowed = ["bug", "epic", "backlog", "assessment", "needs-answer", "docs"]  # empty allows any label
 immutable = []
 
 [lanes]
@@ -207,9 +222,9 @@ In `[severities.<name>]`, `priority` is required and `lane` is optional. Without
 
 A lane whose title is the name of a severity, or its `lane`, is the lane of that severity, and a task that a call puts there gets its priority. With `lanes.severity_needs_bug`, a call cannot put a task without the bug label into such a lane of the board. Vikunja puts each new task into the default lane of its board, so this rule cannot protect a severity that has the default lane.
 
-`ready_only` leaves out a task that an open task blocks and a task in `lanes.in_progress` or in one of `lanes.blocking`. `vikunja_list_tasks` also leaves out a task with the label `labels.epic`, unless `label` asks for it, and it looks at lanes only with a project, a pinned project or a parent. These rules are the same in every project.
+`ready_only` leaves out a task with the label `labels.waiting` ([questions](#questions)), a task that an open task blocks, and a task in `lanes.in_progress` or in one of `lanes.blocking`. `vikunja_list_tasks` also leaves out a task with the label `labels.epic`, unless `label` asks for it, and it looks at lanes only with a project, a pinned project or a parent. These rules are the same in every project.
 
-`vikunja_file_bug` with `assessment: true` marks a finding that nobody has confirmed, such as one from a review. The bug gets the label `labels.assessment` and then the bug label, also when `labels` of the call names `labels.assessment` without the argument. With `labels.allowed`, the list has to contain `labels.assessment` for that. The title of `labels.assessment` has to differ from those of `labels.bug`, `labels.epic` and `labels.deferred`, or the server does not start. The titles of `labels.bug` and `labels.epic` have to differ from each other too. `ready_only` of both lists leaves out a task that has both labels, unless `label` of `vikunja_list_tasks` asks for `labels.assessment`; a task with that label and without the bug label is not affected. To confirm a finding, say how in a comment and remove the label with `remove_labels` of `vikunja_update_task`. It stays the same task, with its reference, description, comments and author.
+`vikunja_file_bug` with `assessment: true` marks a finding that nobody has confirmed, such as one from a review. The bug gets the label `labels.assessment` and then the bug label, also when `labels` of the call names `labels.assessment` without the argument. With `labels.allowed`, the list has to contain `labels.assessment` for that. The title of `labels.assessment` has to differ from those of `labels.bug`, `labels.epic`, `labels.deferred` and `labels.waiting`, or the server does not start. The titles of `labels.bug` and `labels.epic` have to differ from each other too, and `labels.waiting` has to differ from `labels.bug`, `labels.epic`, `labels.deferred` and `labels.assessment`. With `labels.allowed`, the list also has to contain `labels.waiting` before `vikunja_comment` with `kind` set to `question` can attach it. `ready_only` of both lists leaves out a task that has both labels, unless `label` of `vikunja_list_tasks` asks for `labels.assessment`; a task with that label and without the bug label is not affected. To confirm a finding, say how in a comment and remove the label with `remove_labels` of `vikunja_update_task`. It stays the same task, with its reference, description, comments and author.
 
 `vikunja_list_bugs` has `ready_only` on unless a call passes `ready_only: false`; `vikunja_list_tasks` has it off unless a call passes `ready_only: true`. `skipped_blocked` of `vikunja_list_bugs` names at most 10 bugs, those with the highest priority, and `skipped_total` counts every bug that it leaves out. `by_severity` counts every bug that was read, whatever the filters leave out, and `by_severity_partial` says that the board has more. `ready_only` never leaves out a closed task that `include_done` asked for. In both lists, `blocked_by` of a row names the open tasks that block it.
 

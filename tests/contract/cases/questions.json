@@ -244,6 +244,311 @@
         }
       ],
       "after": "unchanged"
+    },
+    {
+      "name": "a bot asks the person the server works for, marks the task, and get_task shows the question",
+      "account": "bot",
+      "board": {
+        "tasks": [{"title": "Pick approach"}]
+      },
+      "steps": [
+        {
+          "tool": "vikunja_comment",
+          "args": {
+            "task_id": "DEMO-1",
+            "kind": "question",
+            "comment": "Which approach?",
+            "options": ["Fast", "Safe"],
+            "recommended": 1
+          },
+          "expect": {
+            "task_id": {"$any": true},
+            "task": {"identifier": "DEMO-1"},
+            "comment_id": {"$any": true},
+            "label": {"id": {"$any": true}, "title": "needs-answer", "created": true},
+            "mentioned": "${me}",
+            "note": {"$absent": true}
+          }
+        },
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"project": "Demo", "ready_only": true},
+          "expect": {
+            "count": 0,
+            "skipped_blocked": [{"identifier": "DEMO-1", "reason": {"$contains": "waits for a person"}}]
+          }
+        },
+        {
+          "tool": "vikunja_get_task",
+          "args": {"task_id": "DEMO-1"},
+          "expect": {
+            "comments": {
+              "total": 1,
+              "question": {
+                "author": {"username": "${account}"},
+                "created": {"$any": true},
+                "text": "### Question\n\nWhich approach?\n\n1. Fast\n2. Safe\n\nRecommended: 1\n\n@${me}",
+                "after": [],
+                "truncated": false
+              }
+            }
+          }
+        },
+        {"api": ["POST", "/tasks/${DEMO-1}/comments", {"comment": "<p>Use Safe</p>"}]},
+        {
+          "tool": "vikunja_get_task",
+          "args": {"task_id": "DEMO-1"},
+          "expect": {
+            "comments": {
+              "total": 2,
+              "question": {
+                "after": [{"author": {"username": "${me}"}, "created": {"$any": true}, "text": "Use Safe"}]
+              }
+            }
+          }
+        },
+        {"tool": "vikunja_manage_labels", "args": {"action": "detach", "task_id": "DEMO-1", "labels": ["needs-answer"]}},
+        {
+          "tool": "vikunja_get_task",
+          "args": {"task_id": "DEMO-1"},
+          "expect": {"comments": {"total": 2, "question": {"$absent": true}}}
+        },
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"project": "Demo", "ready_only": true},
+          "expect": {"count": 1, "tasks": [{"identifier": "DEMO-1"}]}
+        }
+      ],
+      "after": {
+        "tasks": {
+          "DEMO-1": {
+            "labels": [],
+            "comments": [{"$contains": "data-id=\"${me}\""}, "<p>Use Safe</p>"]
+          }
+        }
+      }
+    },
+    {
+      "name": "a regular account asking itself gets a note and asking another person does not",
+      "account": "user",
+      "board": {
+        "tasks": [{"title": "Self ask"}, {"title": "Other ask"}]
+      },
+      "steps": [
+        {
+          "tool": "vikunja_comment",
+          "args": {
+            "task_id": "DEMO-1",
+            "kind": "question",
+            "comment": "Keep A or B?",
+            "options": ["A", "B"],
+            "recommended": 1
+          },
+          "expect": {
+            "label": {"title": "needs-answer", "created": true},
+            "mentioned": "${me}",
+            "note": {"$contains": "does not notify"}
+          }
+        },
+        {
+          "tool": "vikunja_comment",
+          "args": {
+            "task_id": "DEMO-2",
+            "kind": "question",
+            "comment": "Confirm?",
+            "options": ["Yes", "No"],
+            "recommended": 2,
+            "person": "${other}"
+          },
+          "expect": {
+            "label": {"title": "needs-answer", "created": false},
+            "mentioned": "${other}",
+            "note": {"$absent": true}
+          }
+        },
+        {
+          "tool": "vikunja_comment",
+          "args": {
+            "task_id": "DEMO-1",
+            "kind": "question",
+            "comment": "Follow-up?",
+            "options": ["One", "Two"],
+            "recommended": 1
+          },
+          "expect": {
+            "label": {"$absent": true},
+            "mentioned": "${me}",
+            "note": {"$contains": "does not notify"}
+          }
+        },
+        {
+          "tool": "vikunja_get_task",
+          "args": {"task_id": "DEMO-1"},
+          "expect": {
+            "comments": {
+              "total": 2,
+              "question": {"text": {"$contains": "Follow-up?"}, "after": []}
+            }
+          }
+        }
+      ],
+      "after": {
+        "tasks": {
+          "DEMO-1": {"labels": ["needs-answer"], "comments": {"$length": 2}},
+          "DEMO-2": {"labels": ["needs-answer"], "comments": {"$length": 1}}
+        }
+      }
+    },
+    {
+      "name": "labels.allowed refuses an unlisted waiting label",
+      "config": ["project = \"Demo\"", "[labels]", "allowed = [\"bug\", \"docs\"]"],
+      "board": {"tasks": [{"title": "Blocked by policy"}]},
+      "steps": [
+        {
+          "tool": "vikunja_comment",
+          "args": {
+            "task_id": "DEMO-1",
+            "kind": "question",
+            "comment": "Which?",
+            "options": ["A", "B"],
+            "recommended": 1
+          },
+          "error": ["LABEL_NOT_IN_VOCABULARY", "needs-answer"],
+          "expect": {"code": "refused", "write": "not_sent"}
+        }
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "labels.allowed permits a listed custom waiting label",
+      "config": ["project = \"Demo\"", "[labels]", "waiting = \"ask-human\"", "allowed = [\"ask-human\"]"],
+      "board": {"tasks": [{"title": "Custom allowed"}]},
+      "steps": [
+        {
+          "tool": "vikunja_comment",
+          "args": {
+            "task_id": "DEMO-1",
+            "kind": "question",
+            "comment": "Which?",
+            "options": ["A", "B"],
+            "recommended": 1
+          },
+          "expect": {
+            "label": {"title": "ask-human", "created": true},
+            "mentioned": "${me}"
+          }
+        }
+      ],
+      "after": {
+        "tasks": {
+          "DEMO-1": {"labels": ["ask-human"], "comments": {"$length": 1}}
+        }
+      }
+    },
+    {
+      "name": "a question refuses missing or invalid arguments, wrong-kind fields, or unknown person",
+      "board": {"tasks": [{"title": "Bad calls"}]},
+      "steps": [
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "kind": "question", "comment": "Which?", "recommended": 1}, "error": ["options"], "expect": {"code": "invalid_argument", "write": "not_sent"}},
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "kind": "question", "comment": "Which?", "options": ["Only one"], "recommended": 1}, "error": ["2 to 4"], "expect": {"code": "invalid_argument", "write": "not_sent"}},
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "kind": "question", "comment": "Which?", "options": ["1", "2", "3", "4", "5"], "recommended": 1}, "error": ["2 to 4"], "expect": {"code": "invalid_argument", "write": "not_sent"}},
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "kind": "question", "comment": "Which?", "options": ["A", "#"], "recommended": 1}, "error": ["blank"], "expect": {"code": "invalid_argument", "write": "not_sent"}},
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "kind": "question", "comment": "Which?", "options": ["A", "B"]}, "error": ["recommended"], "expect": {"code": "invalid_argument", "write": "not_sent"}},
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "kind": "question", "comment": "Which?", "options": ["A", "B"], "recommended": 0}, "error": ["1 to 2"], "expect": {"code": "invalid_argument", "write": "not_sent"}},
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "kind": "question", "comment": "Which?", "options": ["A", "B"], "recommended": 3}, "error": ["1 to 2"], "expect": {"code": "invalid_argument", "write": "not_sent"}},
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "kind": "question", "comment": "   ", "options": ["A", "B"], "recommended": 1}, "error": ["blank"], "expect": {"code": "invalid_argument", "write": "not_sent"}},
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "kind": "question", "comment": "Which?", "options": ["A", "B"], "recommended": 1, "next": "Do it"}, "error": ["kind=handoff"], "expect": {"code": "invalid_argument", "write": "not_sent"}},
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "kind": "handoff", "comment": "Done", "next": "Next", "options": ["A", "B"]}, "error": ["kind=question"], "expect": {"code": "invalid_argument", "write": "not_sent"}},
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "comment": "Note", "options": ["A", "B"]}, "error": ["kind=question"], "expect": {"code": "invalid_argument", "write": "not_sent"}},
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "comment": "Note", "recommended": 1}, "error": ["kind=question"], "expect": {"code": "invalid_argument", "write": "not_sent"}},
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "comment": "Note", "person": "${me}"}, "error": ["kind=question"], "expect": {"code": "invalid_argument", "write": "not_sent"}},
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "kind": "question", "comment": "Which?", "options": ["A", "B"], "recommended": 1, "person": "no-such-user-for-question"}, "error": ["no-such-user-for-question"], "expect": {"code": "not_found", "write": "not_sent"}}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "a question without VIKUNJA_USERNAME or person is refused",
+      "env": {"VIKUNJA_USERNAME": ""},
+      "board": {"tasks": [{"title": "No actor"}]},
+      "steps": [
+        {
+          "tool": "vikunja_comment",
+          "args": {
+            "task_id": "DEMO-1",
+            "kind": "question",
+            "comment": "Which?",
+            "options": ["A", "B"],
+            "recommended": 1
+          },
+          "error": ["person"],
+          "expect": {"code": "invalid_argument", "write": "not_sent"}
+        }
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "a question that marks the task and fails on the comment reports the partial state and succeeds on repeat",
+      "faults": [{"method": "POST", "path": "/tasks/\\d+/comments", "times": 1, "status": 500, "body": {"detail": "database is locked"}}],
+      "board": {"tasks": [{"title": "Partial write"}]},
+      "steps": [
+        {
+          "tool": "vikunja_comment",
+          "args": {
+            "task_id": "DEMO-1",
+            "kind": "question",
+            "comment": "Which?",
+            "options": ["A", "B"],
+            "recommended": 1
+          },
+          "error": ["needs-answer", "comment"],
+          "expect": {
+            "code": "http_500",
+            "failed_step": "comment",
+            "task_id": {"$any": true},
+            "identifier": "DEMO-1",
+            "write": "maybe_made"
+          }
+        },
+        {
+          "tool": "vikunja_comment",
+          "args": {
+            "task_id": "DEMO-1",
+            "kind": "question",
+            "comment": "Which?",
+            "options": ["A", "B"],
+            "recommended": 1
+          },
+          "expect": {
+            "label": {"$absent": true},
+            "mentioned": "${me}"
+          }
+        }
+      ],
+      "after": {
+        "tasks": {
+          "DEMO-1": {"labels": ["needs-answer"], "comments": {"$length": 1}}
+        }
+      }
+    },
+    {
+      "name": "a question fails cleanly if attaching an existing waiting label is refused",
+      "faults": [{"method": "POST", "path": "/tasks/\\d+/labels", "status": 403, "body": {"detail": "no write access"}}],
+      "board": {"labels": ["needs-answer"], "tasks": [{"title": "Label refused"}]},
+      "steps": [
+        {
+          "tool": "vikunja_comment",
+          "args": {
+            "task_id": "DEMO-1",
+            "kind": "question",
+            "comment": "Which?",
+            "options": ["A", "B"],
+            "recommended": 1
+          },
+          "error": ["403"],
+          "expect": {"code": "http_403", "write": "refused"}
+        }
+      ],
+      "after": "unchanged"
     }
   ]
 }

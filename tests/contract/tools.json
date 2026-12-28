@@ -368,13 +368,19 @@
         "kind": {"types": ["null", "string"], "default": null},
         "next": {"types": ["null", "string"], "default": null},
         "not_checked": {"types": ["null", "string"], "default": null},
-        "where": {"types": ["null", "string"], "default": null}
+        "where": {"types": ["null", "string"], "default": null},
+        "options": {"types": ["array", "null", "string"], "default": null},
+        "recommended": {"types": ["integer", "null"], "default": null},
+        "person": {"types": ["null", "string"], "default": null}
       },
       "result": {
         "actor": "string",
         "task_id": "integer",
         "task": "TaskRef",
-        "comment_id": "integer"
+        "comment_id": "integer",
+        "label": "AttachedLabel",
+        "mentioned": "string",
+        "note": "string"
       }
     },
     "vikunja_list_comments": {

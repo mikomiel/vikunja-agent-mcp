@@ -23,11 +23,13 @@ func TestAFailedWriteSaysWhatItDid(t *testing.T) {
 	linked := maps.Clone(bug)
 	linked["related_to"] = []int{8}
 	move := map[string]any{"task_id": 7, "lane": "P1", "project": 2, "comment": "x"}
+	question := map[string]any{"task_id": 7, "kind": "question", "comment": "Which?", "options": []string{"A", "B"}, "recommended": 1, "person": "ann"}
 	const (
 		refused = `"write":"refused"`
 		unsure  = `"write":"maybe_made"`
 		nothing = `"write":"not_sent"`
 		list    = `200 {"items":[{"id":5,"title":"P1"}],"page":1,"per_page":50,"total":1,"total_pages":1}`
+		waiting = `200 {"items":[{"id":2,"title":"needs-answer"}],"page":1,"per_page":50,"total":1,"total_pages":1}`
 		people  = `200 {"items":[{"id":1,"username":"ann"},{"id":2,"username":"bob"}],"page":1,"per_page":50,"total":2,"total_pages":1}`
 		step    = `200 {"id":7,"identifier":"DEMO-1","project_id":2,"description":"<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"false\"><p>go</p></li></ul>"}`
 		teams   = `200 {"items":[{"id":3,"name":"Builders"}],"page":1,"per_page":50,"total":1,"total_pages":1}`
@@ -69,6 +71,16 @@ func TestAFailedWriteSaysWhatItDid(t *testing.T) {
 			map[string]string{"POST /tasks/7/labels": "403"}, []string{"was created", unsure}},
 		"a new label that an update cannot attach": {"vikunja_update_task", map[string]any{"task_id": 7, "labels": []string{"fresh"}},
 			map[string]string{"POST /tasks/7/labels": "403"}, []string{"was created", unsure}},
+		"a question whose new waiting label is refused": {"vikunja_comment", question,
+			map[string]string{"POST /tasks/7/labels": "403"}, []string{"was created", unsure}},
+		"a question whose existing waiting label is refused": {"vikunja_comment", question,
+			map[string]string{"GET /labels": waiting, "POST /tasks/7/labels": "403"}, []string{refused}},
+		"the comment after the waiting label": {"vikunja_comment", question,
+			map[string]string{"GET /labels": waiting, "POST /tasks/7/comments": "403"},
+			[]string{`"failed_step":"comment"`, `needs-answer`, refused}},
+		"a proxy gives up on the comment after the waiting label": {"vikunja_comment", question,
+			map[string]string{"GET /labels": waiting, "POST /tasks/7/comments": "504"},
+			[]string{`"failed_step":"comment"`, `needs-answer`, unsure}},
 
 		// An earlier request of the failed step succeeded.
 		"the second person": {"vikunja_assign", map[string]any{"task_id": 7, "usernames": []string{"ann", "bob"}},
@@ -171,6 +183,10 @@ func reply(w http.ResponseWriter, request string) {
 		fmt.Fprintf(w, page, `{"id":4,"view_kind":"kanban"}`)
 	case "GET /projects/2/views/4/buckets/tasks":
 		fmt.Fprint(w, `{"items":[{"id":5,"title":"P1"}]}`)
+	case "GET /projects/2/users/search":
+		fmt.Fprintf(w, page, `{"id":1,"username":"ann"}`)
+	case "GET /user":
+		fmt.Fprint(w, `{"id":99,"username":"bot","bot_owner_id":1}`)
 	case "GET /projects/2", "GET /tasks/8":
 		fmt.Fprint(w, `{"id":`+request[len(request)-1:]+`,"title":"Demo"}`)
 	default:
