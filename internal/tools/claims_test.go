@@ -4,7 +4,11 @@ import (
 	json "encoding/json/v2"
 	"fmt"
 	"html"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -12,6 +16,10 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/mikomiel/vikunja-agent-mcp/internal/config"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/tools"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
 )
 
 const claimForm = "<h3>Claim</h3><p>%s takes this task. Reference: abcdefgh2345</p>"
@@ -647,6 +655,63 @@ func TestTakeoverRepeatRefusesReassignedTask(t *testing.T) {
 			want:      "is not in the lane Doing",
 		},
 		{
+			name:      "unclaimed takeover bot assigned and sam added in Doing",
+			kanban:    true,
+			lane:      `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees: `[{"id":1,"username":"alex"},{"id":2,"username":"sam"},{"id":3,"username":"bot-example"}]`,
+			comments:  takeUnclaimedAlex,
+			count:     1,
+			want:      "sam",
+		},
+		{
+			name:        "unclaimed takeover bot assigned and sam added in Doing without take_over",
+			kanban:      true,
+			withoutFlag: true,
+			lane:        `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees:   `[{"id":1,"username":"alex"},{"id":2,"username":"sam"},{"id":3,"username":"bot-example"}]`,
+			comments:    takeUnclaimedAlex,
+			count:       1,
+			want:        "sam",
+		},
+		{
+			name:      "unclaimed takeover bot assigned and alex removed in Doing",
+			kanban:    true,
+			lane:      `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees: `[{"id":3,"username":"bot-example"}]`,
+			comments:  takeUnclaimedAlex,
+			count:     1,
+			want:      "changed since the takeover began",
+		},
+		{
+			name:        "unclaimed takeover bot assigned and alex removed in Doing without take_over",
+			kanban:      true,
+			withoutFlag: true,
+			lane:        `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees:   `[{"id":3,"username":"bot-example"}]`,
+			comments:    takeUnclaimedAlex,
+			count:       1,
+			want:        "changed since the takeover began",
+		},
+		{
+			name:      "claimed takeover completed and sam added in Doing",
+			kanban:    true,
+			lane:      `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees: `[{"id":2,"username":"sam"},{"id":3,"username":"bot-example"}]`,
+			comments:  prior + "," + takeFromAlex,
+			count:     2,
+			want:      "sam",
+		},
+		{
+			name:        "claimed takeover completed and sam added in Doing without take_over",
+			kanban:      true,
+			withoutFlag: true,
+			lane:        `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees:   `[{"id":2,"username":"sam"},{"id":3,"username":"bot-example"}]`,
+			comments:    prior + "," + takeFromAlex,
+			count:       2,
+			want:        "sam",
+		},
+		{
 			name:      "no kanban view reassigned exclusively to sam",
 			kanban:    false,
 			lane:      `[]`,
@@ -697,6 +762,170 @@ func TestTakeoverRepeatRefusesReassignedTask(t *testing.T) {
 			said := content.Text
 			if !result.IsError || !strings.Contains(said, `"code":"conflict"`) || !strings.Contains(said, tc.want) {
 				t.Fatalf("want conflict naming %s, got isError=%t said=%s", tc.want, result.IsError, said)
+			}
+		})
+	}
+}
+
+// TestTakeoverRepeatCompletedAndBlockingLane verifies that a takeover moved to a configured
+// blocking lane is refused (with or without take_over), while a completed claimed takeover in
+// lanes.in_progress stays idempotent both alone and when another recorded assignee remains.
+func TestTakeoverRepeatCompletedAndBlockingLane(t *testing.T) {
+	old := time.Now().UTC().Add(-48 * time.Hour).Format(time.RFC3339)
+	taken := time.Now().UTC().Add(-10 * time.Hour).Format(time.RFC3339)
+	prior := fmt.Sprintf(`{"id":1,"comment":%q,"created":%q,"author":{"id":1,"username":"alex"}}`,
+		fmt.Sprintf(claimForm, "demo-agent"), old)
+	takeFromAlex := fmt.Sprintf(`{"id":2,"comment":"<h3>Claim</h3><p>second-agent takes this task. Reference: abcdefgh2346</p><p>It takes over from demo-agent. Reference: abcdefgh2345. Assignees: 1</p>","created":%q,"author":{"id":3,"username":"bot-example"}}`,
+		taken)
+	takeFromAlexAndBot := fmt.Sprintf(`{"id":2,"comment":"<h3>Claim</h3><p>second-agent takes this task. Reference: abcdefgh2346</p><p>It takes over from demo-agent. Reference: abcdefgh2345. Assignees: 1, 3</p>","created":%q,"author":{"id":3,"username":"bot-example"}}`,
+		taken)
+	takeFromAlexAndSam := fmt.Sprintf(`{"id":2,"comment":"<h3>Claim</h3><p>second-agent takes this task. Reference: abcdefgh2346</p><p>It takes over from demo-agent. Reference: abcdefgh2345. Assignees: 1, 2</p>","created":%q,"author":{"id":3,"username":"bot-example"}}`,
+		taken)
+	policyPath := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(policyPath, []byte("[lanes]\nblocking = [\"Review\"]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	policy, err := config.LoadPolicy(policyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name        string
+		withoutFlag bool
+		lane        string
+		assignees   string
+		comments    string
+		wantErr     string
+	}{
+		{
+			name:      "blocking lane refused with take_over",
+			lane:      `[{"id":4,"title":"Review","project_view_id":10,"count":1}]`,
+			assignees: `[{"id":1,"username":"alex"},{"id":3,"username":"bot-example"}]`,
+			comments:  prior + "," + takeFromAlex,
+			wantErr:   "Review",
+		},
+		{
+			name:        "blocking lane refused without take_over",
+			withoutFlag: true,
+			lane:        `[{"id":4,"title":"Review","project_view_id":10,"count":1}]`,
+			assignees:   `[{"id":1,"username":"alex"},{"id":3,"username":"bot-example"}]`,
+			comments:    prior + "," + takeFromAlex,
+			wantErr:     "Review",
+		},
+		{
+			name:      "completed takeover alone in Doing with take_over",
+			lane:      `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees: `[{"id":3,"username":"bot-example"}]`,
+			comments:  prior + "," + takeFromAlex,
+		},
+		{
+			name:        "completed takeover alone in Doing without take_over",
+			withoutFlag: true,
+			lane:        `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees:   `[{"id":3,"username":"bot-example"}]`,
+			comments:    prior + "," + takeFromAlex,
+		},
+		{
+			name:      "completed takeover keeping sam in Doing with take_over",
+			lane:      `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees: `[{"id":2,"username":"sam"},{"id":3,"username":"bot-example"}]`,
+			comments:  prior + "," + takeFromAlexAndSam,
+		},
+		{
+			name:        "completed takeover keeping sam in Doing without take_over",
+			withoutFlag: true,
+			lane:        `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees:   `[{"id":2,"username":"sam"},{"id":3,"username":"bot-example"}]`,
+			comments:    prior + "," + takeFromAlexAndSam,
+		},
+		{
+			name:      "completed takeover with pre-assigned bot in Doing",
+			lane:      `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees: `[{"id":3,"username":"bot-example"}]`,
+			comments:  prior + "," + takeFromAlexAndBot,
+		},
+		{
+			name:      "claimed takeover with co-assignee sam dropped in Doing",
+			lane:      `[{"id":2,"title":"Doing","project_view_id":10,"count":1}]`,
+			assignees: `[{"id":3,"username":"bot-example"}]`,
+			comments:  prior + "," + takeFromAlexAndSam,
+			wantErr:   "changed since the takeover began",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet {
+					t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusTeapot)
+					return
+				}
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/user"):
+					fmt.Fprint(w, `{"id":3,"username":"bot-example","bot_owner_id":1}`)
+				case strings.HasSuffix(r.URL.Path, "/views"):
+					fmt.Fprint(w, `{"items":[{"id":10,"view_kind":"kanban","default_bucket_id":1,"done_bucket_id":3}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+				case strings.HasSuffix(r.URL.Path, "/buckets/tasks"):
+					fmt.Fprint(w, `{"items":[{"id":1,"title":"To-Do","project_view_id":10,"tasks":[]},{"id":2,"title":"Doing","project_view_id":10,"tasks":[]},{"id":4,"title":"Review","project_view_id":10,"tasks":[]}]}`)
+				default:
+					fmt.Fprintf(w, `{"id":7,"identifier":"DEMO-1","project_id":3,"updated":%q,"buckets":%s,"assignees":%s,"comment_count":2,"comments":[%s]}`,
+						taken, tc.lane, tc.assignees, tc.comments)
+				}
+			}))
+			t.Cleanup(upstream.Close)
+			actors, err := config.NewActors(nil, "", func(name string) string {
+				if strings.HasSuffix(name, "_FILE") {
+					return ""
+				}
+				return "synthetic-secret"
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			settings := config.Settings{URL: upstream.URL, Timezone: time.UTC, Timeout: 20 * time.Second, Deadline: 20 * time.Second}
+			server, err := tools.NewServer(&mcp.Implementation{Name: "test", Version: "0"}, tools.Backend{
+				Settings: settings,
+				Policy:   policy,
+				Actors:   actors,
+				Client:   vikunja.NewClient(upstream.URL, settings.Timeout, nil),
+				Log:      slog.New(slog.DiscardHandler),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			here, there := mcp.NewInMemoryTransports()
+			if _, err := server.Connect(t.Context(), there, nil); err != nil {
+				t.Fatal(err)
+			}
+			session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), here, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := session.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			args := map[string]any{"task_id": 7, "claim_id": "abcdefgh2346", "take_over": !tc.withoutFlag}
+			if tc.withoutFlag {
+				delete(args, "take_over")
+			}
+			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_claim_task", Arguments: args})
+			if err != nil {
+				t.Fatal(err)
+			}
+			content, ok := result.Content[0].(*mcp.TextContent)
+			if !ok {
+				t.Fatalf("unexpected content type %T", result.Content[0])
+			}
+			said := content.Text
+			if tc.wantErr != "" {
+				if !result.IsError || !strings.Contains(said, `"code":"conflict"`) || !strings.Contains(said, tc.wantErr) {
+					t.Fatalf("want conflict naming %s, got isError=%t said=%s", tc.wantErr, result.IsError, said)
+				}
+				return
+			}
+			if result.IsError {
+				t.Fatalf("want success, got %s", said)
 			}
 		})
 	}

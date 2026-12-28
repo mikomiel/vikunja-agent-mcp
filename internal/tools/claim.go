@@ -265,6 +265,7 @@ type claiming struct {
 	takeOver     bool
 	fromTakeOver bool    // Whether this call repeats a takeover claim, with or without take_over=true.
 	from         *claim  // The claim that this call takes over. Its account leaves the task.
+	takenFrom    *claim  // Earlier claim replaced by a repeated takeover, even when take_over=true is omitted.
 	assigned     []int64 // Original assignees recorded by a takeover.
 	made         []string
 	advice       string // What to do after a failure in the middle, when it is not to repeat the call.
@@ -323,9 +324,30 @@ func withoutID(ids []int64, drop int64) []int64 {
 	return out
 }
 
+// validTakeoverAssignees reports whether task.Assignees matches one of the allowed takeover states:
+// the initial recorded ids, those ids plus this account, or for a claimed takeover once this account
+// is assigned, those ids with the earlier claim's account removed plus this account.
+func (c *claiming) validTakeoverAssignees(task vikunja.Task) bool {
+	current := sortedIDs(task.Assignees)
+	if slices.Equal(current, c.assigned) {
+		return true
+	}
+	if !has(task, c.me.ID) {
+		return false
+	}
+	withoutMe := withoutID(current, c.me.ID)
+	if slices.Equal(withoutMe, c.assigned) {
+		return true
+	}
+	if c.takenFrom != nil {
+		return slices.Equal(withoutMe, withoutID(withoutID(c.assigned, c.takenFrom.account().ID), c.me.ID))
+	}
+	return false
+}
+
 // takeoverRetryError says why repeating a stopped takeover cannot go on: the task must still be
-// in lanes.in_progress (when the board has one) and everyone assigned must match the account ids
-// recorded when the takeover began, allowing only this account to have been added.
+// in lanes.in_progress (when the board has one) and everyone assigned must match one of the three
+// allowed takeover states checked by validTakeoverAssignees.
 func (c *claiming) takeoverRetryError(task vikunja.Task) error {
 	if c.lane != nil && !c.InProgress(laneTitle(task)) {
 		if lane := laneTitle(task); lane != "" {
@@ -333,8 +355,7 @@ func (c *claiming) takeoverRetryError(task vikunja.Task) error {
 		}
 		return board.Fail(board.Conflict, "%s is not in the lane %s", task.Identifier, c.lane.Title)
 	}
-	current := sortedIDs(task.Assignees)
-	if !slices.Equal(current, c.assigned) && !slices.Equal(withoutID(current, c.me.ID), c.assigned) {
+	if !c.validTakeoverAssignees(task) {
 		if len(task.Assignees) > 0 {
 			return board.Fail(board.Conflict, "%s is assigned to %s, which changed since the takeover began",
 				task.Identifier, strings.Join(board.Usernames(task.Assignees), ", "))
@@ -629,22 +650,25 @@ func (c *claiming) lose(ctx context.Context, task vikunja.Task, winner *claim) e
 func (c *claiming) resume(ctx context.Context, current vikunja.Task, known claims, mine *claim) (claimTaskResult, error) {
 	lane := laneTitle(current)
 	if mine.first.takesOver {
-		c.fromTakeOver, c.assigned = true, mine.first.assigned
+		c.fromTakeOver, c.takenFrom, c.assigned = true, mine.first.over, mine.first.assigned
 	}
 	// Only on request: a person can have given the task back to the earlier account.
 	if c.takeOver = c.takeOver && mine.first.takesOver; c.takeOver {
 		c.from = mine.first.over
 	}
-	switch {
-	case current.Done:
+	if current.Done {
 		return claimTaskResult{}, board.Fail(board.Refused, "%s is done", current.Identifier)
-	case c.NotReady(lane) && !c.InProgress(lane):
+	}
+	if mine.first.takesOver {
+		if err := c.takeoverRetryError(current); err != nil {
+			return claimTaskResult{}, err
+		}
+	} else if c.NotReady(lane) && !c.InProgress(lane) {
 		result := c.result(current, mine)
 		result.Note = fmt.Sprintf("The task has moved on to the lane %s, so nothing was changed.", lane)
 		return result, nil
-	case mine.first.takesOver && c.lane != nil && !c.InProgress(lane):
-		return claimTaskResult{}, c.takeoverRetryError(current)
-	case has(current, c.me.ID) && !c.earlierOn(current) && (c.lane == nil || c.InProgress(lane)):
+	}
+	if has(current, c.me.ID) && !c.earlierOn(current) && (c.lane == nil || c.InProgress(lane)) {
 		return c.result(current, mine), nil
 	}
 	return c.take(ctx, current, known, mine, mine.worker)
