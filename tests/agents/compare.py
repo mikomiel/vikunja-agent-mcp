@@ -31,6 +31,7 @@ import time
 import urllib.parse
 
 from board import Board, vikunja
+from openai_client import NoResult, talk_openai, validate_api_base
 from prove import prove
 from servers import ARMS, HERE, ask, server_config, write_private
 from tasks import TASKS, verdict
@@ -45,10 +46,6 @@ TOKENS = {**INPUT, "output": "output_tokens"}
 OUTSIDE = (r"(usage|session|weekly|hour|rate).?limit|hit your|overloaded|log ?in|authenticat|"
            r"credit|connection|network|API Error: (401|403|429|5\d\d)")
 SAVED = re.compile(r"\s*<persisted-output>|Error: result .* exceeds maximum allowed tokens")
-
-
-class NoResult(Exception):
-    """The session says nothing about the servers: a limit, no network, a wrong setup."""
 
 
 def saved_answers(folder: pathlib.Path) -> pathlib.Path:
@@ -209,44 +206,65 @@ def session(args, job: dict) -> dict:
         rules = rules.replace("{" + name + "}", str(value))
     raw_prompts = (task.prompt,) if isinstance(task.prompt, str) else task.prompt
     prompts = [prompt.format(**board.ids) for prompt in raw_prompts]
+    client = getattr(args, "client", "claude")
     mid = None
     with tempfile.TemporaryDirectory(prefix="compare-") as folder:
         home = pathlib.Path(folder).resolve()
+
+        def save_events(events: list[dict], suffix: str = "") -> None:
+            if args.keep:
+                safe = [re.sub(r"[^A-Za-z0-9._-]+", "_", str(value)) for value in job.values()]
+                name = "-".join(safe) + f"{suffix}.jsonl"
+                (args.keep / name).write_text("".join(json.dumps(e) + "\n" for e in events))
+
         if len(prompts) == 1:
             server = server_config(job["arm"], board, args.server, home)
-            write_private(home / "mcp.json", json.dumps({"mcpServers": {NAME: server}}))
-            start = time.monotonic()
-            events, late = talk(args, home, job["alias"], rules, prompts[0])
-            seconds = time.monotonic() - start
-            if args.keep:
-                name = "-".join(str(value) for value in job.values()) + ".jsonl"
-                (args.keep / name).write_text("".join(json.dumps(e) + "\n" for e in events))
-            numbers = measure(events, late, seconds)
+            if client == "openai":
+                events, numbers = talk_openai(args, server, job["alias"], rules, prompts[0])
+                save_events(events)
+            else:
+                write_private(home / "mcp.json", json.dumps({"mcpServers": {NAME: server}}))
+                start = time.monotonic()
+                events, late = talk(args, home, job["alias"], rules, prompts[0])
+                seconds = time.monotonic() - start
+                save_events(events)
+                numbers = measure(events, late, seconds)
         else:
-            homes = []
+            homes, servers = [], []
             for i in range(1, len(prompts) + 1):
                 sub = home / f"agent-{i}"
                 sub.mkdir()
                 server = server_config(job["arm"], board, args.server, sub)
-                write_private(sub / "mcp.json", json.dumps({"mcpServers": {NAME: server}}))
+                if client == "claude":
+                    write_private(sub / "mcp.json", json.dumps({"mcpServers": {NAME: server}}))
                 homes.append(sub)
+                servers.append(server)
             barrier = threading.Barrier(len(prompts)) if task.mode == "parallel" else None
 
-            def run_one(index: int) -> tuple[list[dict], bool, float]:
+            def run_one(index: int) -> tuple[list[dict], dict | bool, float]:
                 started = time.monotonic()
                 try:
-                    ev, late_flag = talk(args, homes[index], job["alias"], rules,
-                                         prompts[index], barrier=barrier)
+                    if client == "openai":
+                        ev, metrics = talk_openai(
+                            args, servers[index], job["alias"], rules,
+                            prompts[index], barrier=barrier,
+                        )
+                        return ev, metrics, time.monotonic() - started
+                    ev, late_flag = talk(
+                        args, homes[index], job["alias"], rules,
+                        prompts[index], barrier=barrier,
+                    )
+                    return ev, late_flag, time.monotonic() - started
                 except BaseException:
                     if barrier is not None:
                         barrier.abort()
                     raise
-                return ev, late_flag, time.monotonic() - started
 
-            def save_events(index: int, events: list[dict]) -> None:
-                if args.keep:
-                    name = "-".join(str(value) for value in job.values()) + f"-{index}.jsonl"
-                    (args.keep / name).write_text("".join(json.dumps(e) + "\n" for e in events))
+            def finish(events: list[dict], info: dict | bool, elapsed: float) -> dict:
+                if client == "openai":
+                    assert isinstance(info, dict)
+                    return info
+                return measure(events, bool(info), elapsed)
 
             if task.mode == "parallel":
                 wall_start = time.monotonic()
@@ -254,16 +272,16 @@ def session(args, job: dict) -> dict:
                     outcomes = list(pool.map(run_one, range(len(prompts))))
                 wall_seconds = time.monotonic() - wall_start
                 runs = []
-                for i, (events, late, elapsed) in enumerate(outcomes, 1):
-                    save_events(i, events)
-                    runs.append(measure(events, late, elapsed))
+                for i, (events, info, elapsed) in enumerate(outcomes, 1):
+                    save_events(events, f"-{i}")
+                    runs.append(finish(events, info, elapsed))
                 numbers = aggregate(runs, wall_seconds)
             else:
                 runs, total_elapsed = [], 0.0
                 for i in range(len(prompts)):
-                    events, late, elapsed = run_one(i)
-                    save_events(i + 1, events)
-                    runs.append(measure(events, late, elapsed))
+                    events, info, elapsed = run_one(i)
+                    save_events(events, f"-{i + 1}")
+                    runs.append(finish(events, info, elapsed))
                     total_elapsed += elapsed
                     if i == 0:
                         mid = board.snapshot()
@@ -285,8 +303,7 @@ def read_results(path: pathlib.Path) -> list[dict]:
 
 def setups(args) -> dict[tuple[str, str], dict]:
     """What the sessions of an arm and a task depend on, besides the checks."""
-    text = subprocess.run([args.claude, "--version"], env=environment(args), text=True,
-                          capture_output=True, check=True).stdout
+    client = getattr(args, "client", "claude")
     vikunja_version = vikunja.request(args.url, "GET", "/api/v1/info")["version"]
     program = hashlib.sha256(pathlib.Path(args.server).read_bytes()).hexdigest()[:12]
     shared = [(HERE / name).read_text() for name in ("rules.md", "board.toml", "board.py")]
@@ -294,6 +311,22 @@ def setups(args) -> dict[tuple[str, str], dict]:
     def digest(prompt: str | tuple[str, ...], mode: str) -> str:
         return hashlib.sha256(json.dumps([shared, prompt, mode]).encode()).hexdigest()[:12]
 
+    if client == "openai":
+        api_base = validate_api_base(args.api_base)
+        return {
+            (arm, task.name): {
+                "client": "openai",
+                "api_base": api_base,
+                "reasoning_effort": args.reasoning_effort or "",
+                "max_turns": args.max_turns,
+                "vikunja": vikunja_version,
+                "server": program if arm == "agent" else "native",
+                "request": digest(task.prompt, task.mode),
+                "loading": "start",
+            } for arm in ARMS for task in TASKS}
+
+    text = subprocess.run([args.claude, "--version"], env=environment(args), text=True,
+                          capture_output=True, check=True).stdout
     return {
         (arm, task.name): {
             "claude": re.search(r"([\d.]+) \(Claude Code\)", text)[1], "vikunja": vikunja_version,
@@ -450,9 +483,19 @@ def main() -> int:
     parser.add_argument("--server", help="path of the program vikunja-agent-mcp")
     parser.add_argument("--results", type=pathlib.Path, help="result file, one JSON line a session")
     parser.add_argument("--claude", default=shutil.which("claude"), help="path of Claude Code")
+    parser.add_argument("--client", choices=["claude", "openai"], default="claude",
+                        help="agent client to run")
+    parser.add_argument("--api-base", default=None,
+                        help="base URL of an OpenAI-compatible API (for --client openai)")
+    parser.add_argument("--api-key-env", default="OPENAI_API_KEY",
+                        help="environment variable holding the API key (for --client openai)")
+    parser.add_argument("--reasoning-effort", default=None,
+                        help="optional reasoning_effort sent with --client openai")
+    parser.add_argument("--max-turns", type=int, default=30,
+                        help="maximum turns per session with --client openai")
     parser.add_argument("--arms", nargs="+", choices=ARMS, default=ARMS)
-    parser.add_argument("--models", nargs="+", default=["haiku", "sonnet"])
-    parser.add_argument("--loading", choices=LOADING, default=LOADING[0],
+    parser.add_argument("--models", nargs="+", default=None)
+    parser.add_argument("--loading", choices=LOADING, default=None,
                         help="when Claude Code loads the tool definitions, in both arms")
     parser.add_argument("--tasks", nargs="+", choices=names, default=names)
     parser.add_argument("--repeats", type=int, default=3)
@@ -467,6 +510,26 @@ def main() -> int:
         parser.error("--results is missing")
     if args.command in {"score", "summary"}:
         return (score if args.command == "score" else summary)(args)
+    if args.client == "claude":
+        if args.models is None:
+            args.models = ["haiku", "sonnet"]
+        if args.loading is None:
+            args.loading = LOADING[0]
+    else:
+        if args.loading == "demand":
+            parser.error("--loading demand is not supported with --client openai")
+        args.loading = "start"
+        if args.max_turns < 1:
+            parser.error("--max-turns must be at least 1")
+        if args.command == "run":
+            if not args.api_base:
+                parser.error("--api-base is missing for --client openai")
+            try:
+                args.api_base = validate_api_base(args.api_base)
+            except ValueError as error:
+                parser.error(str(error))
+            if not args.models:
+                parser.error("--models is missing for --client openai")
     if urllib.parse.urlsplit(args.url).hostname not in {"127.0.0.1", "::1", "localhost"}:
         parser.error("refusing to work on a Vikunja that is not on this machine")
     if "ENABLE_TOOL_SEARCH" in args.pass_env:
@@ -475,7 +538,7 @@ def main() -> int:
         if not args.server:
             parser.error("--server is missing")
         args.server = str(pathlib.Path(args.server).resolve(strict=True))
-    if args.command == "run" and not args.claude:
+    if args.command == "run" and args.client == "claude" and not args.claude:
         parser.error("Claude Code is not on PATH: give --claude")
     if args.keep:
         args.keep.mkdir(parents=True, exist_ok=True)
