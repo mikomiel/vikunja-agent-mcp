@@ -76,6 +76,8 @@ A comment is a handoff when it starts with a heading "Handoff", whoever wrote it
 
 Vikunja sends the oldest 50 comments with a task. For a longer history the server makes one more request, for the newest 50. When the comments cannot come with the task, such as for a history that is too large or too slow to arrive in half the time of the call, the server asks for the newest 50 alone. With more than 100 comments, or more than 50 when they cannot come with the task, a handoff that is not among the newest 50 is not found, and `partial` is true: read `vikunja_list_comments` then. The oldest second of those 50 does not count either, because Vikunja sorts by the second only and a newer comment of it can be missing.
 
+`vikunja_list_comments` orders comments by creation time and then id (so imported comments stay in chronological order). For multi-page threads up to 2,000 comments, it recovers rows missed by unstable PostgreSQL timestamp-tie pagination across pages; when completeness cannot be verified (above 2,000 comments, persistent gaps, or a count that keeps changing), it returns `partial: true` with a `note`.
+
 ### Claims
 
 A claim is a comment that says who works on a task, so that two agents do not work on the same one. The server counts only a comment in one of these whole forms, whoever wrote it: a heading, and then the paragraph. In a quotation, a list or a code block it does not count. A reference is 12 characters from `a` to `z` and `2` to `7`.
