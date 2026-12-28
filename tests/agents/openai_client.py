@@ -35,7 +35,9 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-OPENER = urllib.request.build_opener(_NoRedirect())
+def _build_opener() -> urllib.request.OpenerDirector:
+    # Build per request so runtime proxy env changes (HTTPS_PROXY/NO_PROXY) take effect.
+    return urllib.request.build_opener(_NoRedirect())
 
 
 class NoResult(Exception):
@@ -132,7 +134,7 @@ def _post_chat_completions(
     )
     # Custom opener refuses redirects so Authorization never leaves the configured API base;
     # default ProxyHandler and HTTPSHandler stay intact for HTTPS_PROXY, NO_PROXY, SSL_CERT_FILE.
-    with OPENER.open(request, timeout=timeout) as response:
+    with _build_opener().open(request, timeout=timeout) as response:
         body = response.read()
     try:
         data = json.loads(body.decode("utf-8"))

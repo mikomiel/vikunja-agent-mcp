@@ -1355,7 +1355,9 @@ def test_openai_sanitize_schema_redact_and_regression_errors(monkeypatch):
         def raise_incomplete(*_a, **_k):
             raise http.client.IncompleteRead(b"partial")
 
-        monkeypatch.setattr(openai_client.OPENER, "open", raise_incomplete)
+        monkeypatch.setattr(
+            openai_client, "_build_opener", lambda: SimpleNamespace(open=raise_incomplete)
+        )
         with pytest.raises(compare.NoResult, match="API request failed"):
             openai_client.talk_openai(
                 _openai_args("https://api.example.com/v1"), server, "m", "r", "p"
@@ -1364,7 +1366,9 @@ def test_openai_sanitize_schema_redact_and_regression_errors(monkeypatch):
         def raise_proxy_value_error(*_a, **_k):
             raise ValueError("bad proxy https://user:pw@proxy.example:3128")
 
-        monkeypatch.setattr(openai_client.OPENER, "open", raise_proxy_value_error)
+        monkeypatch.setattr(
+            openai_client, "_build_opener", lambda: SimpleNamespace(open=raise_proxy_value_error)
+        )
         with pytest.raises(compare.NoResult) as exc_info:
             openai_client.talk_openai(
                 _openai_args("https://api.example.com/v1"), server, "m", "r", "p"
@@ -1376,12 +1380,18 @@ def test_openai_sanitize_schema_redact_and_regression_errors(monkeypatch):
 def test_talk_openai_refuses_redirects_and_keeps_proxy_handler(monkeypatch):
     import urllib.request
 
-    _clear_http_proxies(monkeypatch)
     secret = "sk-redirect-secret-777"
     monkeypatch.setenv("TEST_OPENAI_KEY", secret)
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:8080")
     assert any(
         isinstance(handler, urllib.request.ProxyHandler)
-        for handler in openai_client.OPENER.handlers
+        for handler in openai_client._build_opener().handlers
+    )
+    for var in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(var, raising=False)
+    assert any(
+        isinstance(handler, openai_client._NoRedirect)
+        for handler in openai_client._build_opener().handlers
     )
 
     target_hits: list[str] = []
