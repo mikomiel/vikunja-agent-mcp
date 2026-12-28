@@ -113,6 +113,29 @@
       ]
     },
     {
+      "name": "listing comments recovers ties across page borders",
+      "board": {"tasks": [{"title": "Work", "comments": ["<p>first</p>"]}]},
+      "faults": [{"method": "GET", "path": "/tasks/\\d+/comments", "times": 200, "unstable_ties": true}],
+      "steps": [
+        {"api": ["POST", "/tasks/${DEMO-1}/comments", {"comment": "<p>middle</p>"}], "times": 102},
+        {"api": ["POST", "/tasks/${DEMO-1}/comments", {"comment": "<p>last</p>"}]},
+        {"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1", "limit": 50, "page": 1}, "expect": {
+          "count": 50, "page": 1, "per_page": 50, "total": 104, "total_pages": 3, "truncated": true,
+          "partial": {"$absent": true}, "note": {"$absent": true},
+          "comments": [{"comment": "first"}]
+        }},
+        {"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1", "limit": 50, "page": 2}, "expect": {
+          "count": 50, "page": 2, "per_page": 50, "total": 104, "total_pages": 3, "truncated": true,
+          "partial": {"$absent": true}, "note": {"$absent": true}
+        }},
+        {"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1", "limit": 50, "page": 3}, "expect": {
+          "count": 4, "page": 3, "per_page": 50, "total": 104, "total_pages": 3, "truncated": false,
+          "partial": {"$absent": true}, "note": {"$absent": true},
+          "comments": [{"comment": "last"}]
+        }}
+      ]
+    },
+    {
       "name": "labels are listed, attached, detached and deleted",
       "board": {"labels": ["docs", "old"], "tasks": [{"title": "Work", "labels": ["old"]}]},
       "steps": [

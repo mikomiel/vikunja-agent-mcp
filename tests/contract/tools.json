@@ -401,6 +401,8 @@
         "total": "integer",
         "total_pages": "integer",
         "truncated": "boolean",
+        "partial": "boolean",
+        "note": "string",
         "comments": "Comment[]"
       }
     },

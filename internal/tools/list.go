@@ -287,6 +287,8 @@ type listCommentsResult struct {
 	Task   taskRef `json:"task"`
 	Count  int     `json:"count"`
 	vikunja.Meta
+	Partial  bool      `json:"partial,omitzero"`
+	Note     string    `json:"note,omitempty"`
 	Comments []comment `json:"comments"`
 }
 
@@ -323,13 +325,58 @@ var listComments = tool[listCommentsArgs, listCommentsResult]{
 		if err != nil {
 			return none, orFewer(err, limit)
 		}
-		// Vikunja sorts by the time in seconds, so comments of one second come in any order.
-		slices.SortFunc(found.Rows, func(a, b vikunja.Comment) int { return cmp.Compare(a.ID, b.ID) })
+		rows, meta, partial, note := found.Rows, found.Meta, false, ""
+		tooManyNote := func(total int) string {
+			return fmt.Sprintf("this task has %d comments (more than %d), so ties across page borders could not be checked; some comments may repeat or be missing",
+				total, 2*vikunja.MaxRows)
+		}
+		if found.TotalPages <= 1 {
+			slices.SortFunc(rows, byAge)
+		} else if found.Total > 2*vikunja.MaxRows {
+			slices.SortFunc(rows, byAge)
+			partial, note = true, tooManyNote(found.Total)
+		} else {
+			got, err := readCommentsForList(ctx, s, task.ID)
+			if err != nil {
+				return none, err
+			}
+			switch {
+			case got.tooMany:
+				slices.SortFunc(rows, byAge)
+				partial, note = true, tooManyNote(got.total)
+			case got.partial && len(got.rows) == 0:
+				slices.SortFunc(rows, byAge)
+				partial, note = true, "comment count changed while reading; read again for a complete list"
+			default:
+				all := got.rows
+				slices.SortFunc(all, byAge)
+				pageSize := limit
+				if found.PerPage > 0 && found.PerPage < pageSize {
+					pageSize = found.PerPage
+				}
+				start := min((page-1)*pageSize, len(all))
+				end := min(start+pageSize, len(all))
+				rows = all[start:end]
+				pages := 0
+				if len(all) > 0 {
+					pages = (len(all) + pageSize - 1) / pageSize
+				}
+				meta = vikunja.Meta{Page: page, PerPage: pageSize, Total: got.total, TotalPages: pages, Truncated: page < pages}
+				if got.partial {
+					partial = true
+					if got.changed || got.churn {
+						note = fmt.Sprintf("comment count changed while reading (read %d of %d comments); read again for a complete list", len(all), got.total)
+					} else {
+						note = fmt.Sprintf("only %d of %d comments could be read because Vikunja returned an unstable order for comments of the same second", len(all), got.total)
+					}
+				}
+			}
+		}
 		result := listCommentsResult{
 			TaskID: task.ID, Task: refTo(task),
-			Count: len(found.Rows), Meta: found.Meta, Comments: []comment{},
+			Count: len(rows), Meta: meta, Partial: partial, Note: note, Comments: []comment{},
 		}
-		for _, one := range found.Rows {
+		for _, one := range rows {
 			result.Comments = append(result.Comments, showComment(one))
 		}
 		return result, nil
