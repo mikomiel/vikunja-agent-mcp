@@ -277,7 +277,7 @@ func texts(bugs []openBug) iter.Seq[string] {
 // not enough, because a long description has all words of many short titles. The order does not depend on
 // the order of the board, so that the pages of two calls fit together.
 //
-// It keeps a share for each title and bug. A call reads at most 1,000 bugs (maxRows of ReadEach; a few
+// It keeps a share for each title and bug. A call reads at most 1,000 bugs (MaxRows of ReadEach; a few
 // more when Vikunja allows pages of another size), so this table takes about 8 MB. When the time of the
 // call ends, it returns the pairs of the bugs compared until then, and false.
 func similarPairs(ctx context.Context, bugs []openBug) ([]pair, bool) {

@@ -95,7 +95,9 @@ class Fault:
     It leaves the first `skip` matches alone and then applies to `times` of them. In order:
     `meanwhile` makes another request first, as another client would; `delay` waits; `status`
     with `body` and `headers` answers instead of handling the request; `merge` and `remove`
-    change the reply; `drop` hangs up without a reply, after the request took effect.
+    change the reply; `drop` hangs up without a reply, after the request took effect;
+    `unstable_ties` treats all comments as having equal timestamps and reshuffles them across
+    pages and page sizes.
     """
 
     method: str
@@ -110,6 +112,7 @@ class Fault:
     merge: dict[str, Any] | None = None
     remove: list[str] | None = None
     drop: bool = False
+    unstable_ties: bool = False
 
 
 ROUTES: list[tuple[str, re.Pattern[str], str, str]] = []
@@ -164,6 +167,7 @@ class Vikunja:
         #: The project and index that a task had before it moved to another project.
         self.moved: dict[tuple[int, int], int] = {}
         self.faults: list[Fault] = []
+        self.active_fault: Fault | None = None
         #: How many seconds the clock is ahead of the one of this host.
         self.ahead = 0
         self.requests: list[dict[str, Any]] = []
@@ -840,7 +844,19 @@ class Vikunja:
     @route("GET", "/tasks/{task}/comments", "tasks_comments.read_all")
     def list_comments(self, user: Any, query: Any, body: Any, task: str) -> Any:
         rows = self.comments_of(self.task(user, task)["id"])
-        if query.get("order_by") == ["desc"]:
+        desc = query.get("order_by") == ["desc"]
+        if self.active_fault and self.active_fault.unstable_ties:
+            page = int(query.get("page", ["1"])[0])
+            per_page = int(query.get("per_page", [str(MAX_PER_PAGE)])[0])
+            rows.sort(
+                key=lambda row: (
+                    (row["id"] * 2654435761)
+                    ^ (page * 0x9E3779B1)
+                    ^ (per_page * 0x85EBCA77)
+                )
+                & 0xFFFFFFFF
+            )
+        elif desc:
             rows.reverse()
         return page_of(rows, query)
 
@@ -1106,7 +1122,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not target.path.startswith(PREFIX):
                     raise Refusal(404, "Not Found")
                 query, body = parse_qs(target.query), json.loads(raw) if raw else {}
-                result = self.dispatch(token, self.command, path, query, body)
+                self.vikunja.active_fault = fault
+                try:
+                    result = self.dispatch(token, self.command, path, query, body)
+                finally:
+                    self.vikunja.active_fault = None
                 content = json.loads(json.dumps(result, default=sorted))
         except Refusal as refusal:
             body = None if refusal.status == 304 else refusal.body

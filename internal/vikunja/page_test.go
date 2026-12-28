@@ -3,8 +3,10 @@ package vikunja_test
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -68,4 +70,81 @@ func TestSmallerPagesWhenOneIsTooLarge(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestReadMostOf(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		total, perPage int
+		most           int
+		wantSize       int
+		wantRows       int
+		wantWhole      bool
+	}{
+		{"custom 37", 104, 37, 50, 37, 104, true},
+		{"custom 29", 104, 29, 50, 29, 104, true},
+		{"zero clamped to PerPage", 60, 0, 50, vikunja.PerPage, 60, true},
+		{"negative clamped to PerPage", 60, -5, 50, vikunja.PerPage, 60, true},
+		{"above PerPage clamped", 60, 100, 50, vikunja.PerPage, 60, true},
+		{"too large shrinks odd page size", 80, 37, 10, 37, 80, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tooLarge := strings.Repeat(" ", 5<<20+1)
+			var mu sync.Mutex
+			var firstSize int
+			var sizes []int
+			call := served(t, 20*time.Second, func(w http.ResponseWriter, r *http.Request) {
+				page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+				size, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
+				mu.Lock()
+				if firstSize == 0 {
+					firstSize = size
+				}
+				sizes = append(sizes, size)
+				mu.Unlock()
+				if size > tc.most && (tc.perPage != 37 || page > 1) {
+					answer(w, 200, tooLarge)
+					return
+				}
+				answer(w, 200, listPage(page, size, tc.total))
+			})
+			rows, total, changed, whole, err := vikunja.ReadMostOf[vikunja.Label](t.Context(), call, vikunja.ListLabels, nil, tc.perPage)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil || total != tc.total || changed || whole != tc.wantWhole || len(rows) != tc.wantRows || firstSize != tc.wantSize {
+				t.Fatalf("got len=%d total=%d changed=%t whole=%t firstSize=%d err=%v (sizes=%v)", len(rows), total, changed, whole, firstSize, err, sizes)
+			}
+			if tc.most < tc.wantSize && !slices.Contains(sizes, 1) {
+				t.Fatalf("expected shrink to 1 for odd page size, got sizes=%v", sizes)
+			}
+		})
+	}
+	t.Run("shrink then grow reports changed and not whole", func(t *testing.T) {
+		call := served(t, 20*time.Second, func(w http.ResponseWriter, r *http.Request) {
+			page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+			size, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
+			switch page {
+			case 1:
+				answer(w, 200, listPage(page, size, 104))
+			case 2:
+				// Delete id 1 (total drops to 103, live ids shift so 51 is skipped).
+				var rows []string
+				for id := 52; id <= 101; id++ {
+					rows = append(rows, fmt.Sprintf(`{"id":%d}`, id))
+				}
+				answer(w, 200, fmt.Sprintf(`{"items":[%s],"page":2,"per_page":%d,"total":103,"total_pages":3}`, strings.Join(rows, ","), size))
+			default:
+				// Insert id 105 (total returns to 104).
+				var rows []string
+				for id := 102; id <= 105; id++ {
+					rows = append(rows, fmt.Sprintf(`{"id":%d}`, id))
+				}
+				answer(w, 200, fmt.Sprintf(`{"items":[%s],"page":3,"per_page":%d,"total":104,"total_pages":3}`, strings.Join(rows, ","), size))
+			}
+		})
+		rows, total, changed, whole, err := vikunja.ReadMostOf[vikunja.Label](t.Context(), call, vikunja.ListLabels, nil, vikunja.PerPage)
+		if err != nil || total != 104 || !changed || whole || len(rows) != 104 {
+			t.Fatalf("got len=%d total=%d changed=%t whole=%t err=%v", len(rows), total, changed, whole, err)
+		}
+	})
 }
