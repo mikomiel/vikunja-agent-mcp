@@ -275,7 +275,42 @@ func TestListCommentsReportsIncompleteThreads(t *testing.T) {
 				formatComments(rows[start:end]), page, size, total, (total+size-1)/size)
 		})
 		reply, raw := callListComments(t, session, map[string]any{"task_id": 7, "limit": 50, "page": 1})
-		if reply.Partial == nil || !*reply.Partial || reply.Total != total || !strings.Contains(reply.Note, "only 102 of 104 comments") {
+		if reply.Partial == nil || !*reply.Partial || reply.Total != total || reply.TotalPages != 3 || !reply.Truncated || reply.Count != 50 || !strings.Contains(reply.Note, "only 102 of 104 comments") {
+			t.Fatalf("unexpected reply: %s", raw)
+		}
+	})
+
+	t.Run("51-comment gap keeps consistent metadata", func(t *testing.T) {
+		const total = 51
+		session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+			path := strings.TrimPrefix(r.URL.Path, "/api/v2")
+			if path != "/tasks/7/comments" {
+				fmt.Fprint(w, `{"id":7,"identifier":"DEMO-7","title":"Gap51"}`)
+				return
+			}
+			q := r.URL.Query()
+			page, _ := strconv.Atoi(cmp.Or(q.Get("page"), "1"))
+			size, _ := strconv.Atoi(cmp.Or(q.Get("per_page"), "50"))
+			if size == 1 {
+				fmt.Fprintf(w, `{"items":[{"id":1,"comment":"<p>c1</p>","created":%q}],"page":1,"per_page":1,"total":%d,"total_pages":%d}`, stamp, total, total)
+				return
+			}
+			// Omit id=51 on every request and duplicate id=1 to fill total.
+			rows := make([]commentRow, 0, total)
+			for id := int64(1); id <= 50; id++ {
+				rows = append(rows, commentRow{id: id, created: stamp})
+			}
+			if q.Get("order_by") == "desc" {
+				slices.Reverse(rows)
+			}
+			rows = append(rows, rows[0])
+			start := min((page-1)*size, total)
+			end := min(start+size, total)
+			fmt.Fprintf(w, `{"items":[%s],"page":%d,"per_page":%d,"total":%d,"total_pages":%d}`,
+				formatComments(rows[start:end]), page, size, total, (total+size-1)/size)
+		})
+		reply, raw := callListComments(t, session, map[string]any{"task_id": 7, "limit": 50, "page": 1})
+		if reply.Partial == nil || !*reply.Partial || reply.Count != 50 || reply.Total != 51 || reply.TotalPages != 2 || !reply.Truncated || !strings.Contains(reply.Note, "only 50 of 51 comments") {
 			t.Fatalf("unexpected reply: %s", raw)
 		}
 	})

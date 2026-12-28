@@ -344,9 +344,17 @@ var listComments = tool[listCommentsArgs, listCommentsResult]{
 			case got.tooMany:
 				slices.SortFunc(rows, byAge)
 				partial, note = true, tooManyNote(got.total)
-			case got.partial && len(got.rows) == 0:
+			case got.partial:
+				// Keep Vikunja's page and metadata together instead of mixing len(got.rows) with got.total.
 				slices.SortFunc(rows, byAge)
-				partial, note = true, "comment count changed while reading; read again for a complete list"
+				partial = true
+				if len(got.rows) == 0 {
+					note = "comment count changed while reading; read again for a complete list"
+				} else if got.changed || got.churn {
+					note = fmt.Sprintf("comment count changed while reading (read %d of %d comments); read again for a complete list", len(got.rows), got.total)
+				} else {
+					note = fmt.Sprintf("only %d of %d comments could be read because Vikunja returned an unstable order for comments of the same second", len(got.rows), got.total)
+				}
 			default:
 				all := got.rows
 				slices.SortFunc(all, byAge)
@@ -362,14 +370,6 @@ var listComments = tool[listCommentsArgs, listCommentsResult]{
 					pages = (len(all) + pageSize - 1) / pageSize
 				}
 				meta = vikunja.Meta{Page: page, PerPage: pageSize, Total: got.total, TotalPages: pages, Truncated: page < pages}
-				if got.partial {
-					partial = true
-					if got.changed || got.churn {
-						note = fmt.Sprintf("comment count changed while reading (read %d of %d comments); read again for a complete list", len(all), got.total)
-					} else {
-						note = fmt.Sprintf("only %d of %d comments could be read because Vikunja returned an unstable order for comments of the same second", len(all), got.total)
-					}
-				}
 			}
 		}
 		result := listCommentsResult{
