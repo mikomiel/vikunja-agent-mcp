@@ -5,7 +5,8 @@ project = "Notes app"
 bug = "bug"
 epic = "epic"
 assessment = "assessment"
-allowed = ["bug", "feature", "docs", "epic", "assessment"]
+waiting = "needs-answer"
+allowed = ["bug", "feature", "docs", "epic", "assessment", "needs-answer"]
 
 [lanes]
 in_progress = "Doing"

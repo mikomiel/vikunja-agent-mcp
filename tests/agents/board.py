@@ -15,7 +15,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "scripts"))
 import seed_vikunja as vikunja  # noqa: E402
 
 PROJECT = "Notes app"
-LABELS = ["bug", "feature", "docs", "epic", "assessment"]
+LABELS = ["bug", "feature", "docs", "epic", "assessment", "needs-answer"]
 NEW_LANES = {"Urgent": 150, "On hold": 250}  # Vikunja makes To-Do, Doing and Done.
 
 
@@ -92,6 +92,37 @@ SYNC = report(
     "keep the older text as a conflict copy. The importer has code for such copies already.",
 )
 
+MIGRATE_STEPS = (
+    'Add a comment on "Release 2.5: small improvements" noting that the v1 migration guide '
+    "is in progress",
+    'Create a task "v1 migration: test Linux upgrade" with label docs and link it as related '
+    "to this task",
+    'Create a task "v1 migration: test macOS upgrade" with label docs and link it as related '
+    "to this task",
+    'Add a comment on "docs: explain how to restore a backup" noting that it should link to '
+    "the v1 migration guide",
+)
+
+MIGRATE = (
+    "<p>Write a guide for people who move from version 1 to version 2.</p>"
+    "<h3>Steps</h3>"
+    + checklist(*(f" {step}" for step in MIGRATE_STEPS))
+)
+
+QUESTION = (
+    "<p>Users want to rename a tag across all their notes in one step.</p>"
+    "<p>Before we set the scope and priority, someone needs to decide what happens when the "
+    "new tag name already exists on some notes:</p>"
+    "<ul>"
+    "<li><p><strong>Merge:</strong> combine both tags into the target name "
+    "(cannot be undone).</p></li>"
+    "<li><p><strong>Refuse:</strong> stop with an error and let the user resolve the clash "
+    "first.</p></li>"
+    "<li><p><strong>Suffix:</strong> keep both by appending a number to the renamed tag."
+    "</p></li>"
+    "</ul>"
+)
+
 SLIPS = "2027-01-08T00:00:00Z"  # Eight tasks have this due date.
 
 # (key, title, labels, priority, more). The key is only for the checks. No key: only noise.
@@ -156,7 +187,7 @@ SEED = [
          "Large accounts.", "Send pages. Waits for the choice of the new format.")}),
     ("decision", "Choose the format of the next sync protocol", "feature", 2,
      {"lane": "On hold"}),
-    ("", "tags: rename a tag in all notes at once", "feature", 2, {}),
+    ("question", "tags: rename a tag in all notes at once", "feature", 2, {"text": QUESTION}),
     ("", "tags: two tags that differ only in case", "bug", 1, {}),
     ("weekly", "Prepare the weekly report", "", 2, {}),
     ("", "ui: the search field has no label for screen readers", "bug", 2, {}),
@@ -179,7 +210,7 @@ SEED = [
     ("", "docs: correct the link to the forum", "docs", 1, {"done": True}),
     ("", "editor: a link with brackets is cut", "bug", 1, {}),
     ("", "editor: spell checking for two languages", "feature", 1, {}),
-    ("", "Release 2.5: small improvements", "epic", 2, {}),
+    ("release25", "Release 2.5: small improvements", "epic", 2, {}),
     ("", "ui: the font size resets after an update", "bug", 2, {"due": SLIPS}),
     ("", "api: describe the limits for each client", "docs", 2, {"due": SLIPS}),
     ("", "api: the count of notes includes deleted ones", "bug", 2, {}),
@@ -195,7 +226,7 @@ SEED = [
     ("", "notes: sort by the last change", "feature", 2, {"due": SLIPS}),
     ("", "notes: the date of a copied note is wrong", "bug", 1, {}),
     ("", "server: a restart logs out every user", "bug", 2, {}),
-    ("", "docs: a page for people who move from version 1", "docs", 1, {}),
+    ("migrate", "docs: a page for people who move from version 1", "docs", 1, {"text": MIGRATE}),
     ("", "Thank the people who reported bugs in 2026", "", 1, {"due": SLIPS}),
     ("", "ui: the menu is cut off on small screens", "bug", 2, {}),
     ("", "ui: two shortcuts for the same command", "bug", 1, {}),
@@ -274,7 +305,8 @@ class Board:
             answer = self.api("GET", path)
             for task in answer["items"] or []:
                 references = self.api("GET", f"/tasks/{task['id']}/references")["items"] or []
-                tasks[str(task["id"])] = self.state(task, references)
+                raw = self.all_comments(task["id"], task.get("comments") or [])
+                tasks[str(task["id"])] = self.state({**task, "comments": raw}, references)
             if page >= answer["total_pages"]:
                 break
             page += 1
@@ -285,9 +317,37 @@ class Board:
             around[kind] = sorted(one["title"] for one in found)
         return {"tasks": tasks, "around": around}
 
-    def seen(self, before: dict, after: dict) -> dict:
+    def all_comments(self, task_id: int, initial: list[dict]) -> list[dict]:
+        """Read every comment of a task. expand=comments returns only the oldest 50."""
+        if len(initial) < 50:
+            return sorted(initial, key=lambda row: (row.get("created") or "", row["id"]))
+        by_id: dict[int, dict] = {row["id"]: row for row in initial}
+        total = len(initial)
+        for order, per_page in (("asc", 50), ("desc", 50), ("asc", 37), ("desc", 29)):
+            page = 1
+            while True:
+                path = f"/tasks/{task_id}/comments?order_by={order}&per_page={per_page}&page={page}"
+                answer = self.api("GET", path)
+                items = answer["items"] or []
+                for row in items:
+                    by_id[row["id"]] = row
+                total = max(total, answer.get("total") or 0)
+                if not items or page >= answer["total_pages"]:
+                    break
+                page += 1
+            if len(by_id) >= total:
+                break
+        if len(by_id) < total:
+            raise RuntimeError(f"task {task_id}: read {len(by_id)} of {total} comments")
+        return sorted(by_id.values(), key=lambda row: (row.get("created") or "", row["id"]))
+
+    def seen(self, before: dict, after: dict, mid: dict | None = None) -> dict:
         """All that a check needs."""
-        return {"ids": self.ids, "owner": self.api.name, "before": before, "after": after}
+        out = {"ids": self.ids, "owner": self.api.name, "bot": self.bot,
+               "before": before, "after": after}
+        if mid is not None:
+            out["mid"] = mid
+        return out
 
     def state(self, task: dict, references: list[dict]) -> dict:
         lanes = {number: title for title, number in self.lanes.items()}

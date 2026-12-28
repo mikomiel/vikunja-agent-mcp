@@ -1,6 +1,6 @@
 # Comparison with the MCP server inside Vikunja
 
-Vikunja has [its own MCP server](https://vikunja.io/help/mcp). This tool gives the same 12 requests to an agent with that server (`native`) and to one with this server (`agent`), and then checks the board through the REST API. The words of the answer do not count. Where a task adds text to the board, the check looks for key facts in it, not whether all of it is true. It is not part of CI: the sessions cost money and differ from run to run.
+Vikunja has [its own MCP server](https://vikunja.io/help/mcp). This tool gives the same 15 requests (6 `general`, 6 `workflow`, 3 `cycle`: `concurrent`, `handoff`, `question`) to an agent with that server (`native`) and to one with this server (`agent`), and then checks the board through the REST API. The words of the answer do not count. Where a task adds text to the board, the check looks for key facts in it, not whether all of it is true. It is not part of CI: the sessions cost money and differ from run to run.
 
 ## Run it
 
@@ -18,7 +18,7 @@ docker compose -f examples/demo/compose.yaml down
 
 `prove` needs no model. For each task, the untouched board has to fail, a right solution through the REST API has to pass, and the same solution with one more change elsewhere has to fail. Then it tries wrong boards and other right wordings, and it ticks a box through the native server in Markdown. It takes a few minutes, because Vikunja limits how many people can register in a minute.
 
-`run` makes 144 sessions: 2 servers, 2 models, 12 tasks, 3 repeats. Use `--limit`, `--tasks`, `--models` or `--repeats` for fewer.
+`run` makes 180 benchmark runs: 2 servers, 2 models, 15 tasks, 3 repeats (`concurrent` launches 2 parallel sessions on one board; `handoff` runs 2 sequential sessions). Use `--limit`, `--tasks`, `--models` or `--repeats` for fewer.
 
 - `--loading` says when Claude Code loads the tool definitions, in both arms alike. `demand` is the default, because it is what a user gets without a setting: the model sees only the names of the tools and the instructions of the server, and loads definitions with [tool search](https://code.claude.com/docs/en/mcp#scale-with-mcp-tool-search). With `start`, all definitions are in the context from the first request.
 - It writes one JSON line for each session and skips those that are in the file, so start it again after a stop. Ctrl-C lets the present sessions end first.
@@ -29,14 +29,14 @@ docker compose -f examples/demo/compose.yaml down
 
 ## What is the same for both
 
-- The model, the client and [the rules of the board](rules.md), which name no tool and give the ids of the project and of the user.
+- The model, the client and [the rules of the board](rules.md), which name no tool and give the ids of the project, the owner (`{owner}`) and the bot (`{bot}`), plus plain-language rules for named-worker claims, handoffs and questions.
 - A new board for each session, with 60 invented tasks (Vikunja returns 50 on a page), an owner and a bot. The bot sees only that board.
 - One more tool, `Read`, only for the files in which Claude Code saves large answers, and with `--loading demand` also `ToolSearch`. No other tools, settings, memory or skills. Both servers offer skills, and neither is loaded.
 - The requests and the checks in [tasks.py](tasks.py).
 
 ## What to know when you read the numbers
 
-- **The author of this server wrote the tasks and the rules.** The rules follow the model of this server: what a ready bug is, what a bug report says, and the reasons for closing a bug. They use its names P0 to P3 for priorities and explain the numbers, which are all that `native` returns. Seven tasks match a tool that it has for just that: `tick`, `count`, `next`, `known`, `file`, `fixed` and `duplicate`. For `reschedule`, `native` has a bulk update and this server has none. No task creates many tasks at once, which `native` can do in one call. So read the general and the workflow tasks apart.
+- **The author of this server wrote the tasks and the rules.** The rules follow the model of this server: what a ready bug is, what a bug report says, and the reasons for closing a bug. They use its names P0 to P3 for priorities and explain the numbers, which are all that `native` returns. Ten tasks match a tool or workflow it has for just that: `tick`, `count`, `next`, `known`, `file`, `fixed`, `duplicate`, `concurrent`, `handoff` and `question`. For `reschedule`, both servers can now change several tasks in one call, so re-measuring `reschedule` checks that. No task creates many tasks at once, which `native` can do in one call. So read the `general`, `workflow` and `cycle` tasks apart.
 - [board.toml](board.toml) gives our server the project, the lanes and the labels of the rules, as its documentation recommends. The native server has no such file: its agent has the rules only as text, and finds the ids of lanes and labels with calls.
 - `native` gets a bot token as the preset "Full access" makes it. With the default preset, an agent can change labels but cannot link two tasks. Our server gets the [permissions it documents](../../docs/configuration.md#token-permissions).
 - Make no claim about tokens without the loading. With `start`, each request to the model sends all definitions again, which costs `native` more, because it has more of them. With `demand`, it sends only those that the model has loaded. `summary` shows the input of the first request, which is almost only the fixed part. `sizes` measures all definitions, so it describes the first request of `start` only.
