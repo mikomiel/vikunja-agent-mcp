@@ -126,15 +126,17 @@ func ReadAll[T Row](ctx context.Context, call *Call, route Route, query url.Valu
 // ReadMost reads a list like ReadAll, but a list that is too long or that changes meanwhile is no
 // error. It reports whether the rows are the whole list. With an error it returns the rows read before it.
 func ReadMost[T Row](ctx context.Context, call *Call, route Route, query url.Values) (rows []T, whole bool, err error) {
-	return ReadMostOf[T](ctx, call, route, query, PerPage)
+	rows, _, _, whole, err = ReadMostOf[T](ctx, call, route, query, PerPage)
+	return rows, whole, err
 }
 
 // ReadMostOf reads a list like ReadMost, requesting perPage rows per page instead of PerPage.
-// Values outside 1..PerPage fall back to PerPage.
-func ReadMostOf[T Row](ctx context.Context, call *Call, route Route, query url.Values, perPage int) (rows []T, whole bool, err error) {
+// Values outside 1..PerPage fall back to PerPage. It also returns the highest total count stated
+// by any page of the pass, and whether any page stated a different total than the page before it.
+func ReadMostOf[T Row](ctx context.Context, call *Call, route Route, query url.Values, perPage int) (rows []T, total int, changed, whole bool, err error) {
 	rows = []T{}
-	whole, err = readEach(ctx, call, route, query, perPage, func(row T) { rows = append(rows, row) })
-	return rows, whole, err
+	total, changed, whole, err = readEach(ctx, call, route, query, perPage, func(row T) { rows = append(rows, row) })
+	return rows, total, changed, whole, err
 }
 
 // ReadEach reads a list like ReadMost and gives each row to use, which keeps only what it needs.
@@ -146,16 +148,17 @@ func ReadMostOf[T Row](ctx context.Context, call *Call, route Route, query url.V
 // before it, the pages after it are asked for again, because they can be older: they can end too soon,
 // or still have rows that are gone.
 func ReadEach[T Row](ctx context.Context, call *Call, route Route, query url.Values, use func(T)) (whole bool, err error) {
-	return readEach(ctx, call, route, query, PerPage, use)
+	_, _, whole, err = readEach(ctx, call, route, query, PerPage, use)
+	return whole, err
 }
 
-func readEach[T Row](ctx context.Context, call *Call, route Route, query url.Values, perPage int, use func(T)) (whole bool, err error) {
+func readEach[T Row](ctx context.Context, call *Call, route Route, query url.Values, perPage int, use func(T)) (total int, changed, whole bool, err error) {
 	if perPage <= 0 || perPage > PerPage {
 		perPage = PerPage
 	}
 	seen := map[int64]bool{}
 	size, bytes, most := perPage, 0, 1
-	total, last := 0, 0       // The most rows that a page stated, and what the last page stated.
+	last, shrank := 0, false  // What the last page stated, and whether any page stated less than total.
 	var ahead []<-chan answer // The window: the answers for this page and the next ones.
 	window, drop := context.WithCancel(ctx)
 	defer func() { drop() }() // Ends the requests whose answer nobody needs.
@@ -178,11 +181,11 @@ func readEach[T Row](ctx context.Context, call *Call, route Route, query url.Val
 			continue
 		}
 		if got.err != nil {
-			return false, got.err
+			return 0, false, false, got.err
 		}
 		page, err := checkPage[T](route, got.content, number, size)
 		if err != nil {
-			return false, err
+			return 0, false, false, err
 		}
 		for _, row := range page.Rows {
 			if !seen[row.RowID()] {
@@ -191,7 +194,11 @@ func readEach[T Row](ctx context.Context, call *Call, route Route, query url.Val
 			}
 		}
 		if start > 0 && page.Total != last { // The list grew or shrank.
+			changed = true
 			restart(size)
+		}
+		if page.Total < total {
+			shrank = true
 		}
 		total, last, bytes = max(total, page.Total), page.Total, bytes+page.bytes
 		if !page.Truncated {
@@ -205,7 +212,7 @@ func readEach[T Row](ctx context.Context, call *Call, route Route, query url.Val
 		// page. The next ones can be larger, so at worst a call holds maxAhead times maxBody.
 		most = min(maxAhead, max(1, maxBody/max(page.bytes, 1)))
 	}
-	return len(seen) >= total, nil
+	return total, changed, !shrank && len(seen) >= total, nil
 }
 
 type answer struct {

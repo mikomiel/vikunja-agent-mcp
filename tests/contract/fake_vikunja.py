@@ -96,7 +96,8 @@ class Fault:
     `meanwhile` makes another request first, as another client would; `delay` waits; `status`
     with `body` and `headers` answers instead of handling the request; `merge` and `remove`
     change the reply; `drop` hangs up without a reply, after the request took effect;
-    `unstable_ties` reshuffles comments with equal timestamps across pages and page sizes.
+    `unstable_ties` treats all comments as having equal timestamps and reshuffles them across
+    pages and page sizes.
     """
 
     method: str
@@ -849,17 +850,12 @@ class Vikunja:
             per_page = int(query.get("per_page", [str(MAX_PER_PAGE)])[0])
             rows.sort(
                 key=lambda row: (
-                    row["created"],
-                    (
-                        (row["id"] * 2654435761)
-                        ^ (page * 0x9E3779B1)
-                        ^ (per_page * 0x85EBCA77)
-                    )
-                    & 0xFFFFFFFF,
+                    (row["id"] * 2654435761)
+                    ^ (page * 0x9E3779B1)
+                    ^ (per_page * 0x85EBCA77)
                 )
+                & 0xFFFFFFFF
             )
-            if desc:
-                rows.sort(key=lambda row: row["created"], reverse=True)
         elif desc:
             rows.reverse()
         return page_of(rows, query)
