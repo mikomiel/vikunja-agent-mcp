@@ -1,0 +1,47 @@
+# Sample Podman Quadlet unit for vikunja-agent-mcp (HTTP transport).
+# Copy to /etc/containers/systemd/vikunja-agent-mcp.container, review every
+# value, then run `systemctl daemon-reload && systemctl start vikunja-agent-mcp.service`.
+# See docs/container.md for first setup, migration, manual updates, and rollback.
+#
+# File ownership and permissions:
+#   /etc/vikunja-agent-mcp/env           root:root    0600 (non-secret settings; avoid tokens here)
+#   /etc/vikunja-agent-mcp/vikunja_token 65532:65532  0600 (read by container UID/GID 65532)
+#   /etc/vikunja-agent-mcp/auth_token    65532:65532  0600 (read by container UID/GID 65532)
+#
+# Image tags are managed locally so this unit does not change between releases:
+#   localhost/vikunja-agent-mcp:current   active verified image
+#   localhost/vikunja-agent-mcp:previous  prior image retained for rollback
+
+[Unit]
+Description=vikunja-agent-mcp HTTP server
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+ContainerName=vikunja-agent-mcp
+Image=localhost/vikunja-agent-mcp:current
+Pull=never
+ReadOnly=true
+DropCapability=all
+NoNewPrivileges=true
+# Keep plain HTTP bound to loopback behind a TLS reverse proxy (see docs/http.md).
+PublishPort=127.0.0.1:8000:8000
+Environment=VIKUNJA_MCP_TRANSPORT=http
+Environment=VIKUNJA_MCP_HOST=0.0.0.0
+Environment=VIKUNJA_MCP_PORT=8000
+Environment=VIKUNJA_TOKEN_FILE=/run/secrets/vikunja_token
+Environment=VIKUNJA_MCP_AUTH_TOKEN_FILE=/run/secrets/vikunja_mcp_auth_token
+EnvironmentFile=/etc/vikunja-agent-mcp/env
+Volume=/etc/vikunja-agent-mcp/vikunja_token:/run/secrets/vikunja_token:ro
+Volume=/etc/vikunja-agent-mcp/auth_token:/run/secrets/vikunja_mcp_auth_token:ro
+# Optional board config or private CA (also readable by UID/GID 65532):
+# Environment=VIKUNJA_MCP_CONFIG=/etc/vikunja/board.toml
+# Volume=/etc/vikunja-agent-mcp/board.toml:/etc/vikunja/board.toml:ro
+# Environment=VIKUNJA_CA_FILE=/etc/vikunja/ca.pem
+# Volume=/etc/vikunja-agent-mcp/ca.pem:/etc/vikunja/ca.pem:ro
+
+[Service]
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
