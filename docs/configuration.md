@@ -437,6 +437,35 @@ Non-semver or `dev` builds report `status: "dev_build"` with `update_available: 
 | `1` | Network, HTTP, TLS, redirect, parse, oversize, or output write error (diagnostic on stderr) |
 | `2` | Invalid flags or unexpected arguments (diagnostic on stderr) |
 
+### `doctor [--actor NAME] [--json]`
+
+```sh
+vikunja-agent-mcp doctor
+vikunja-agent-mcp doctor --actor NAME
+vikunja-agent-mcp doctor --json
+```
+
+Runs read-only diagnostics against Vikunja using only HTTP `GET` requests. It never writes to Vikunja. With `--actor NAME`, only that actor is checked (failing with exit `2` if unknown or blocked by `VIKUNJA_MCP_PINNED_ACTOR`). With `--json`, stdout receives a single deterministic JSON line with top-level keys `ok`, `url`, `mode`, `server`, `actors`, and `not_checked`.
+
+Checks performed:
+- Unauthenticated `GET /api/v1/info` reachability and minimum supported version (`2.8.0`). Non-semver builds (such as dev builds) emit an informational note rather than failing. Redirects, network errors, and timeouts mark the server unreachable and skip actor API calls (while still reporting missing or unreadable tokens). HTTP `4xx`/`5xx`, unreadable, or too-large `/api/v1/info` responses record a server error and still probe actor tokens for fuller diagnostics.
+- Per active actor: token presence and readability (`env` or `file`, including unusable token-file diagnostics per actor), `GET /api/v2/token/test` validity, and permission comparison for the active mode (`read_only`, `standard`, or `admin`). In `standard` mode, `projects.create` is reported as optional when held and never flagged as missing; in `read_only` mode it is flagged as unnecessary.
+- Account identity via `GET /api/v2/user` (`bot`, `regular`, or `unknown`, with `id`, `username`, and `owner_id` for bots).
+- Visible projects via `GET /api/v2/projects` (reporting truncation counts when more than 1,000 projects exist without a pin), `VIKUNJA_MCP_PINNED_PROJECT` resolution, and configured board `project` resolution.
+
+Not checked because verification would require writing to Vikunja (always listed in the report):
+- Per-project write vs read-only share rights.
+- Bot label edit/delete ownership.
+- Write-time board rules such as `labels.allowed` and `lanes.severity_needs_bug`.
+
+Token values, email addresses, and `user.Name` are never decoded into the account summary or printed. Loaded token values are scrubbed to `[token]` in reported errors, notes, and problem messages.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | All checks passed, or `-h`/`--help` was requested |
+| `1` | One or more connectivity, version, token, permission, project, or board problems were found, or output failed to write |
+| `2` | Invalid flags, unexpected arguments, invalid configuration, or unknown/mismatched `--actor` (diagnostic on stderr) |
+
 ### `ready [--project REF] [--actor NAME] [--bugs-only]`
 
 ```sh
