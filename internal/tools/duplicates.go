@@ -24,11 +24,13 @@ import (
 )
 
 const (
-	maxCandidates = 10
-	maxHints      = 3 // In the answer to a filed bug, where nobody asked for them.
-	maxNeighbours = 3 // For each bug, so that many reports of one kind do not fill the list of pairs.
-	maxPairs      = 60
-	maxText       = 10_000 // Bytes of a description that are searched.
+	maxCandidates     = 10
+	compactCandidates = 5
+	maxHints          = 3 // In the answer to a filed bug, where nobody asked for them.
+	maxNeighbours     = 3 // For each bug, so that many reports of one kind do not fill the list of pairs.
+	maxPairs          = 60
+	compactPairs      = 10
+	maxText           = 10_000 // Bytes of a description that are searched.
 	// checkTime is how long the filing of a bug waits for the search, or a quarter of what the call has left.
 	checkTime = 2 * time.Second
 )
@@ -39,6 +41,7 @@ type findDuplicatesArgs struct {
 	Offset   args.Int  `json:"offset"`
 	MaxPairs args.Int  `json:"max_pairs"`
 	Label    *string   `json:"label"`
+	Compact  args.Bool `json:"compact"`
 	// Callers use these names for the title too.
 	Summary *string `json:"summary" arg:"hidden"`
 	Query   *string `json:"query" arg:"hidden"`
@@ -73,7 +76,7 @@ type pair struct {
 
 var findDuplicates = tool[findDuplicatesArgs, findDuplicatesResult]{
 	name:        "vikunja_find_duplicates",
-	description: `Before you file a bug, pass title for up to 10 open bugs that share words with it, closest first. Without title: the most alike pairs of bugs, max_pairs (up to 60) from offset. label searches tasks with another label. Read a bug before you call it a duplicate.`,
+	description: `Pass title for up to 10 matching open bugs; without it, top pairs (max_pairs <=60, offset). label picks another label. Read before marking duplicate. compact=true: 5 or 10.`,
 	readOnly:    true,
 	defaults:    findDuplicatesArgs{MaxPairs: 30},
 	run:         runFindDuplicates,
@@ -98,11 +101,19 @@ func runFindDuplicates(ctx context.Context, s *board.Session, in findDuplicatesA
 		return none, err
 	}
 	if title != "" {
-		return findDuplicatesResult{duplicates: similarTo(title, bugs, whole, maxCandidates)}, nil
+		limit := maxCandidates
+		if in.Compact {
+			limit = compactCandidates
+		}
+		return findDuplicatesResult{duplicates: similarTo(title, bugs, whole, limit)}, nil
 	}
 	pairs, compared := similarPairs(ctx, bugs)
+	pageSize := int(in.MaxPairs)
+	if in.Compact {
+		pageSize = min(pageSize, compactPairs)
+	}
 	total, start := len(pairs), min(int(in.Offset), len(pairs))
-	end := min(start+int(in.MaxPairs), total)
+	end := min(start+pageSize, total)
 	result := findDuplicatesResult{Status: "ok", Partial: !whole || !compared, Pairs: pairs[start:end], TotalPairs: &total}
 	switch {
 	case total == 0 && !compared:

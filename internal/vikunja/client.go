@@ -116,12 +116,46 @@ func (c *Call) Settled() {
 
 func (c *Client) Call(token Token) *Call { return &Call{client: c, token: token} }
 
+// ServerInfo is the public instance metadata returned by GET /api/v1/info.
+type ServerInfo struct {
+	Version string `json:"version"`
+}
+
+var infoRoute = Route{Method: http.MethodGet, Path: "/api/v1/info"}
+
+// Info reads public instance metadata from GET /api/v1/info without sending an Authorization header.
+// After a failure that may pass, it asks once more, unless ctx ends before that.
+func (c *Client) Info(ctx context.Context) (ServerInfo, error) {
+	var info ServerInfo
+	err := c.getWithRetry(ctx, infoRoute, nil, func(ctx context.Context, route Route, query url.Values) ([]byte, error) {
+		return c.do(ctx, "", Token{}, false, route, query, nil, nil)
+	}, &info)
+	if err != nil {
+		return ServerInfo{}, err
+	}
+	info.Version = strings.TrimSpace(info.Version)
+	if info.Version == "" {
+		return ServerInfo{}, &Error{
+			Kind:    Unreadable,
+			Message: fmt.Sprintf("Vikunja answered %s without a version", infoRoute),
+		}
+	}
+	return info, nil
+}
+
 // Get reads a route into out. Rich text comes as the HTML that Vikunja stores. After a failure that may
 // pass, it asks once more, unless the call ends before that.
 func (c *Call) Get(ctx context.Context, route Route, query url.Values, out any) error {
-	content, err := c.request(ctx, route, query, nil)
-	var failed *Error
-	if errors.As(err, &failed) && failed.transient() {
+	return c.client.getWithRetry(ctx, route, query, func(ctx context.Context, route Route, query url.Values) ([]byte, error) {
+		return c.request(ctx, route, query, nil)
+	}, out)
+}
+
+func (c *Client) getWithRetry(ctx context.Context, route Route, query url.Values,
+	fetch func(context.Context, Route, url.Values) ([]byte, error), out any,
+) error {
+	content, err := fetch(ctx, route, query)
+	if failed, ok := errors.AsType[*Error](err); ok && failed.transient() {
 		pause := cmp.Or(failed.pause, retryPause)
 		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= pause {
 			return err
@@ -131,7 +165,7 @@ func (c *Call) Get(ctx context.Context, route Route, query url.Values, out any) 
 			return err
 		case <-time.After(pause):
 		}
-		content, err = c.request(ctx, route, query, nil)
+		content, err = fetch(ctx, route, query)
 	}
 	if err != nil {
 		return err
@@ -200,9 +234,15 @@ func isUnauthorized(err error) bool {
 }
 
 func (c *Call) send(ctx context.Context, route Route, query url.Values, payload []byte) ([]byte, error) {
-	limited, cancel := context.WithTimeout(ctx, c.client.timeout)
+	return c.client.do(ctx, "/api/v2", c.token, true, route, query, payload, &c.answered)
+}
+
+func (c *Client) do(ctx context.Context, prefix string, token Token, authenticated bool,
+	route Route, query url.Values, payload []byte, answered *atomic.Pointer[time.Time],
+) ([]byte, error) {
+	limited, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	target := c.client.base + "/api/v2" + route.Path
+	target := c.base + prefix + route.Path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
 	}
@@ -214,7 +254,9 @@ func (c *Call) send(ctx context.Context, route Route, query url.Values, payload 
 	if err != nil {
 		return nil, fmt.Errorf("prepare %s: %w", route, err)
 	}
-	request.Header.Set("Authorization", "Bearer "+c.token.Value)
+	if authenticated {
+		request.Header.Set("Authorization", "Bearer "+token.Value)
+	}
 	request.Header.Set("Accept", "application/json")
 	if payload != nil {
 		media := "application/json"
@@ -223,13 +265,15 @@ func (c *Call) send(ctx context.Context, route Route, query url.Values, payload 
 		}
 		request.Header.Set("Content-Type", media)
 	}
-	response, err := c.client.http.Do(request)
+	response, err := c.http.Do(request)
 	if err != nil {
 		return nil, c.unreachable(ctx, route, err)
 	}
 	defer response.Body.Close() // Only read from: its error says nothing more than the read did.
-	if at, err := http.ParseTime(response.Header.Get("Date")); err == nil {
-		c.answered.Store(&at)
+	if answered != nil {
+		if at, err := http.ParseTime(response.Header.Get("Date")); err == nil {
+			answered.Store(&at)
+		}
 	}
 
 	refused := response.StatusCode >= 300 && response.StatusCode != http.StatusNotModified
@@ -242,7 +286,7 @@ func (c *Call) send(ctx context.Context, route Route, query url.Values, payload 
 		if err != nil {
 			content = nil // It can end inside of a repeated token.
 		}
-		return nil, refusal(route, response, without(c.token, content))
+		return nil, refusal(route, response, without(token, content))
 	}
 	switch {
 	case err != nil:
@@ -272,12 +316,12 @@ func without(token Token, content []byte) []byte {
 func refusal(route Route, response *http.Response, content []byte) *Error {
 	status := response.StatusCode
 	if status < 400 {
-		return &Error{Kind: Redirect, Status: status, Location: response.Header.Get("Location"), Message: fmt.Sprintf(
+		return &Error{Kind: Redirect, Status: status, Route: route, Location: response.Header.Get("Location"), Message: fmt.Sprintf(
 			"Vikunja answered %s with a redirect (HTTP %d), which this server does not follow. "+
 				"Set VIKUNJA_URL to the final address", route, status)}
 	}
 	number, text := problem(content)
-	failed := &Error{Kind: Refused, Status: status, Number: number, Message: fmt.Sprintf(
+	failed := &Error{Kind: Refused, Status: status, Number: number, Route: route, Message: fmt.Sprintf(
 		"Vikunja %s failed (HTTP %d): %s", route, status, text)}
 	if status == http.StatusTooManyRequests {
 		// The header can also hold a date, or nothing.
@@ -288,7 +332,7 @@ func refusal(route Route, response *http.Response, content []byte) *Error {
 	return failed
 }
 
-func (c *Call) unreachable(ctx context.Context, route Route, err error) *Error {
+func (c *Client) unreachable(ctx context.Context, route Route, err error) *Error {
 	failed := &Error{Kind: Network}
 	reason := err.Error()
 	if wrapped, ok := errors.AsType[*url.Error](err); ok { // Its own text repeats the method and the address.
@@ -303,21 +347,27 @@ func (c *Call) unreachable(ctx context.Context, route Route, err error) *Error {
 	if _, ok := errors.AsType[x509.UnknownAuthorityError](err); ok {
 		reason += ". For a private certificate authority, set VIKUNJA_CA_FILE to a file with its certificate and restart the server"
 	}
-	failed.Message = fmt.Sprintf("Vikunja did not answer %s at %s: %s", route, c.client.base, reason)
+	failed.Message = fmt.Sprintf("Vikunja did not answer %s at %s: %s", route, c.base, reason)
 	return failed
 }
 
-// CheckToken asks Vikunja, with one request, whether it takes the token, whatever the permissions
-// of the token are.
-func (c *Call) CheckToken(ctx context.Context) error {
+// TokenPermissions asks Vikunja, with one request, whether it accepts the token and returns the
+// permissions held by it.
+func (c *Call) TokenPermissions(ctx context.Context) (map[string][]string, error) {
 	content, err := c.send(ctx, testToken, nil, nil)
 	if failed, ok := errors.AsType[*Error](err); ok && failed.Status == http.StatusUnauthorized {
 		failed.Reason = TokenInvalid
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
-	_, err = heldPermissions(content)
+	return heldPermissions(content)
+}
+
+// CheckToken asks Vikunja, with one request, whether it takes the token, whatever the permissions
+// of the token are.
+func (c *Call) CheckToken(ctx context.Context) error {
+	_, err := c.TokenPermissions(ctx)
 	return err
 }
 

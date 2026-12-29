@@ -459,6 +459,168 @@ Non-semver or `dev` builds report `status: "dev_build"` with `update_available: 
 | `1` | Network, HTTP, TLS, redirect, parse, oversize, or output write error (diagnostic on stderr) |
 | `2` | Invalid flags or unexpected arguments (diagnostic on stderr) |
 
+### `close`
+
+```sh
+vikunja-agent-mcp close --pr owner/repo#42 --from-body-file "$RUNNER_TEMP/pr-body.md" --json
+vikunja-agent-mcp close --pr owner/repo#42 --from-body-env PR_BODY
+vikunja-agent-mcp close --pr owner/repo#42 --task DEMO-12 --task DEMO-13 --comment "Shipped in release"
+```
+
+Closes (or moves to `closing.review_lane`) Vikunja tasks referenced by a merged pull request from CI. It reads the same environment variables and optional `VIKUNJA_MCP_CONFIG` board file as the MCP server, refuses `VIKUNJA_MCP_READ_ONLY=true`, and uses the same `[closing]` and `[pull_requests]` rules.
+
+| Flag | Description |
+|---|---|
+| `--pr` | Required merged pull request reference (`owner/repo#7` or pull request URL), validated against `[pull_requests].repositories` when set |
+| `--task` | Task reference such as `DEMO-12` or numeric ID (repeatable; may be combined with one body source) |
+| `--from-body-env` | Name of an environment variable holding the pull request body (mutually exclusive with `--from-body-file`) |
+| `--from-body-file` | Path to a file holding the pull request body, capped at 256 KiB (mutually exclusive with `--from-body-env`) |
+| `--comment` | Optional closing comment or bug resolution summary (claim/release record formats are refused) |
+| `--actor` | Actor name from `[actors]` when more than one actor is configured (must not be blank when passed) |
+| `--force` | Close non-bug tasks even when open subtasks remain; does not bypass `closing.require_checklist`, `closing.review_lane`, or open subtasks on bugs |
+| `--json` | Emit a single deterministic JSON line to stdout |
+
+At least one task source (`--task`, `--from-body-env`, or `--from-body-file`) is required. When a body source contains no closing task references, `close` exits `0` with `"note": "no closing task references found"` and makes no API calls.
+
+#### Body parsing
+
+Body lines are parsed safely in Go without invoking a shell:
+
+- Matches lines starting with optional leading whitespace, an optional `- ` or `* ` bullet, and one of `Closes`, `Close`, `Closed`, `Fixes`, `Fix`, or `Fixed` (case-insensitive, optional `:`), followed by one or more prefixed task references (`[A-Za-z][A-Za-z0-9]*-[0-9]{1,18}`) separated by commas, whitespace, or `and` (an optional trailing `.` at end of line is allowed).
+- Deduplicates references case-insensitively while preserving first-seen spelling and order.
+- Ignores fenced code blocks (```` ``` ```` and `~~~`, matched by fence character and length) and HTML comments (`<!-- ... -->`, including multiline comments).
+- Rejects bare GitHub issue references such as `#12` and multi-hyphen identifiers such as `CVE-2026-1234` or `foo-bar-12`.
+
+#### Idempotency and closing rules
+
+- Tasks that are not visible to the CI account (`not_found`, `out_of_scope`, or HTTP `404`/`403` on task-read routes `GET /tasks/{id}` and `GET /projects/{id}/tasks/by-index/{index}`) and tasks that are already closed (`done: true`) report `not_visible` or `already_closed`, write nothing, and do not fail the command. HTTP `404`/`403` on project/view listing or write routes still fails with exit code `1`.
+- Before writing, `close` reads the full comment history and fails closed if any page is incomplete or changes mid-read.
+- Existing `PR: owner/repo#N` entries (and `PR: <url>` entries matching the pull request URL syntax) are matched against plain text extracted from comment HTML with strict token boundaries so `PR: owner/repo#70` and `PR: owner/repo#7-extra` do not match `owner/repo#7`. Underscores in written `PR:` lines are escaped for Markdown so names such as `owner/_repo_#7` round-trip intact.
+- When the PR is already recorded in comments:
+  - Repeating tasks (`repeat_after > 0` or monthly `repeat_mode`) report `already_recorded` and make no write, preventing reruns from advancing the schedule twice.
+  - Tasks already in `closing.review_lane` report `already_recorded` and make no write.
+  - Otherwise `close` completes the pending `done=true` or review-lane move without posting a second comment.
+- Bugs (tasks carrying `[labels].bug`, default `bug`) record `Resolved (fixed): <reason>\nPR: <pr>` (default reason: `Closed by merged pull request.`) and always refuse open subtasks even with `--force`.
+- Non-bug tasks record `PR: <pr>` (preceded by `--comment` when non-empty).
+- `closing.require_checklist` refuses tasks with unchecked checklist items before any write.
+- `closing.review_lane` moves tasks to the configured review lane without setting `done=true`.
+
+#### Minimal CI bot token permissions
+
+Use a dedicated bot account shared only with the target project(s) and create an API token with only these `GET /api/v1/routes` permissions:
+
+| Group | Permissions |
+|---|---|
+| `projects` | `read_all` (or `read_one` when `VIKUNJA_MCP_PINNED_PROJECT` is a numeric project ID, which works with `tasks_by_index` for identifiers such as `DEMO-12` as well as numeric task IDs; unpinned numeric task IDs call no `projects.*` route), `tasks_by_index` (when referencing identifiers such as `DEMO-12`) |
+| `tasks` | `read_one`, `update` (omit `update` if every project uses `closing.review_lane`) |
+| `tasks_comments` | `create`, `read_all` |
+
+When `closing.review_lane` is configured, add:
+
+| Group | Permissions |
+|---|---|
+| `projects` | `views_buckets_tasks`, `views_buckets_tasks_update` |
+| `projects_views` | `read_all` |
+
+`close` does not require `other.user`, `labels.*`, `tasks.create`, `tasks.delete`, `tasks_labels.*`, `tasks_assignees.*`, `tasks_relations.*`, or `projects.users_search`. (`projects_views.read_all` is also needed if a project has multiple kanban views.)
+
+#### Exit codes and JSON output
+
+| Exit code | Meaning |
+|---|---|
+| `0` | All referenced tasks succeeded (`closed`, `moved_to_review`, `already_closed`, `already_recorded`, or `not_visible`), no closing references were found, or `-h`/`--help` was requested |
+| `1` | One or more tasks failed (including `[closing]` refusals or API/comment-read errors), or writing stdout failed |
+| `2` | Invalid flags, unexpected arguments, missing `--pr` or task source, blank `--actor`, unreadable or oversized `--from-body-file`, `VIKUNJA_MCP_READ_ONLY=true`, or invalid config/actor/token setup |
+
+With `--json`, stdout receives one deterministic JSON line with top-level keys `ok` (boolean), `pr` (normalized `owner/repo#N`), `tasks` (array of per-task outcomes with `ref`, `identifier`, `task_id`, `kind`, `status`, `changed`, `done`, `comment_id`, `message`, `note`, `error`), and optional `note`. Loaded token values are redacted as `[token]` from messages, notes, errors, and stderr diagnostics.
+
+#### GitHub Actions example
+
+Trigger on `push` to `main` (never `pull_request_target`) so untrusted fork pull requests cannot execute with the Vikunja token. Pass the PR reference and body strictly through environment variables or a temporary file—never interpolate `${{ ... }}` expressions directly inside `run:`:
+
+```yaml
+name: Close Vikunja tasks
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  close-tasks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch merged pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          response="$(gh api "repos/${GH_REPO}/commits/${COMMIT_SHA}/pulls")"
+          pr_json="$(printf '%s' "$response" | jq -c 'map(select(.merged_at != null and .base.ref == env.GITHUB_REF_NAME)) | .[0] // empty')"
+          if [ -z "$pr_json" ]; then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          number="$(printf '%s' "$pr_json" | jq -r '.number')"
+          printf '%s' "$pr_json" | jq -r '.body // ""' > "$RUNNER_TEMP/pr-body.md"
+          echo "found=true" >> "$GITHUB_OUTPUT"
+          echo "number=${number}" >> "$GITHUB_OUTPUT"
+
+      - name: Close referenced Vikunja tasks
+        if: steps.pr.outputs.found == 'true'
+        env:
+          VIKUNJA_URL: ${{ vars.VIKUNJA_URL }}
+          VIKUNJA_TOKEN: ${{ secrets.VIKUNJA_CI_TOKEN }}
+          PR_REF: ${{ github.repository }}#${{ steps.pr.outputs.number }}
+        run: |
+          set -euo pipefail
+          vikunja-agent-mcp close \
+            --pr "$PR_REF" \
+            --from-body-file "$RUNNER_TEMP/pr-body.md" \
+            --json
+```
+
+Install a pinned, checksum-verified `vikunja-agent-mcp` release binary (or run the pinned container image) before the final step. Set `VIKUNJA_MCP_CONFIG` as well when the repository uses `[closing]` rules or `[pull_requests].repositories`.
+
+#### Other CIs (Forgejo Actions, GitLab CI)
+
+Use the same trust boundary: trigger on a post-merge push to the default branch (never on unmerged fork pull requests), read the merged pull/merge request number and body from the forge API, pass the reference and body strictly through environment variables or a file (never shell-interpolated), and store the least-privilege bot token in a protected CI secret available only on the default branch.
+
+### `doctor [--actor NAME] [--json]`
+
+```sh
+vikunja-agent-mcp doctor
+vikunja-agent-mcp doctor --actor NAME
+vikunja-agent-mcp doctor --json
+```
+
+Runs read-only diagnostics against Vikunja using only HTTP `GET` requests. It never writes to Vikunja. With `--actor NAME`, only that actor is checked (failing with exit `2` if unknown or blocked by `VIKUNJA_MCP_PINNED_ACTOR`). With `--json`, stdout receives a single deterministic JSON line with top-level keys `ok`, `url`, `mode`, `server`, `actors`, and `not_checked`.
+
+Checks performed:
+- Unauthenticated `GET /api/v1/info` reachability and minimum supported version (`2.8.0`). Non-semver builds (such as dev builds) emit an informational note rather than failing. Redirects, network errors, and timeouts mark the server unreachable and skip actor API calls (while still reporting missing or unreadable tokens). HTTP `4xx`/`5xx`, unreadable, or too-large `/api/v1/info` responses record a server error and still probe actor tokens for fuller diagnostics.
+- Per active actor: token presence and readability (`env` or `file`, including unusable token-file diagnostics per actor), `GET /api/v2/token/test` validity, and permission comparison for the active mode (`read_only`, `standard`, or `admin`). In `standard` mode, `projects.create` is reported as optional when held and never flagged as missing; in `read_only` mode it is flagged as unnecessary.
+- Account identity via `GET /api/v2/user` (`bot`, `regular`, or `unknown`, with `id`, `username`, and `owner_id` for bots).
+- Visible projects via `GET /api/v2/projects` (reporting truncation counts when more than 1,000 projects exist without a pin), `VIKUNJA_MCP_PINNED_PROJECT` resolution, and configured board `project` resolution.
+
+Not checked because verification would require writing to Vikunja (always listed in the report):
+- Per-project write vs read-only share rights.
+- Bot label edit/delete ownership.
+- Write-time board rules such as `labels.allowed` and `lanes.severity_needs_bug`.
+
+Token values, email addresses, and `user.Name` are never decoded into the account summary or printed. Loaded token values are scrubbed to `[token]` in reported errors, notes, and problem messages.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | All checks passed, or `-h`/`--help` was requested |
+| `1` | One or more connectivity, version, token, permission, project, or board problems were found, or output failed to write |
+| `2` | Invalid flags, unexpected arguments, invalid configuration, or unknown/mismatched `--actor` (diagnostic on stderr) |
+
 ### `ready [--project REF] [--actor NAME] [--bugs-only]`
 
 ```sh
