@@ -230,6 +230,7 @@ type resolveBugResult struct {
 	CommentID      int64      `json:"comment_id"`
 	Relations      []relation `json:"relations"`
 	PR             stated     `json:"pr"`
+	Note           string     `json:"note,omitempty"`
 	Task           taskRow    `json:"task"`
 }
 
@@ -246,6 +247,8 @@ func runResolveBug(ctx context.Context, s *board.Session, in resolveBugArgs) (re
 	in.DuplicateOf = given(in.DuplicateOf)
 	reason, kind := strings.TrimSpace(in.Resolution), strings.ToLower(strings.TrimSpace(in.ResolutionKind))
 	switch {
+	case reason == "" && !bool(in.Reopen) && s.Policy.Closing.RequireEvidence:
+		return none, board.Fail(board.Refused, "CLOSING_EVIDENCE_REQUIRED: resolution must not be blank because closing.require_evidence is enabled")
 	case reason == "":
 		return none, errors.New("resolution must not be blank: say what was done, or why nothing is done")
 	case !slices.Contains(resolutionKinds, kind):
@@ -288,8 +291,21 @@ func runResolveBug(ctx context.Context, s *board.Session, in resolveBugArgs) (re
 		}
 		result.Relations[i].TaskID = current.ID
 	}
+	var reviewLane *board.Lane
 	if !in.Reopen {
+		if review := s.Policy.Closing.ReviewLane; review != "" && current.Done {
+			return none, board.Fail(board.Refused, "CLOSING_ALREADY_DONE: %s is already done; moving it to closing.review_lane %q would reopen it. Pass reopen=true to reopen it",
+				current.Identifier, review)
+		}
+		if kind == "fixed" {
+			if err := checkChecklist(s, current, "Tick them with vikunja_check_item first"); err != nil {
+				return none, err
+			}
+		}
 		if err := checkSubtasks(ctx, s, current, "Finish or unlink them first"); err != nil {
+			return none, err
+		}
+		if reviewLane, err = reviewLaneFor(ctx, s, current.ProjectID); err != nil {
 			return none, err
 		}
 	}
@@ -304,6 +320,6 @@ func runResolveBug(ctx context.Context, s *board.Session, in resolveBugArgs) (re
 		}
 		made = append(made, fmt.Sprintf("%s %d", one.Kind, one.OtherTaskID))
 	}
-	result.CommentID, result.Task, err = setDone(ctx, s, current, !bool(in.Reopen), comment, made...)
+	result.CommentID, result.Task, result.Note, err = setDoneOrReview(ctx, s, current, !bool(in.Reopen), reviewLane, comment, made...)
 	return result, err
 }

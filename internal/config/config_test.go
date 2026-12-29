@@ -176,6 +176,12 @@ func TestPolicy(t *testing.T) {
 		{"a waiting label like deferred work", "[labels]\nwaiting = 'Backlog'", "labels.waiting and labels.deferred must not have the same title"},
 		{"a waiting label like an assessment", "[labels]\nwaiting = 'Assessment'", "labels.waiting and labels.assessment must not have the same title"},
 		{"a custom waiting label", "[labels]\nwaiting = 'ask-human'", ""},
+		{"valid closing rules", "[lanes]\nblocking = ['Review']\n[closing]\nrequire_evidence = true\nrequire_checklist = true\nreview_lane = 'Review'", ""},
+		{"a blank review lane", "[closing]\nreview_lane = ' '", "closing.review_lane in the config file must not be empty"},
+		{"a review lane equal to in_progress", "[closing]\nreview_lane = 'doing'", "closing.review_lane and lanes.in_progress must not match the same lane"},
+		{"a review lane matching in_progress punctuation", "[lanes]\nin_progress = 'In Progress'\n[closing]\nreview_lane = 'in-progress'", "closing.review_lane and lanes.in_progress must not match the same lane"},
+		{"a review lane matching a severity name", "[closing]\nreview_lane = 'p-1'", "closing.review_lane and severities.P1 must not match the same lane"},
+		{"a review lane matching a severity lane", "[severities.P1]\npriority = 3\nlane = 'Urgent Bugs'\n[closing]\nreview_lane = 'urgent-bugs'", "closing.review_lane and severities.P1.lane must not match the same lane"},
 	} {
 		t.Run(one.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.toml")
@@ -202,9 +208,12 @@ func TestPolicy(t *testing.T) {
 			if one.name == "a full file" && (policy.Severities["P1"].Lane != "Urgent" || len(policy.Severities) != 1 || policy.Labels.Bug != "bug") {
 				t.Errorf("got %+v", policy)
 			}
+			if one.name == "valid closing rules" && (!policy.Closing.RequireEvidence || !policy.Closing.RequireChecklist || policy.Closing.ReviewLane != "Review") {
+				t.Errorf("got closing=%+v", policy.Closing)
+			}
 		})
 	}
-	if policy, err := config.LoadPolicy(""); err != nil || policy.Severities["P0"].Priority != 4 || policy.Labels.Waiting != "needs-answer" {
+	if policy, err := config.LoadPolicy(""); err != nil || policy.Severities["P0"].Priority != 4 || policy.Labels.Waiting != "needs-answer" || policy.Closing != (config.Closing{}) {
 		t.Errorf("without a file: got %+v and %v", policy, err)
 	}
 }
