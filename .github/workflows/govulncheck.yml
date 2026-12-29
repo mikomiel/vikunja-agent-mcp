@@ -1,0 +1,48 @@
+name: govulncheck
+
+on:
+  pull_request:
+    branches: [main]
+    # Skip docs-only PRs so they do not fail on external vulnerability DB fetches.
+    paths:
+      - "**.go"
+      - go.mod
+      - go.sum
+      - .github/workflows/govulncheck.yml
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Cancel superseded pull request runs while letting scheduled and manual runs finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  govulncheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+      GOFLAGS: -mod=readonly
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # One download of the whole database avoids the request limit of the server.
+      - name: Check called code for known vulnerabilities
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error --max-time 60 \
+            https://vuln.go.dev/vulndb.zip --output "$RUNNER_TEMP/vulndb.zip"
+          rm -rf "$RUNNER_TEMP/vulndb"
+          unzip -q "$RUNNER_TEMP/vulndb.zip" -d "$RUNNER_TEMP/vulndb"
+          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -db "file://$RUNNER_TEMP/vulndb" ./...
