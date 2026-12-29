@@ -1,0 +1,48 @@
+{
+  "about": "Optional [attribution] adds one Actor line to new comments and descriptions without duplicating on re-edit or skewing duplicate search.",
+  "cases": [
+    {
+      "name": "attribution is off by default",
+      "board": {"tasks": [{"title": "Work"}]},
+      "steps": [
+        {"tool": "vikunja_create_task", "args": {"project": "Demo", "title": "Task", "description": "Body"}},
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "comment": "Note"}}
+      ],
+      "after": {"tasks": {
+        "DEMO-1": {"comments": {"$exact": ["<p>Note</p>"]}},
+        "DEMO-2": {"description": "<p>Body</p>"}
+      }}
+    },
+    {
+      "name": "enabled attribution names the actor on comments and descriptions, stays idempotent on edits, skips claims, and is ignored by duplicate search",
+      "config": [
+        "[attribution]",
+        "enabled = true",
+        "[actors.first]",
+        "username = \"${me}\"",
+        "token_env = \"VIKUNJA_TOKEN\"",
+        "[actors.second]",
+        "username = \"${other}\"",
+        "token_env = \"VIKUNJA_TOKEN\""
+      ],
+      "board": {"labels": ["bug"], "tasks": [{"title": "Claimable"}]},
+      "steps": [
+        {"tool": "vikunja_create_task", "args": {"actor": "first", "project": "Demo", "title": "Plan", "description": "Initial"}, "expect": {"task": {"identifier": "DEMO-2"}}},
+        {"tool": "vikunja_update_task", "args": {"actor": "second", "task_id": "DEMO-2", "description": "Updated\n\nActor: first"}},
+        {"tool": "vikunja_update_task", "args": {"actor": "second", "task_id": "DEMO-2", "description": "Rewritten"}},
+        {"tool": "vikunja_comment", "args": {"actor": "second", "task_id": "DEMO-2", "comment": "Checking"}},
+        {"tool": "vikunja_claim_task", "args": {"actor": "first", "task_id": "DEMO-1", "worker": "demo-agent"}, "expect": {"task": {"lane": "Doing"}}},
+        {"tool": "vikunja_get_task", "args": {"actor": "second", "task_id": "DEMO-1"}, "expect": {"comments": {"claim": {"worker": "demo-agent", "account": "${account}"}}}},
+        {"tool": "vikunja_file_bug", "args": {"actor": "first", "project": "Demo", "component": "backup", "summary": "starts late", "severity": "P2", "found_while": "testing", "evidence": "clock drifts", "impact": "late snapshot", "fix": "sync clock"}},
+        {"tool": "vikunja_file_bug", "args": {"actor": "first", "project": "Demo", "component": "menu", "summary": "too narrow", "severity": "P2", "found_while": "browsing", "evidence": "names clipped", "impact": "hard to read", "fix": "widen column"}},
+        {"tool": "vikunja_find_duplicates", "args": {"actor": "second", "project": "Demo", "title": "first"}, "expect": {"status": "no_candidates", "candidates": {"$exact": []}}},
+        {"tool": "vikunja_find_duplicates", "args": {"actor": "second", "project": "Demo"}, "expect": {"status": "no_candidates", "pairs": {"$exact": []}}}
+      ],
+      "after": {"tasks": {
+        "DEMO-2": {"description": "<p>Rewritten</p><p>Actor: first</p>", "comments": {"$exact": ["<p>Checking</p><p>Actor: second</p>"]}},
+        "DEMO-3": {"description": {"$contains": "<p>Actor: first</p>"}},
+        "DEMO-4": {"description": {"$contains": "<p>Actor: first</p>"}}
+      }}
+    }
+  ]
+}

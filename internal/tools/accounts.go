@@ -79,10 +79,14 @@ var whoami = tool[struct{}, whoamiResult]{
 func countProjects(ctx context.Context, s *board.Session) (int, error) {
 	projects, err := s.Projects(ctx)
 	if errors.Is(err, board.ErrTooManyProjects) && s.Settings.PinnedProject == "" {
-		page, err := vikunja.ReadPage[vikunja.Project](ctx, s.Call, vikunja.ListProjects, nil, 1, 1)
-		return page.Total, err
+		return countProjectsPage(ctx, s)
 	}
 	return len(projects), err
+}
+
+func countProjectsPage(ctx context.Context, s *board.Session) (int, error) {
+	page, err := vikunja.ReadPage[vikunja.Project](ctx, s.Call, vikunja.ListProjects, nil, 1, 1)
+	return page.Total, err
 }
 
 func readBoard(ctx context.Context, s *board.Session) (*policyBoard, error) {

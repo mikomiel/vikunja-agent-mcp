@@ -80,6 +80,9 @@ func runFileBug(ctx context.Context, s *board.Session, in fileBugArgs) (fileBugR
 	if err != nil {
 		return none, err
 	}
+	if s.Policy.Attribution.Enabled {
+		description = richtext.WithActor(description, "", s.Actor.Name)
+	}
 	var project vikunja.Project
 	if in.Project == nil {
 		project, err = s.Board(ctx)

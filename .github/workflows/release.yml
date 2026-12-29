@@ -86,24 +86,11 @@ jobs:
           # A second run is allowed. `finalize` proves that PyPI has the same files.
           skip-existing: true
 
-  finalize:
-    needs: [verify, wheels, pypi]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
-    steps:
-      - uses: mikomiel/merge-guard/actions/release-finalize@9d474725e7ae5af4f90868de7e9c33be24eaaae9  # v0.22.0
-        with:
-          pypi-project: vikunja-agent-mcp
-
-  # `finalize` proved that PyPI serves exactly the wheels of this run, and the image takes
-  # its program from the same wheels. So it cannot differ from PyPI, and a fault here cannot
-  # hold back the release. To continue, run the failed jobs again.
+  # `image` builds from the `release-wheels` artifact after `pypi` succeeds, so it carries
+  # the same program as PyPI while the release stays a draft. `finalize` then verifies the
+  # image attestation before publishing. To continue, run the failed jobs again.
   image:
-    needs: [verify, finalize]
+    needs: [verify, wheels, pypi]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -186,18 +173,205 @@ jobs:
             echo "::error::the registry cannot say whether $IMAGE:$VERSION exists"
             exit 1
           fi
-          # GitHub names the highest version, so a late run of an older release leaves `latest` alone.
-          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
-          if [ "$latest" = "v$VERSION" ]; then
+          # v$VERSION is still a draft until finalize runs, so compare semver against the latest published release.
+          tag_latest="$(python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+
+          version_re = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+          tag_re = re.compile(r"^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+
+          version = os.environ.get("VERSION", "")
+          repo = os.environ.get("GITHUB_REPOSITORY", "")
+          version_match = version_re.fullmatch(version)
+          if not version_match:
+              print(f"::error::invalid VERSION for latest tag check: {version!r}", file=sys.stderr)
+              sys.exit(1)
+          if not repo:
+              print("::error::GITHUB_REPOSITORY is required for latest tag check", file=sys.stderr)
+              sys.exit(1)
+
+          result = subprocess.run(
+              ["gh", "api", "--include", f"repos/{repo}/releases/latest"],
+              capture_output=True,
+              text=True,
+              check=False,
+          )
+          raw = result.stdout.replace("\r\n", "\n")
+          status = None
+          body = raw
+          while body.startswith("HTTP/"):
+              sep = body.find("\n\n")
+              if sep == -1:
+                  print(f"::error::incomplete HTTP response from gh api: {raw!r}", file=sys.stderr)
+                  sys.exit(1)
+              header_block = body[:sep]
+              body = body[sep + 2 :]
+              first_line = header_block.split("\n", 1)[0]
+              status_match = re.fullmatch(r"HTTP/\d+(?:\.\d+)? (\d{3})(?: .*)?", first_line)
+              if not status_match:
+                  print(
+                      f"::error::invalid HTTP status line from gh api: {first_line!r}",
+                      file=sys.stderr,
+                  )
+                  sys.exit(1)
+              status = int(status_match.group(1))
+
+          if status is None:
+              detail = result.stderr.strip() or raw.strip() or f"exit {result.returncode}"
+              print(f"::error::failed to query latest release: {detail}", file=sys.stderr)
+              sys.exit(1)
+
+          try:
+              payload = json.loads(body)
+          except json.JSONDecodeError as exc:
+              print(
+                  f"::error::invalid JSON from latest release (HTTP {status}): {exc}",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          if status == 404:
+              if isinstance(payload, dict) and payload.get("message") == "Not Found":
+                  print("true")
+                  sys.exit(0)
+              print(f"::error::unexpected HTTP 404 body for latest release: {payload!r}", file=sys.stderr)
+              sys.exit(1)
+
+          if status != 200 or result.returncode != 0:
+              detail = result.stderr.strip() or f"HTTP {status}, exit {result.returncode}"
+              print(f"::error::failed to query latest release: {detail}", file=sys.stderr)
+              sys.exit(1)
+
+          latest_tag = payload.get("tag_name") if isinstance(payload, dict) else None
+          if not isinstance(latest_tag, str):
+              print(f"::error::invalid latest release tag: {latest_tag!r}", file=sys.stderr)
+              sys.exit(1)
+          tag_match = tag_re.fullmatch(latest_tag)
+          if not tag_match:
+              print(f"::error::invalid latest release tag: {latest_tag!r}", file=sys.stderr)
+              sys.exit(1)
+
+          current = tuple(int(part) for part in version_match.groups())
+          latest = tuple(int(part) for part in tag_match.groups())
+          print("true" if current >= latest else "false")
+          PY
+          )"
+          if [ "$tag_latest" = "true" ]; then
             docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
+          elif [ "$tag_latest" != "false" ]; then
+            echo "::error::unexpected latest tag decision: $tag_latest"
+            exit 1
           fi
           docker buildx imagetools create --tag "$IMAGE:$VERSION" "$IMAGE@$DIGEST"
+
+  # `finalize` verifies the image attestation, writes the immutable digest and verify command
+  # into the draft release notes, checks PyPI, attaches and attests the files, and publishes
+  # the immutable GitHub Release last. `docker buildx imagetools inspect` and
+  # `gh attestation verify --bundle-from-oci` run anonymously here, so the GHCR package must
+  # be public.
+  finalize:
+    needs: [verify, wheels, pypi, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Write the image digest into the draft notes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ghcr.io/mikomiel/vikunja-agent-mcp
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          refuse() { echo "::error::release_notes_refused: $1"; exit 1; }
+          digest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')" ||
+            refuse "cannot read the digest of $IMAGE:$VERSION"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] ||
+            refuse "unexpected digest for $IMAGE:$VERSION: $digest"
+          gh attestation verify "oci://$IMAGE@$digest" \
+            --repo "$GITHUB_REPOSITORY" \
+            --bundle-from-oci \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --source-ref "$GITHUB_REF" \
+            --source-digest "$GITHUB_SHA" ||
+            refuse "$IMAGE@$digest has no attestation from this tag and commit"
+          id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -rs 'add | map(select(.tag_name == env.GITHUB_REF_NAME) | .id) | if length == 1 then .[0] else error("expected exactly one release for \(env.GITHUB_REF_NAME), found \(length)") end')" ||
+            refuse "cannot find a single release for $GITHUB_REF_NAME"
+          [[ "$id" =~ ^[0-9]+$ ]] ||
+            refuse "unexpected release id for $GITHUB_REF_NAME: $id"
+          path="repos/$GITHUB_REPOSITORY/releases/$id"
+          release="$(gh api "$path")" ||
+            refuse "cannot read release $id ($GITHUB_REF_NAME)"
+          draft="$(jq -r '.draft' <<<"$release")" ||
+            refuse "cannot read draft state for $GITHUB_REF_NAME"
+          if [ "$draft" = "false" ]; then
+            echo "$GITHUB_REF_NAME is published, its notes stay as they are"
+            exit 0
+          fi
+          if [ "$draft" != "true" ]; then
+            refuse "unexpected draft state for $GITHUB_REF_NAME: $draft"
+          fi
+          payload="$(jq \
+            --arg image "$IMAGE" \
+            --arg repo "$GITHUB_REPOSITORY" \
+            --arg version "$VERSION" \
+            --arg digest "$digest" \
+            --arg ref "$GITHUB_REF" \
+            '
+              def esc: gsub("(?<c>[.^$|()*+?\\[\\]{}\\\\])"; "\\\(.c)");
+              (
+                "<!-- image-digest -->\n"
+                + "## Container image\n\n"
+                + "- `\($image):\($version)@\($digest)`\n\n"
+                + "Verify the image attestation before running:\n\n"
+                + "```sh\n"
+                + "gh attestation verify oci://\($image):\($version)@\($digest) \\\n"
+                + "  --repo \($repo) \\\n"
+                + "  --bundle-from-oci \\\n"
+                + "  --signer-workflow \($repo)/.github/workflows/release.yml \\\n"
+                + "  --source-ref \($ref)\n"
+                + "```\n"
+                + "<!-- /image-digest -->"
+              ) as $section
+              | (
+                "\n*<!-- image-digest -->\n"
+                + "## Container image\n\n"
+                + "- `\($image | esc):\($version | esc)@sha256:[0-9a-f]{64}`\n\n"
+                + "Verify the image attestation before running:\n\n"
+                + "```sh\n"
+                + "gh attestation verify oci://\($image | esc):\($version | esc)@sha256:[0-9a-f]{64} \\\\\n"
+                + "  --repo \($repo | esc) \\\\\n"
+                + "  --bundle-from-oci \\\\\n"
+                + "  --signer-workflow \($repo | esc)/\\.github/workflows/release\\.yml \\\\\n"
+                + "  --source-ref \($ref | esc)\n"
+                + "```\n"
+                + "<!-- /image-digest -->[ \t\n]*\\z"
+              ) as $pattern
+              | ((.body // "") | gsub("\r\n"; "\n") | sub($pattern; "") | sub("\n+\\z"; "")) as $notes
+              | {
+                  tag_name: .tag_name,
+                  body: (if ($notes | test("[^ \t\n]") | not) then $section else $notes + "\n\n" + $section end)
+                }
+            ' <<<"$release")" ||
+            refuse "cannot prepare release notes for $GITHUB_REF_NAME"
+          gh api --method PATCH --input - "$path" <<<"$payload" >/dev/null ||
+            refuse "cannot update the draft notes of $GITHUB_REF_NAME"
+      - uses: mikomiel/merge-guard/actions/release-finalize@9d474725e7ae5af4f90868de7e9c33be24eaaae9  # v0.22.0
+        with:
+          pypi-project: vikunja-agent-mcp
 
   # Nothing may depend on this job: the registry is a third party, and it refuses the image
   # until the owner makes the package on GHCR public. Then run the failed jobs again. It also
   # needs the line `mcp-name` of README.md on PyPI; without it, only the next version helps.
   registry:
-    needs: [verify, image]
+    needs: [verify, finalize]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -68,7 +68,16 @@ func TestRootHelpListsSubcommands(t *testing.T) {
 				t.Errorf("help wrote %q to stdout", stdout.String())
 			}
 			help := stderr.String()
-			for _, want := range []string{"check-config", "check-update", "ready", "-version"} {
+			for _, want := range []string{
+				"check-config",
+				"check-update",
+				"close",
+				"doctor",
+				"ready",
+				"-version",
+				"environment variables",
+				"https://github.com/mikomiel/vikunja-agent-mcp/blob/main/docs/configuration.md",
+			} {
 				if !strings.Contains(help, want) {
 					t.Errorf("help missing %q: %s", want, help)
 				}

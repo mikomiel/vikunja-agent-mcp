@@ -312,6 +312,14 @@ func (s *Session) Comment(ctx context.Context, taskID int64, markdown string) (i
 
 // CommentHTML adds a comment that is HTML already, and returns its id.
 func (s *Session) CommentHTML(ctx context.Context, taskID int64, body string) (int64, error) {
+	if s.Policy.Attribution.Enabled {
+		body = richtext.WithActor(body, "", s.Actor.Name)
+	}
+	return s.RecordCommentHTML(ctx, taskID, body)
+}
+
+// RecordCommentHTML adds a protocol comment (such as a claim or release) verbatim, without actor attribution.
+func (s *Session) RecordCommentHTML(ctx context.Context, taskID int64, body string) (int64, error) {
 	var made vikunja.Comment
 	err := s.Write(ctx, vikunja.CreateComment.With(taskID), map[string]string{"comment": body}, &made)
 	return made.ID, err
