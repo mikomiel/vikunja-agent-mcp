@@ -143,6 +143,40 @@ While the waiting label is present, `comments.question` on `vikunja_get_task` sh
 
 An existing claim on a waiting task stays with its holder (holder repeats and releases still work), but the task is never quiet and refuses new claims and takeovers from other workers (returning `held_by` when claimed).
 
+### Closing rules
+
+The optional `[closing]` table lets a board state what must hold before a task is closed. Every rule is off by default; without `[closing]`, closing behaves as before. These rules apply in every project, just like `labels.immutable` and `claims.quiet_after`, and every check runs before the first write.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `require_evidence` | `false` | Require closing evidence before a task closes |
+| `require_checklist` | `false` | Refuse to close a task while any checklist item in its description is unchecked |
+| `review_lane` | none | Move completed tasks and resolved bugs into this lane instead of setting `done=true`, and refuse moves into the closing lane |
+
+How each rule applies across the four tools that can close a task:
+
+- **`vikunja_complete_task` (`done=true`)**:
+  - `require_evidence`: refuses before any request when neither `comment` nor `pr` is non-blank.
+  - `require_checklist`: refuses while any checklist item is unchecked. A task with no checklist or with all items checked can close.
+  - `review_lane`: resolves the lane before any write (refusing if the project has no kanban view, lacks the lane, maps it to the closing lane or a severity lane, or if the task is already done since moving it out of the closing lane would reopen it), records any `comment` or `pr`, moves the task to `review_lane` without setting `done=true`, and returns `note` stating that the task moved for a person to close.
+  - `force=true` only skips the open-subtasks check. It does not bypass `require_evidence`, `require_checklist`, or `review_lane`.
+  - Reopening (`done=false`) is not closing and skips `[closing]`.
+- **`vikunja_resolve_bug` (`reopen=false`)**:
+  - `require_evidence`: `resolution` is already required; a blank `resolution` is refused with `closing.require_evidence` (and `duplicate` still requires `duplicate_of`).
+  - `require_checklist`: applies only to `resolution_kind="fixed"`. Bugs resolved as `duplicate`, `notabug`, `wontfix`, or `obsolete` do not need a finished checklist.
+  - `review_lane`: resolves the lane before writing any `duplicateof` relation or comment (and refuses if the task is already done), records the relation and resolution comment as usual, moves the task to `review_lane` without setting `done=true`, and returns `note`.
+  - Reopening (`reopen=true`) is not closing and skips `[closing]`.
+- **`vikunja_move_task` into the closing lane** (the kanban view's `done_bucket_id`, when the task is not already done):
+  - `review_lane`: refuses before any write and tells the caller that a person closes tasks and to move finished work to `review_lane` (or use `vikunja_complete_task` or `vikunja_resolve_bug`).
+  - `require_evidence`: refuses before any write (even if `comment` is passed) and directs the caller to `vikunja_complete_task` or `vikunja_resolve_bug` with a comment or pull request.
+  - `require_checklist`: refuses before any write while any checklist item is unchecked.
+- **`vikunja_update_task` with `lane` pointing to the closing lane** (`vikunja_update_task` has no `done` argument):
+  - Applies the same checks as `vikunja_move_task` before the first write. In a multi-task call (`task_id` list), every target task is checked before any task is changed.
+
+`closing.review_lane` must not be blank, and at startup the server rejects a value that matches `lanes.in_progress`, any severity name (`[severities.<name>]`), or any `[severities.<name>].lane` (using the same case- and punctuation-insensitive lane matching as moves). It is typically listed in `lanes.blocking` so `ready_only` lists do not pick up tasks awaiting review.
+
+`[closing]` applies to closing existing tasks; creating a task directly in `lane="Done"` is not covered by `[closing]`. It guides an agent and is not a security limit: anyone with the API token can call Vikunja's API directly, and the server cannot verify that evidence text is true.
+
 ## Private certificate authority
 
 When the certificate of Vikunja comes from an authority of your own, such as the local one of Caddy or mkcert, set `VIKUNJA_CA_FILE` to a PEM file with the certificate of that authority. The file can hold several certificates, at most 1 MiB. They count in addition to the authorities that the host trusts. The server does not start when the file cannot be read, is too large or holds no certificate. The check of certificates cannot be turned off.
@@ -192,6 +226,11 @@ severity_needs_bug = false
 
 [claims]
 quiet_after = "24h"  # see "Taking over a task"
+
+[closing]
+require_evidence = false   # see "Closing rules"
+require_checklist = false
+# review_lane = "Review"
 
 [pull_requests]
 repositories = ["example/demo"]  # empty allows any repository

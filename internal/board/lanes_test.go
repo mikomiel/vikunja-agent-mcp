@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mikomiel/vikunja-agent-mcp/internal/args"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/values"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
 )
 
@@ -47,12 +48,12 @@ func TestALaneOfThePolicyIsATitle(t *testing.T) {
 
 func TestLaneKey(t *testing.T) {
 	for _, same := range [][2]string{{"To-Do", "to do"}, {"\u26a0\ufe0f Bloqué", "bloque"}, {"\u3299\ufe0f", "\u3299"}, {"Отчёты", "отчеты"}, {"!?", "!?"}} {
-		if laneKey(same[0]) != laneKey(same[1]) {
+		if values.LaneKey(same[0]) != values.LaneKey(same[1]) {
 			t.Errorf("%q and %q are two lanes", same[0], same[1])
 		}
 	}
 	for _, other := range [][2]string{{"ホスト", "ポスト"}, {"กิ", "กี"}, {"कि", "का"}, {"май", "маи"}} {
-		if laneKey(other[0]) == laneKey(other[1]) {
+		if values.LaneKey(other[0]) == values.LaneKey(other[1]) {
 			t.Errorf("%q and %q are one lane", other[0], other[1])
 		}
 	}

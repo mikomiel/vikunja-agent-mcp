@@ -1600,6 +1600,17 @@
       ]
     },
     {
+      "name": "assign resolves the bot account when users/search omits bots",
+      "account": "bot",
+      "board": {"tasks": [{"title": "Work"}]},
+      "steps": [
+        {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${account}"]}, "expect": {"requested_mode": "add", "changed": {"$exact": ["${account}"]}, "task": {"assignees": {"$exact": [{"username": "${account}"}]}}}},
+        {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${me}"]}, "expect": {"requested_mode": "add", "changed": {"$exact": ["${me}"]}, "task": {"assignees": {"$length": 2}}}},
+        {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${account}"], "mode": "set"}, "expect": {"requested_mode": "set", "changed": {"$exact": ["${account}"]}, "task": {"assignees": {"$exact": [{"username": "${account}"}]}}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"assignees": {"$exact": ["${account}"]}}}}
+    },
+    {
       "name": "a handoff is a comment in a fixed form, and get_task returns the newest one",
       "board": {"tasks": [{"title": "Work"}]},
       "steps": [

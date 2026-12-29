@@ -1,13 +1,11 @@
 package board
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"net/url"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/mikomiel/vikunja-agent-mcp/internal/args"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/values"
@@ -65,7 +63,7 @@ func (s *Session) Lanes(ctx context.Context, projectID int64) (vikunja.View, []v
 // Lane finds a lane by id or by title: "to do" is "To-Do".
 func (s *Session) Lane(ctx context.Context, projectID int64, ref args.Ref) (Lane, error) {
 	return s.lane(ctx, projectID, string(ref), func(lanes []vikunja.Bucket) []vikunja.Bucket {
-		return match(ref, lanes, laneKey, func(one vikunja.Bucket) (int64, []string) { return one.ID, []string{one.Title} })
+		return match(ref, lanes, values.LaneKey, func(one vikunja.Bucket) (int64, []string) { return one.ID, []string{one.Title} })
 	})
 }
 
@@ -73,7 +71,7 @@ func (s *Session) Lane(ctx context.Context, projectID int64, ref args.Ref) (Lane
 // title only contains the text is another lane.
 func (s *Session) PolicyLane(ctx context.Context, projectID int64, title string) (Lane, error) {
 	return s.lane(ctx, projectID, title, func(lanes []vikunja.Bucket) []vikunja.Bucket {
-		return slices.DeleteFunc(slices.Clone(lanes), func(one vikunja.Bucket) bool { return laneKey(one.Title) != laneKey(title) })
+		return slices.DeleteFunc(slices.Clone(lanes), func(one vikunja.Bucket) bool { return values.LaneKey(one.Title) != values.LaneKey(title) })
 	})
 }
 
@@ -116,25 +114,14 @@ func listedLanes(lanes []vikunja.Bucket) string {
 	return strings.Join(names, ", ")
 }
 
-// laneKey is a title without its punctuation, or the whole title when it has nothing else.
-func laneKey(title string) string {
-	folded := values.FoldLabel(title)
-	return cmp.Or(strings.Map(func(r rune) rune {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.In(r, unicode.Mn, unicode.Mc) {
-			return r
-		}
-		return -1
-	}, folded), folded)
-}
-
 // InProgress reports whether this is the lane where work happens.
 func (s *Session) InProgress(lane string) bool {
-	return lane != "" && laneKey(lane) == laneKey(s.Policy.Lanes.InProgress)
+	return lane != "" && values.LaneKey(lane) == values.LaneKey(s.Policy.Lanes.InProgress)
 }
 
 // NotReady reports whether work in this lane is not there to be taken.
 func (s *Session) NotReady(lane string) bool {
 	return s.InProgress(lane) || slices.ContainsFunc(s.Policy.Lanes.Blocking, func(one string) bool {
-		return lane != "" && laneKey(one) == laneKey(lane)
+		return lane != "" && values.LaneKey(one) == values.LaneKey(lane)
 	})
 }

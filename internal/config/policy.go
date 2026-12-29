@@ -25,6 +25,7 @@ type Policy struct {
 	Labels       Labels              `toml:"labels"`
 	Lanes        Lanes               `toml:"lanes"`
 	Claims       Claims              `toml:"claims"`
+	Closing      Closing             `toml:"closing"`
 	PullRequests PullRequests        `toml:"pull_requests"`
 	Severities   map[string]Severity `toml:"severities"`
 	Actors       map[string]Actor    `toml:"actors"`
@@ -55,6 +56,18 @@ type Lanes struct {
 type Claims struct {
 	// QuietAfter is how long nothing has to happen to a task before a claim of it can be taken over.
 	QuietAfter time.Duration `toml:"quiet_after"`
+}
+
+// Closing holds optional rules checked before closing a task. All are off by default.
+type Closing struct {
+	// RequireEvidence refuses to close a task without a comment or pull request.
+	RequireEvidence bool `toml:"require_evidence"`
+	// RequireChecklist refuses to close a task while any checklist item remains unchecked.
+	// Bugs resolved as duplicate, notabug, wontfix or obsolete are exempt.
+	RequireChecklist bool `toml:"require_checklist"`
+	// ReviewLane moves completed tasks and resolved bugs into this lane instead of setting done,
+	// and refuses direct moves into the closing lane.
+	ReviewLane string `toml:"review_lane"`
 }
 
 type Severity struct {
@@ -173,6 +186,20 @@ func (p *Policy) finish() error {
 	} {
 		if values.FoldLabel(one.title) == values.FoldLabel(p.Labels.Waiting) {
 			return fmt.Errorf("labels.waiting and %s must not have the same title, %q", one.key, one.title)
+		}
+	}
+	if p.Closing.ReviewLane != "" {
+		reviewKey := values.LaneKey(p.Closing.ReviewLane)
+		if reviewKey == values.LaneKey(p.Lanes.InProgress) {
+			return fmt.Errorf("closing.review_lane and lanes.in_progress must not match the same lane, %q", p.Closing.ReviewLane)
+		}
+		for _, name := range slices.Sorted(maps.Keys(p.Severities)) {
+			if reviewKey == values.LaneKey(name) {
+				return fmt.Errorf("closing.review_lane and severities.%s must not match the same lane, %q", name, p.Closing.ReviewLane)
+			}
+			if lane := p.Severities[name].Lane; lane != "" && reviewKey == values.LaneKey(lane) {
+				return fmt.Errorf("closing.review_lane and severities.%s.lane must not match the same lane, %q", name, p.Closing.ReviewLane)
+			}
 		}
 	}
 	return nil
