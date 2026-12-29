@@ -182,6 +182,9 @@ func TestPolicy(t *testing.T) {
 		{"a review lane matching in_progress punctuation", "[lanes]\nin_progress = 'In Progress'\n[closing]\nreview_lane = 'in-progress'", "closing.review_lane and lanes.in_progress must not match the same lane"},
 		{"a review lane matching a severity name", "[closing]\nreview_lane = 'p-1'", "closing.review_lane and severities.P1 must not match the same lane"},
 		{"a review lane matching a severity lane", "[severities.P1]\npriority = 3\nlane = 'Urgent Bugs'\n[closing]\nreview_lane = 'urgent-bugs'", "closing.review_lane and severities.P1.lane must not match the same lane"},
+		{"empty attribution table", "[attribution]", ""},
+		{"enabled attribution", "[attribution]\nenabled = true", ""},
+		{"unknown attribution key", "[attribution]\nformat = 'short'", "unknown key in the config file: attribution.format"},
 	} {
 		t.Run(one.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.toml")
@@ -211,9 +214,15 @@ func TestPolicy(t *testing.T) {
 			if one.name == "valid closing rules" && (!policy.Closing.RequireEvidence || !policy.Closing.RequireChecklist || policy.Closing.ReviewLane != "Review") {
 				t.Errorf("got closing=%+v", policy.Closing)
 			}
+			if one.name == "empty attribution table" && policy.Attribution.Enabled {
+				t.Errorf("got attribution=%+v, want disabled", policy.Attribution)
+			}
+			if one.name == "enabled attribution" && !policy.Attribution.Enabled {
+				t.Errorf("got attribution=%+v, want enabled", policy.Attribution)
+			}
 		})
 	}
-	if policy, err := config.LoadPolicy(""); err != nil || policy.Severities["P0"].Priority != 4 || policy.Labels.Waiting != "needs-answer" || policy.Closing != (config.Closing{}) {
+	if policy, err := config.LoadPolicy(""); err != nil || policy.Severities["P0"].Priority != 4 || policy.Labels.Waiting != "needs-answer" || policy.Closing != (config.Closing{}) || policy.Attribution != (config.Attribution{}) {
 		t.Errorf("without a file: got %+v and %v", policy, err)
 	}
 }
@@ -282,6 +291,47 @@ func TestActors(t *testing.T) {
 	if _, err := config.NewActors(nil, "nobody", from(nil).Get); err == nil {
 		t.Error("a pin to nobody was accepted")
 	}
+}
+
+func TestActorsActive(t *testing.T) {
+	t.Run("nil_receiver", func(t *testing.T) {
+		var actors *config.Actors
+		if got := actors.Active(); got != nil {
+			t.Errorf("got %+v, want nil", got)
+		}
+	})
+
+	table := map[string]config.Actor{
+		"zeta":  {TokenEnv: "ZETA"},
+		"alpha": {TokenEnv: "ALPHA"},
+		"mid":   {TokenEnv: "MID"},
+	}
+
+	t.Run("unpinned_sorted", func(t *testing.T) {
+		actors, err := config.NewActors(table, "", from(nil).Get)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, one := range actors.Active() {
+			names = append(names, one.Name)
+		}
+		want := []string{"alpha", "mid", "zeta"}
+		if !slices.Equal(names, want) {
+			t.Errorf("got %v, want %v", names, want)
+		}
+	})
+
+	t.Run("pinned_single", func(t *testing.T) {
+		actors, err := config.NewActors(table, "mid", from(nil).Get)
+		if err != nil {
+			t.Fatal(err)
+		}
+		active := actors.Active()
+		if len(active) != 1 || active[0].Name != "mid" {
+			t.Errorf("got %+v, want only mid", active)
+		}
+	})
 }
 
 func TestUsernames(t *testing.T) {

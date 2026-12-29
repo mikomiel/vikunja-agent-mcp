@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -316,4 +317,154 @@ func TestReadAll(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestClientInfo(t *testing.T) {
+	t.Run("valid_without_authorization_header", func(t *testing.T) {
+		type seenRequest struct {
+			method  string
+			path    string
+			sawAuth bool
+		}
+		seen := make(chan seenRequest, 1)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, sawAuth := r.Header["Authorization"]
+			seen <- seenRequest{method: r.Method, path: r.URL.Path, sawAuth: sawAuth}
+			answer(w, http.StatusOK, `{"version":"v2.9.1","frontend_url":"https://example.invalid"}`)
+		}))
+		t.Cleanup(server.Close)
+
+		info, err := vikunja.NewClient(server.URL, 5*time.Second, nil).Info(t.Context())
+		if err != nil {
+			t.Fatalf("Info returned error: %v", err)
+		}
+		if info.Version != "v2.9.1" {
+			t.Errorf("Version=%q, want %q", info.Version, "v2.9.1")
+		}
+		req := <-seen
+		if req.method != http.MethodGet || req.path != "/api/v1/info" {
+			t.Errorf("got %s %s, want GET /api/v1/info", req.method, req.path)
+		}
+		if req.sawAuth {
+			t.Error("Info must not send an Authorization header")
+		}
+	})
+
+	t.Run("empty_version_is_unreadable", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			answer(w, http.StatusOK, `{}`)
+		}))
+		t.Cleanup(server.Close)
+
+		_, err := vikunja.NewClient(server.URL, 5*time.Second, nil).Info(t.Context())
+		failed, ok := errors.AsType[*vikunja.Error](err)
+		if !ok || failed.Kind != vikunja.Unreadable {
+			t.Fatalf("got %#v, want Unreadable error", err)
+		}
+	})
+
+	t.Run("redirect_refused", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Location", "/elsewhere")
+			answer(w, http.StatusFound, "")
+		}))
+		t.Cleanup(server.Close)
+
+		_, err := vikunja.NewClient(server.URL, 5*time.Second, nil).Info(t.Context())
+		failed, ok := errors.AsType[*vikunja.Error](err)
+		if !ok || failed.Kind != vikunja.Redirect {
+			t.Fatalf("got %#v, want Redirect error", err)
+		}
+	})
+
+	t.Run("http_500_without_retry", func(t *testing.T) {
+		var requests atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			requests.Add(1)
+			answer(w, http.StatusInternalServerError, `{"message":"boom"}`)
+		}))
+		t.Cleanup(server.Close)
+
+		_, err := vikunja.NewClient(server.URL, 5*time.Second, nil).Info(t.Context())
+		failed, ok := errors.AsType[*vikunja.Error](err)
+		if !ok || failed.Kind != vikunja.Refused || failed.Status != http.StatusInternalServerError {
+			t.Fatalf("got %#v, want http_500 error", err)
+		}
+		if got := requests.Load(); got != 1 {
+			t.Errorf("got %d requests, want 1", got)
+		}
+	})
+
+	t.Run("http_401_does_not_call_token_test", func(t *testing.T) {
+		var mu sync.Mutex
+		var paths []string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			paths = append(paths, r.URL.Path)
+			mu.Unlock()
+			answer(w, http.StatusUnauthorized, `{"message":"unauthorized"}`)
+		}))
+		t.Cleanup(server.Close)
+
+		_, err := vikunja.NewClient(server.URL, 5*time.Second, nil).Info(t.Context())
+		server.Close()
+		failed, ok := errors.AsType[*vikunja.Error](err)
+		if !ok || failed.Kind != vikunja.Refused || failed.Status != http.StatusUnauthorized {
+			t.Fatalf("got %#v, want http_401 error", err)
+		}
+		mu.Lock()
+		got := append([]string(nil), paths...)
+		mu.Unlock()
+		if len(got) != 1 || got[0] != "/api/v1/info" {
+			t.Errorf("got requests %v, want only [/api/v1/info]", got)
+		}
+	})
+
+	t.Run("retries_once_on_503", func(t *testing.T) {
+		var requests atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if requests.Add(1) == 1 {
+				answer(w, http.StatusServiceUnavailable, "")
+				return
+			}
+			answer(w, http.StatusOK, `{"version":"2.8.0"}`)
+		}))
+		t.Cleanup(server.Close)
+
+		info, err := vikunja.NewClient(server.URL, 5*time.Second, nil).Info(t.Context())
+		if err != nil || info.Version != "2.8.0" || requests.Load() != 2 {
+			t.Fatalf("got info=%+v err=%v requests=%d", info, err, requests.Load())
+		}
+	})
+}
+
+func TestTokenPermissions(t *testing.T) {
+	t.Run("returns_permissions_map", func(t *testing.T) {
+		call := served(t, 5*time.Second, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/v2/token/test" {
+				t.Errorf("unexpected path %s", r.URL.Path)
+			}
+			answer(w, http.StatusOK, `{"permissions":{"other":["user"],"tasks":["read_one","read_all"]}}`)
+		})
+
+		perms, err := call.TokenPermissions(t.Context())
+		if err != nil {
+			t.Fatalf("TokenPermissions returned error: %v", err)
+		}
+		if len(perms) != 2 || len(perms["other"]) != 1 || perms["other"][0] != "user" || len(perms["tasks"]) != 2 {
+			t.Errorf("got permissions %v", perms)
+		}
+	})
+
+	t.Run("401_sets_token_invalid", func(t *testing.T) {
+		call := served(t, 5*time.Second, func(w http.ResponseWriter, _ *http.Request) {
+			answer(w, http.StatusUnauthorized, `{"message":"invalid token"}`)
+		})
+
+		perms, err := call.TokenPermissions(t.Context())
+		failed, ok := errors.AsType[*vikunja.Error](err)
+		if perms != nil || !ok || failed.Status != http.StatusUnauthorized || failed.Reason != vikunja.TokenInvalid {
+			t.Fatalf("got perms=%v err=%#v, want TokenInvalid 401", perms, err)
+		}
+	})
 }
