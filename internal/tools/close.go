@@ -607,8 +607,7 @@ func closeOneTask(
 
 	commentText := ""
 	if !alreadyRecorded {
-		// Escape underscores so Markdown does not turn repository names like _widget_ into emphasis.
-		prLine := "PR: " + strings.ReplaceAll(pr, "_", `\_`)
+		prLine := pullRequestLine(pr)
 		if isBug {
 			reason := trimmedComment
 			if reason == "" {

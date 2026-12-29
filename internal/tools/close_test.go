@@ -19,7 +19,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/mikomiel/vikunja-agent-mcp/internal/config"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/richtext"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/tools"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
 )
@@ -781,6 +784,168 @@ func TestCloseFromCIPRCommentMatchingAndUnderscores(t *testing.T) {
 			t.Errorf("expected no writes on rerun, got %v", board.writes[writesAfterFirst:])
 		}
 	})
+}
+
+func TestPRCommentUnderscoresAcrossTools(t *testing.T) {
+	const prRef = "example/_widget_#7"
+	cases := []struct {
+		name        string
+		taskID      int64
+		ref         string
+		isBug       bool
+		attribution bool
+		tool        string
+		args        map[string]any
+		wantHTML    string
+		wantPlain   string
+	}{
+		{
+			name:      "complete_task",
+			taskID:    1,
+			ref:       "DEMO-1",
+			tool:      "vikunja_complete_task",
+			args:      map[string]any{"task_id": 1, "comment": "Shipped", "pr": prRef},
+			wantHTML:  "<p>Shipped</p><p>PR: example/_widget_#7</p>",
+			wantPlain: "Shipped\n\nPR: example/_widget_#7",
+		},
+		{
+			name:        "complete_task_with_attribution",
+			taskID:      2,
+			ref:         "DEMO-2",
+			attribution: true,
+			tool:        "vikunja_complete_task",
+			args:        map[string]any{"task_id": 2, "comment": "Shipped", "pr": prRef},
+			wantHTML:    "<p>Shipped</p><p>PR: example/_widget_#7</p><p>Actor: alex</p>",
+			wantPlain:   "Shipped\n\nPR: example/_widget_#7\n\nActor: alex",
+		},
+		{
+			name:      "resolve_bug_single_line",
+			taskID:    3,
+			ref:       "DEMO-3",
+			isBug:     true,
+			tool:      "vikunja_resolve_bug",
+			args:      map[string]any{"task_id": 3, "resolution": "Fixed root cause", "pr": prRef},
+			wantHTML:  "<p>Resolved (fixed): Fixed root cause<br>PR: example/_widget_#7</p>",
+			wantPlain: "Resolved (fixed): Fixed root cause\nPR: example/_widget_#7",
+		},
+		{
+			name:      "resolve_bug_multi_line",
+			taskID:    4,
+			ref:       "DEMO-4",
+			isBug:     true,
+			tool:      "vikunja_resolve_bug",
+			args:      map[string]any{"task_id": 4, "resolution": "Fixed root cause.\nVerified locally.", "pr": prRef},
+			wantHTML:  "<p>Resolved (fixed):</p><p>Fixed root cause.<br>Verified locally.</p><p>PR: example/_widget_#7</p>",
+			wantPlain: "Resolved (fixed):\n\nFixed root cause.\nVerified locally.\n\nPR: example/_widget_#7",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			policy := closingPolicy(t, config.Closing{ReviewLane: "Review"})
+			policy.Attribution.Enabled = tc.attribution
+			task := &closeFakeTask{id: tc.taskID, index: tc.taskID, title: "Task " + tc.ref}
+			if tc.isBug {
+				task.labels = []vikunja.Label{{ID: 1, Title: "bug"}}
+			}
+			board := newCloseFakeBoard(task)
+			srv := httptest.NewServer(board)
+			t.Cleanup(srv.Close)
+
+			actors, err := config.NewActors(policy.Actors, "", func(name string) string {
+				if name == "VIKUNJA_USERNAME" {
+					return "alex"
+				}
+				if strings.HasSuffix(name, "_FILE") {
+					return ""
+				}
+				return "ci-test-token-one"
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			settings := config.Settings{URL: srv.URL, Timezone: time.UTC, Timeout: 10 * time.Second, Deadline: 10 * time.Second}
+			backend := tools.Backend{
+				Settings: settings,
+				Policy:   policy,
+				Actors:   actors,
+				Client:   vikunja.NewClient(srv.URL, settings.Timeout, nil),
+				Log:      slog.New(slog.DiscardHandler),
+			}
+			mcpServer, err := tools.NewServer(&mcp.Implementation{Name: "test", Version: "0"}, backend)
+			if err != nil {
+				t.Fatal(err)
+			}
+			here, there := mcp.NewInMemoryTransports()
+			if _, err := mcpServer.Connect(t.Context(), there, nil); err != nil {
+				t.Fatal(err)
+			}
+			session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), here, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = session.Close() })
+
+			res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: tc.tool, Arguments: tc.args})
+			if err != nil || res.IsError {
+				t.Fatalf("%s failed: res=%+v err=%v", tc.tool, res, err)
+			}
+			var payload struct {
+				PR string `json:"pr"`
+			}
+			if err := json.Unmarshal([]byte(textOf(t, res)), &payload); err != nil {
+				t.Fatalf("decode tool result: %v", err)
+			}
+			if payload.PR != prRef {
+				t.Errorf("JSON pr = %q, want %q", payload.PR, prRef)
+			}
+
+			board.mu.Lock()
+			writesAfterTool := len(board.writes)
+			commentsAfterTool := len(board.tasks[tc.taskID].comments)
+			storedHTML := board.tasks[tc.taskID].comments[0].Comment
+			board.mu.Unlock()
+			if commentsAfterTool != 1 {
+				t.Fatalf("comments after %s = %d, want 1", tc.tool, commentsAfterTool)
+			}
+			if strings.Contains(storedHTML, "<em>") {
+				t.Errorf("stored HTML contains <em>: %q", storedHTML)
+			}
+			if storedHTML != tc.wantHTML {
+				t.Errorf("stored HTML = %q, want %q", storedHTML, tc.wantHTML)
+			}
+			if gotPlain := richtext.Plain(storedHTML); gotPlain != tc.wantPlain {
+				t.Errorf("plain text = %q, want %q", gotPlain, tc.wantPlain)
+			}
+
+			report, err := tools.CloseFromCI(t.Context(), backend, tools.CloseOptions{
+				Tasks: []string{tc.ref},
+				PR:    prRef,
+			})
+			if err != nil {
+				t.Fatalf("CloseFromCI failed: %v", err)
+			}
+			if !report.OK || len(report.Tasks) != 1 {
+				t.Fatalf("unexpected report: %+v", report)
+			}
+			if report.PR != prRef {
+				t.Errorf("close report pr = %q, want %q", report.PR, prRef)
+			}
+			if report.Tasks[0].Status != "already_recorded" || report.Tasks[0].Changed {
+				t.Errorf("close outcome = %+v, want status=already_recorded changed=false", report.Tasks[0])
+			}
+			board.mu.Lock()
+			writesAfterClose := slices.Clone(board.writes[writesAfterTool:])
+			commentCount := len(board.tasks[tc.taskID].comments)
+			board.mu.Unlock()
+			if len(writesAfterClose) != 0 {
+				t.Errorf("expected no writes on close, got %v", writesAfterClose)
+			}
+			if commentCount != 1 {
+				t.Errorf("comment count after close = %d, want 1", commentCount)
+			}
+		})
+	}
 }
 
 func TestCloseFromCIPartialCommentReadFailsClosed(t *testing.T) {

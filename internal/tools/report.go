@@ -277,7 +277,7 @@ func runResolveBug(ctx context.Context, s *board.Session, in resolveBugArgs) (re
 			return none, err
 		}
 		result.PR = stated(pr)
-		comment += line + "PR: " + pr
+		comment += line + pullRequestLine(pr)
 	}
 	current, leave, err := s.TaskInTurn(ctx, in.TaskID)
 	if err != nil {

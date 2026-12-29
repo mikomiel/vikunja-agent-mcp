@@ -50,7 +50,7 @@ func runCompleteTask(ctx context.Context, s *board.Session, in completeTaskArgs)
 		if err != nil {
 			return result, err
 		}
-		result.PR, evidence = pr, append(evidence, "PR: "+pr)
+		result.PR, evidence = pr, append(evidence, pullRequestLine(pr))
 	}
 	if bool(in.Done) && s.Policy.Closing.RequireEvidence && len(evidence) == 0 {
 		return result, board.Fail(board.Refused, "CLOSING_EVIDENCE_REQUIRED: cannot close task because closing.require_evidence is enabled. "+
@@ -212,6 +212,12 @@ var (
 	pullRequestRef = regexp.MustCompile(`^([\w.-]+/[\w.-]+)#(\d+)$`)
 	pullRequestURL = regexp.MustCompile(`^https?://[^/\s]+/([\w.-]+/[\w.-]+)/pulls?/(\d+)/?$`)
 )
+
+// pullRequestLine formats a normalized pull request reference for Markdown comments,
+// escaping underscores so names like _widget_ do not turn into emphasis.
+func pullRequestLine(pr string) string {
+	return "PR: " + strings.ReplaceAll(pr, "_", `\_`)
+}
 
 // pullRequest reads a reference to a pull request and returns it as owner/repository#7.
 func pullRequest(given string, repositories []string) (string, error) {
