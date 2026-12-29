@@ -89,7 +89,7 @@ type DoctorProject struct {
 // opts.Actor when specified). It never writes to Vikunja and scrubs loaded tokens from diagnostic
 // strings.
 func RunDoctor(ctx context.Context, backend Backend, opts DoctorOptions) (DoctorReport, error) {
-	scrub := tokenScrubber(backend)
+	scrub := tokenScrubber(backend.Actors, backend.Settings)
 
 	var actors []config.Actor
 	if opts.Actor != "" {
@@ -144,30 +144,6 @@ func RunDoctor(ctx context.Context, backend Backend, opts DoctorOptions) (Doctor
 	}
 	report.OK = ok
 	return report, nil
-}
-
-func tokenScrubber(backend Backend) func(string) string {
-	var secrets []string
-	add := func(value string) {
-		if value != "" && !slices.Contains(secrets, value) {
-			secrets = append(secrets, value)
-		}
-	}
-	if backend.Actors != nil {
-		for _, tok := range backend.Actors.Tokens() {
-			add(tok.Value)
-		}
-	}
-	add(backend.Settings.AuthToken)
-	slices.SortFunc(secrets, func(a, b string) int {
-		return cmp.Compare(len(b), len(a))
-	})
-	return func(text string) string {
-		for _, secret := range secrets {
-			text = strings.ReplaceAll(text, secret, "[token]")
-		}
-		return text
-	}
 }
 
 func checkDoctorServer(ctx context.Context, client *vikunja.Client, out *DoctorServer, scrub func(string) string) bool {
