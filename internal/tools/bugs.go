@@ -99,13 +99,12 @@ func runListBugs(ctx context.Context, s *board.Session, in listBugsArgs) (listBu
 	if err != nil {
 		return none, err
 	}
-	query.Set("expand", "buckets")
 	pinned, err := s.Pinned(ctx)
 	if err != nil {
 		return none, err
 	}
-	kanban, err := s.Kanban(ctx, project.ID)
-	if err != nil && codeOf(err) != board.NotFound {
+	route, kanban, err := readyScope(ctx, s, &project, query)
+	if err != nil {
 		return none, err
 	}
 
@@ -115,7 +114,7 @@ func runListBugs(ctx context.Context, s *board.Session, in listBugsArgs) (listBu
 	}
 	// The filters apply to the whole board and not to a page of it, so the page is cut here.
 	now, found, left, start := time.Now(), []bug{}, []skipped{}, (page-1)*limit
-	whole, err := vikunja.ReadEach(ctx, s.Call, vikunja.ListTasksIn.With(project.ID), query, func(one vikunja.Task) {
+	whole, err := vikunja.ReadEach(ctx, s.Call, route, query, func(one vikunja.Task) {
 		row := showBug(s, one, laneOf(one, kanban.ID), now)
 		result.BySeverity[cmp.Or(row.Severity, untriaged)]++
 		if !row.Done && s.InProgress(row.Lane) && row.LastActivityDays > staleDays {

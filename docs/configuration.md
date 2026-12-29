@@ -437,6 +437,49 @@ Non-semver or `dev` builds report `status: "dev_build"` with `update_available: 
 | `1` | Network, HTTP, TLS, redirect, parse, oversize, or output write error (diagnostic on stderr) |
 | `2` | Invalid flags or unexpected arguments (diagnostic on stderr) |
 
+### `ready [--project REF] [--actor NAME] [--bugs-only]`
+
+```sh
+vikunja-agent-mcp ready --project Demo
+vikunja-agent-mcp ready --project Demo --bugs-only
+```
+
+Checks whether ready tasks or bugs exist using the same configuration loader (`VIKUNJA_URL`, `VIKUNJA_CA_FILE`, `VIKUNJA_MCP_CONFIG`, token files, actor and project pinning) and the exact same readiness rules as `vikunja_list_tasks` (`ready_only=true`) or, with `--bugs-only`, `vikunja_list_bugs` (`ready_only=true`). It only sends read-only `GET` requests, so the read-only token permissions under [Token permissions](#token-permissions) are sufficient. Tokens are never printed.
+
+Without `--bugs-only`, it resolves the project the same way as `vikunja_list_tasks` (`--project`, else `VIKUNJA_MCP_PINNED_PROJECT`). When neither names a project, it scans all visible projects without checking kanban lanes, even if `project` is set in `VIKUNJA_MCP_CONFIG`. With `--bugs-only`, it resolves the project the same way as `vikunja_list_bugs` (`--project`, else `project` from `VIKUNJA_MCP_CONFIG`, else `VIKUNJA_MCP_PINNED_PROJECT`, failing if none is set) and orders worst priority first.
+
+Because readiness matches the list tools, it excludes done items, `labels.waiting`, open `blocked` relations, `lanes.in_progress`, `lanes.blocking`, `labels.assessment` on bugs, and `labels.epic` (in task mode only; bugs that are also epics stay ready, matching `vikunja_list_bugs`). It does not fetch per-task comments or inspect claim grace windows outside `lanes.in_progress`.
+
+It writes one deterministic JSON line to stdout:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `count` | integer | Number of ready items seen |
+| `first` | object | First ready item in list order (`id`, `identifier`, `title`, `priority`, and optional `lane`); omitted when `count` is `0` |
+| `complete` | boolean | `true` only when every matching item was read cleanly without hitting the 1,000-item or 100 MiB response-size limit or seeing the list change mid-scan |
+| `truncated` | boolean | `true` whenever `complete` is `false` |
+| `scanned` | integer | Number of unique items inspected before finishing or failing |
+| `total` | integer | Highest total reported by Vikunja; omitted if a request failed before finishing |
+| `note` | string | Explains why the scan was incomplete; omitted when `complete` is `true` |
+
+When `complete` is `false` (for example above 1,000 items or 100 MiB, on a mid-scan count change, or on an API failure), stdout still reports any partial `count`, `first`, and `scanned` alongside `complete: false`, `truncated: true`, and a non-empty `note` (stating it cannot confirm nothing is ready when `count` is `0`, that readiness is incomplete and more ready items may exist when `count > 0`, or the read/setup error), and the process exits `1`.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Scan completed (`complete: true`), or `-h`/`--help` was requested |
+| `1` | Scan failed or was incomplete (`complete: false`), or failed to write output (diagnostic on stderr) |
+| `2` | Invalid flags, unexpected arguments, invalid configuration, invalid actor, or unusable token file (diagnostic on stderr) |
+
+Example cron or scheduler guard (starts work only when the check completed cleanly and `count > 0`):
+
+```sh
+if out=$(vikunja-agent-mcp ready --project Demo); then
+  if [ "$(printf '%s\n' "$out" | jq -r '.count')" -gt 0 ]; then
+    run-worker "$out"
+  fi
+fi
+```
+
 ## Older server
 
 If you used the older server with the same tool names, read the [migration notes](migration-notes.md).
