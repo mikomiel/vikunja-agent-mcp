@@ -38,6 +38,7 @@ type Error struct {
 	Status int    // The HTTP status, for Refused and Redirect.
 	Number int    // Vikunja's own number for the error, or 0.
 	Reason string // For a 401: why the token was refused.
+	Route  Route  // The API route that failed, when a request was sent.
 	// Location is where a Redirect points to. No request follows it.
 	Location string
 	Message  string

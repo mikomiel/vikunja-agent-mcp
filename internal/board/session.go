@@ -35,6 +35,8 @@ type Session struct {
 	kanbanOf int64                     // the id of its project.
 	lanes    []vikunja.Bucket          // Those of that view, once they are read.
 	people   map[string][]vikunja.User // What a search for people found, by its route and text.
+	me       vikunja.User              // This token's account, once read.
+	meRead   bool                      // Whether ReadUser was answered or refused in this call.
 }
 
 // ErrTooManyProjects is for a list of projects that cannot be read whole. A search of Vikunja cannot
@@ -70,6 +72,27 @@ func (s *Session) projectByID(ctx context.Context, id int64) (vikunja.Project, b
 	}
 	s.byID[id] = one
 	return one, true, nil
+}
+
+// self returns the account of this token, read at most once per call. A missing-permission,
+// forbidden, or not-found read is kept as no account, so later lookups do not ask again.
+func (s *Session) self(ctx context.Context) (vikunja.User, error) {
+	if s.meRead {
+		return s.me, nil
+	}
+	var one vikunja.User
+	err := s.Get(ctx, vikunja.ReadUser, nil, &one)
+	if failed, ok := errors.AsType[*vikunja.Error](err); ok && (failed.Status == http.StatusForbidden ||
+		failed.Status == http.StatusNotFound ||
+		(failed.Status == http.StatusUnauthorized && failed.Reason == vikunja.PermissionMissing)) {
+		s.meRead = true
+		return vikunja.User{}, nil
+	}
+	if err != nil {
+		return vikunja.User{}, err
+	}
+	s.me, s.meRead = one, true
+	return one, nil
 }
 
 // tooMany is ErrTooManyProjects, which also says that the id of the call was read in vain.

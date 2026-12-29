@@ -110,6 +110,9 @@ func runCreateTask(ctx context.Context, s *board.Session, in createTaskArgs) (cr
 			}
 			description += checklist
 		}
+		if s.Policy.Attribution.Enabled {
+			description = richtext.WithActor(description, "", s.Actor.Name)
+		}
 		body.Description = &description
 	}
 	wanted, err := relationsTo(ctx, s,
@@ -484,6 +487,9 @@ func planUpdate(ctx context.Context, s *board.Session, in updateTaskArgs, body c
 			return plan, errTaskList
 		}
 		description := richtext.WriteOver(current.Description, *in.Description)
+		if s.Policy.Attribution.Enabled {
+			description = richtext.WithActor(description, current.Description, s.Actor.Name)
+		}
 		plan.body.Description = &description
 	}
 	added, removed := list(in.Labels), list(in.RemoveLabels)
@@ -513,6 +519,13 @@ func planUpdate(ctx context.Context, s *board.Session, in updateTaskArgs, body c
 	}
 	if err := checkClosing(ctx, s, current, *plan.lane); err != nil {
 		return plan, err
+	}
+	if plan.lane.Closes && !current.Done && plan.body.Description != nil {
+		next := current
+		next.Description = *plan.body.Description
+		if err := checkChecklist(s, next, fmt.Sprintf("The lane %s closes the task: remove or tick the open items first", plan.lane.Title)); err != nil {
+			return plan, err
+		}
 	}
 	if in.several() && plan.lane.Closes && !current.Done && repeats(current, plan.body) {
 		return plan, errRepeats

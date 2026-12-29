@@ -289,9 +289,9 @@ func (s *Session) CheckLane(ctx context.Context, lane Lane, isBug bool) error {
 // LanePriority is the priority that a task gets in the lane of a severity, in any project. It is 0
 // for every other lane.
 func (s *Session) LanePriority(lane Lane) int {
-	key, priority := laneKey(lane.Title), 0
+	key, priority := values.LaneKey(lane.Title), 0
 	for name, severity := range s.Policy.Severities {
-		if key == laneKey(name) || severity.Lane != "" && key == laneKey(severity.Lane) {
+		if key == values.LaneKey(name) || severity.Lane != "" && key == values.LaneKey(severity.Lane) {
 			priority = max(priority, severity.Priority)
 		}
 	}
@@ -312,6 +312,14 @@ func (s *Session) Comment(ctx context.Context, taskID int64, markdown string) (i
 
 // CommentHTML adds a comment that is HTML already, and returns its id.
 func (s *Session) CommentHTML(ctx context.Context, taskID int64, body string) (int64, error) {
+	if s.Policy.Attribution.Enabled {
+		body = richtext.WithActor(body, "", s.Actor.Name)
+	}
+	return s.RecordCommentHTML(ctx, taskID, body)
+}
+
+// RecordCommentHTML adds a protocol comment (such as a claim or release) verbatim, without actor attribution.
+func (s *Session) RecordCommentHTML(ctx context.Context, taskID int64, body string) (int64, error) {
 	var made vikunja.Comment
 	err := s.Write(ctx, vikunja.CreateComment.With(taskID), map[string]string{"comment": body}, &made)
 	return made.ID, err
@@ -390,6 +398,17 @@ func (s *Session) person(ctx context.Context, projectID int64, name string, know
 					return none, err
 				}
 			}
+		}
+	}
+	// Vikunja's users/search omits bots, so a bot can miss its own account. Only ask GET /user
+	// after search succeeded, which proves this account can see the project.
+	if has(name) < 0 {
+		me, err := s.self(ctx)
+		if err != nil {
+			return none, err
+		}
+		if me.ID != 0 && me.Username != "" && has(me.Username) < 0 {
+			seen = append(seen, me)
 		}
 	}
 	meant := s.Actors.Usernames(name, Usernames(seen))

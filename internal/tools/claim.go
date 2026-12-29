@@ -560,7 +560,7 @@ func (c *claiming) take(ctx context.Context, before vikunja.Task, known claims, 
 	if !c.repeat {
 		c.id = c.ref
 	}
-	if _, err := c.CommentHTML(ctx, before.ID, claimHTML(worker, c.ref, known.holder, own, c.takeOver, before.Assignees)); err != nil {
+	if _, err := c.RecordCommentHTML(ctx, before.ID, claimHTML(worker, c.ref, known.holder, own, c.takeOver, before.Assignees)); err != nil {
 		if step, _ := c.Outcome(); step == vikunja.MaybeMade {
 			err = &partialError{fmt.Errorf("%w. If the claim was made, the same call with this claim_id goes on with it", err),
 				map[string]any{"claim_id": c.id}}
@@ -711,7 +711,7 @@ func (c *claiming) giveUp(ctx context.Context, task vikunja.Task, why error) err
 	err := c.undo(ctx, task)
 	if err == nil {
 		c.Step()
-		_, err = c.CommentHTML(ctx, task.ID, endHTML("gives up", c.ref))
+		_, err = c.RecordCommentHTML(ctx, task.ID, endHTML("gives up", c.ref))
 		if step, _ := c.Outcome(); err != nil && step == vikunja.MaybeMade {
 			c.advice = "The claim may or may not have ended: call again with this claim_id and release=true, which ends " +
 				"what is left of it"
@@ -749,7 +749,7 @@ func (c *claiming) lose(ctx context.Context, task vikunja.Task, winner *claim) e
 	if winner != nil {
 		name = fmt.Sprintf("%s, with the account %s", winner.worker, winner.account().Username)
 	}
-	if _, err := c.CommentHTML(ctx, task.ID, endHTML("gives up", c.ref)); err != nil { // It does not hold without it either.
+	if _, err := c.RecordCommentHTML(ctx, task.ID, endHTML("gives up", c.ref)); err != nil { // It does not hold without it either.
 		left = fmt.Sprintf("This claim does not hold, but its release could not be written: %v", err)
 		if step, _ := c.Outcome(); step == vikunja.MaybeMade {
 			left = fmt.Sprintf("This claim does not hold. Its release may or may not be written: %v", err)
@@ -882,7 +882,7 @@ func (c *claiming) release(ctx context.Context, task vikunja.Task) (vikunja.Task
 		return task, err
 	}
 	c.Step()
-	if _, err := c.CommentHTML(ctx, task.ID, endHTML("ends", c.ref)); err != nil {
+	if _, err := c.RecordCommentHTML(ctx, task.ID, endHTML("ends", c.ref)); err != nil {
 		return task, c.stopped(task, "release", err)
 	}
 	c.made = append(c.made, "release")

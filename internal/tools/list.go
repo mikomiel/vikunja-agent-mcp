@@ -82,14 +82,11 @@ func runListTasks(ctx context.Context, s *board.Session, in listTasksArgs) (list
 			return none, err
 		}
 	}
-	project := pinned
-	if in.Project != nil {
-		found, err := s.Project(ctx, *in.Project)
-		if err != nil {
-			return none, err
-		}
-		project = &found
-	} else if project == nil && in.Parent != nil && (bool(in.ReadyOnly) || in.Lane != nil) {
+	project, err := resolveTaskProject(ctx, s, in.Project, pinned)
+	if err != nil {
+		return none, err
+	}
+	if project == nil && in.Parent != nil && (bool(in.ReadyOnly) || in.Lane != nil) {
 		// Every project has its own lanes, so these two need one.
 		project = &vikunja.Project{ID: parent.ProjectID}
 	}
@@ -109,9 +106,8 @@ func runListTasks(ctx context.Context, s *board.Session, in listTasksArgs) (list
 		query.Set("q", search)
 	}
 	var kanban vikunja.View
-	if bool(in.ReadyOnly) && project != nil {
-		query.Set("expand", "buckets")
-		if kanban, err = s.Kanban(ctx, project.ID); err != nil && codeOf(err) != board.NotFound { // No kanban view means no lanes.
+	if bool(in.ReadyOnly) {
+		if route, kanban, err = readyScope(ctx, s, project, query); err != nil {
 			return none, err
 		}
 	}
@@ -199,6 +195,32 @@ func given(ref *args.Ref) *args.Ref {
 	return ref
 }
 
+// resolveTaskProject picks the project specified by ref, or else pinned.
+func resolveTaskProject(ctx context.Context, s *board.Session, ref *args.Ref, pinned *vikunja.Project) (*vikunja.Project, error) {
+	if ref == nil {
+		return pinned, nil
+	}
+	found, err := s.Project(ctx, *ref)
+	if err != nil {
+		return nil, err
+	}
+	return &found, nil
+}
+
+// readyScope selects the task-list route and kanban view for ready_only filtering.
+// Without a project, every project has its own lanes, so buckets are not expanded.
+func readyScope(ctx context.Context, s *board.Session, project *vikunja.Project, query url.Values) (vikunja.Route, vikunja.View, error) {
+	if project == nil {
+		return vikunja.ListTasks, vikunja.View{}, nil
+	}
+	query.Set("expand", "buckets")
+	kanban, err := s.Kanban(ctx, project.ID)
+	if err != nil && codeOf(err) != board.NotFound { // No kanban view means no lanes.
+		return vikunja.Route{}, vikunja.View{}, err
+	}
+	return vikunja.ListTasksIn.With(project.ID), kanban, nil
+}
+
 func laneOf(task vikunja.Task, kanban int64) string {
 	for _, one := range task.Buckets {
 		if one.ProjectViewID == kanban {
@@ -233,13 +255,17 @@ func notReady(s *board.Session, task vikunja.Task, lane, asked string, pinned *v
 	return &why
 }
 
+// compactTextRunes caps task descriptions, handoffs, and comment bodies when compact=true.
+const compactTextRunes = 400
+
 type taskArgs struct {
-	TaskID args.Ref `json:"task_id" arg:"required"`
+	TaskID  args.Ref  `json:"task_id" arg:"required"`
+	Compact args.Bool `json:"compact"`
 }
 
 type getTaskResult struct {
-	Task              task                 `json:"task"`
-	Relations         map[string][]taskRef `json:"relations"`
+	Task              taskOutput           `json:"task"`
+	Relations         map[string][]taskRef `json:"relations,omitzero"`
 	SubtaskProgress   string               `json:"subtask_progress,omitempty"`
 	Checklist         []richtext.Item      `json:"checklist,omitempty"`
 	ChecklistProgress string               `json:"checklist_progress,omitempty"`
@@ -249,7 +275,7 @@ type getTaskResult struct {
 
 var getTask = tool[taskArgs, getTaskResult]{
 	name:        "vikunja_get_task",
-	description: `Read one task in full: description, lane, relations, checklist, handoff and open question. task_id is an identifier (DEMO-12) or the id, which is not that 12. Pass updated as if_unchanged_since to vikunja_check_item or vikunja_update_task; your own comment changes it.`,
+	description: `Read one task: description, lane, relations, checklist, handoff, question. task_id: DEMO-12 or id. Pass updated as if_unchanged_since (comments change it). compact=true trims.`,
 	readOnly:    true,
 	run: func(ctx context.Context, s *board.Session, in taskArgs) (getTaskResult, error) {
 		found, unread, err := readWithComments(ctx, s, in.TaskID)
@@ -260,10 +286,22 @@ var getTask = tool[taskArgs, getTaskResult]{
 		if err != nil {
 			return getTaskResult{}, err
 		}
-		result := getTaskResult{Task: showTask(s, found), Relations: related(found, pinned), Updated: found.Updated}
-		result.Task.Lane = cmp.Or(result.Task.Lane, new(stated)) // Null also when the reply does not speak of lanes.
-		markdown := stated(richtext.ToMarkdown(found.Description))
-		result.Task.Description = &markdown
+		shown := showTask(s, found)
+		markdown := richtext.ToMarkdown(found.Description)
+		rels := related(found, pinned)
+		result := getTaskResult{Relations: rels, Updated: found.Updated}
+		if in.Compact {
+			small := compactTaskOf(shown, markdown)
+			result.Task = taskOutput{compact: &small}
+			if len(rels) == 0 {
+				result.Relations = nil
+			}
+		} else {
+			shown.Lane = cmp.Or(shown.Lane, new(stated)) // Null also when the reply does not speak of lanes.
+			desc := stated(markdown)
+			shown.Description = &desc
+			result.Task = taskOutput{full: &shown}
+		}
 		if all := len(found.Related["subtask"]); all > 0 {
 			_, open := openTasks(found, "subtask", pinned)
 			result.SubtaskProgress = fmt.Sprintf("%d/%d", all-open, all)
@@ -271,21 +309,22 @@ var getTask = tool[taskArgs, getTaskResult]{
 		if items := richtext.Checklist(found.Description); len(items) > 0 {
 			result.Checklist, result.ChecklistProgress = items, richtext.Progress(items)
 		}
-		result.Comments = summarize(ctx, s, found, unread)
+		result.Comments = summarize(ctx, s, found, unread, bool(in.Compact))
 		return result, nil
 	},
 }
 
 type listCommentsArgs struct {
-	TaskID args.Ref `json:"task_id" arg:"required"`
-	Page   args.Int `json:"page"`
-	Limit  args.Int `json:"limit"`
+	TaskID  args.Ref  `json:"task_id" arg:"required"`
+	Page    args.Int  `json:"page"`
+	Limit   args.Int  `json:"limit"`
+	Compact args.Bool `json:"compact"`
 }
 
 type listCommentsResult struct {
-	TaskID int64   `json:"task_id"`
-	Task   taskRef `json:"task"`
-	Count  int     `json:"count"`
+	TaskID int64    `json:"task_id"`
+	Task   *taskRef `json:"task,omitzero"`
+	Count  int      `json:"count"`
 	vikunja.Meta
 	Partial  bool      `json:"partial,omitzero"`
 	Note     string    `json:"note,omitempty"`
@@ -293,11 +332,12 @@ type listCommentsResult struct {
 }
 
 type comment struct {
-	ID      int64   `json:"id"`
-	Author  *author `json:"author,omitempty"`
-	Comment string  `json:"comment"`
-	Created *string `json:"created,omitempty"`
-	Updated *string `json:"updated,omitempty"`
+	ID        int64   `json:"id"`
+	Author    *author `json:"author,omitempty"`
+	Comment   string  `json:"comment"`
+	Truncated bool    `json:"truncated,omitzero"`
+	Created   *string `json:"created,omitempty"`
+	Updated   *string `json:"updated,omitempty"`
 }
 
 // author has the name that people read next to a comment.
@@ -308,7 +348,7 @@ type author struct {
 
 var listComments = tool[listCommentsArgs, listCommentsResult]{
 	name:        "vikunja_list_comments",
-	description: `Read the comments of a task, oldest first.`,
+	description: `List task comments, oldest first. compact=true trims.`,
 	readOnly:    true,
 	defaults:    listCommentsArgs{Page: 1, Limit: vikunja.PerPage},
 	run: func(ctx context.Context, s *board.Session, in listCommentsArgs) (listCommentsResult, error) {
@@ -373,11 +413,23 @@ var listComments = tool[listCommentsArgs, listCommentsResult]{
 			}
 		}
 		result := listCommentsResult{
-			TaskID: task.ID, Task: refTo(task),
-			Count: len(rows), Meta: meta, Partial: partial, Note: note, Comments: []comment{},
+			TaskID:   task.ID,
+			Count:    len(rows),
+			Meta:     meta,
+			Partial:  partial,
+			Note:     note,
+			Comments: []comment{},
+		}
+		if !in.Compact {
+			ref := refTo(task)
+			result.Task = &ref
 		}
 		for _, one := range rows {
-			result.Comments = append(result.Comments, showComment(one))
+			if in.Compact {
+				result.Comments = append(result.Comments, compactComment(one))
+			} else {
+				result.Comments = append(result.Comments, showComment(one))
+			}
 		}
 		return result, nil
 	},
@@ -387,6 +439,18 @@ func showComment(from vikunja.Comment) comment {
 	shown := comment{ID: from.ID, Comment: richtext.ToMarkdown(from.Comment), Created: date(from.Created), Updated: date(from.Updated)}
 	if from.Author != nil {
 		shown.Author = &author{person{from.Author.ID, from.Author.Username}, from.Author.Name}
+	}
+	return shown
+}
+
+func compactComment(from vikunja.Comment) comment {
+	shown := showComment(from)
+	shown.Comment, shown.Truncated = cutRunes(shown.Comment, compactTextRunes)
+	if shown.Created != nil && shown.Updated != nil && *shown.Updated == *shown.Created {
+		shown.Updated = nil
+	}
+	if shown.Author != nil {
+		shown.Author.Name = ""
 	}
 	return shown
 }

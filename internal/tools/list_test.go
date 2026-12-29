@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -443,4 +444,265 @@ func TestListCommentsReportsIncompleteThreads(t *testing.T) {
 			t.Fatalf("expected coded backoff timeout error, got %s", raw)
 		}
 	})
+}
+
+func callToolJSON(t *testing.T, session *mcp.ClientSession, name string, args map[string]any) (map[string]any, string) {
+	t.Helper()
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := result.Content[0].(*mcp.TextContent).Text
+	if result.IsError {
+		t.Fatalf("%s returned error: %s", name, raw)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+		t.Fatalf("decode %s: %v", raw, err)
+	}
+	return parsed, raw
+}
+
+func TestGetTaskCompact(t *testing.T) {
+	longDesc := strings.Repeat("ż", 450)
+	longHandoff := strings.Repeat("é", 460)
+	const checklistHTML = `<ul data-type="taskList"><li data-type="taskItem" data-checked="true"><p>First</p></li><li data-type="taskItem" data-checked="false"><p>Second</p></li></ul>`
+	richTask := fmt.Sprintf(`{
+		"id":7,"identifier":"DEMO-12","project_id":3,"title":"importer: handle large rows",
+		"done":false,"priority":3,"percent_done":0.5,"repeat_after":86400,
+		"due_date":"2026-06-01T12:00:00Z","start_date":"2026-05-01T08:00:00Z",
+		"labels":[{"id":5,"title":"bug"},{"id":9,"title":"ready"}],
+		"assignees":[{"id":1,"username":"alex","name":"Alex Doe"}],
+		"reminders":[{"reminder":"2026-05-31T12:00:00Z"}],
+		"buckets":[{"title":"Doing","project_view_id":20}],
+		"related_tasks":{"subtask":[{"id":8,"index":13,"project_id":3,"title":"step A","done":true},{"id":9,"index":14,"project_id":3,"title":"step B","done":false}]},
+		"updated":"2026-05-10T09:30:00Z",
+		"description":%q,
+		"comment_count":1,
+		"comments":[{"id":21,"comment":%q,"created":"2026-05-10T09:00:00Z","author":{"id":1,"username":"alex","name":"Alex Doe"}}]
+	}`, "<p>"+longDesc+"</p>"+checklistHTML, "<h3>Handoff</h3><h3>Next</h3><p>"+longHandoff+"</p>")
+
+	minimalTask := `{
+		"id":8,"identifier":"DEMO-13","project_id":3,"title":"plain task",
+		"done":false,"priority":0,"percent_done":0,"repeat_after":0,
+		"updated":"2026-05-11T10:00:00Z",
+		"description":"",
+		"comment_count":1,
+		"comments":[{"id":22,"comment":"<h3>Handoff</h3><h3>Next</h3><p>done soon</p>","created":"2026-05-11T09:00:00Z","author":{"id":1,"username":"alex"}}]
+	}`
+
+	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		path := strings.TrimPrefix(r.URL.Path, "/api/v2")
+		switch path {
+		case "/projects/3/views":
+			fmt.Fprint(w, `{"items":[{"id":20,"view_kind":"kanban"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+		case "/tasks/7":
+			fmt.Fprint(w, richTask)
+		case "/tasks/8":
+			fmt.Fprint(w, minimalTask)
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	for _, tc := range []struct {
+		name    string
+		taskID  int
+		compact any // nil omits the argument
+	}{
+		{"rich omitted", 7, nil},
+		{"rich false", 7, false},
+		{"rich true", 7, true},
+		{"minimal true", 8, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := map[string]any{"task_id": tc.taskID}
+			if tc.compact != nil {
+				args["compact"] = tc.compact
+			}
+			got, raw := callToolJSON(t, session, "vikunja_get_task", args)
+			task := got["task"].(map[string]any)
+			comments := got["comments"].(map[string]any)
+			handoff := comments["handoff"].(map[string]any)
+
+			if tc.compact == true && tc.taskID == 7 {
+				for _, dropped := range []string{"url", "project_id", "percent_done", "repeat_after", "reminders"} {
+					if _, exists := task[dropped]; exists {
+						t.Errorf("compact task kept %q: %s", dropped, raw)
+					}
+				}
+				if got["updated"] != "2026-05-10T09:30:00Z" {
+					t.Errorf("updated missing or changed: %v", got["updated"])
+				}
+				if got["subtask_progress"] != "1/2" || got["checklist_progress"] != "1/2" || len(got["checklist"].([]any)) != 2 {
+					t.Errorf("progress or checklist lost: %s", raw)
+				}
+				if task["lane"] != "Doing" || task["priority"] != float64(3) {
+					t.Errorf("lane/priority mismatch: %s", raw)
+				}
+				if labels := task["labels"].([]any); len(labels) != 2 || labels[0] != "bug" || labels[1] != "ready" {
+					t.Errorf("labels should be titles: %#v", labels)
+				}
+				if assignees := task["assignees"].([]any); len(assignees) != 1 || assignees[0] != "alex" {
+					t.Errorf("assignees should be usernames: %#v", assignees)
+				}
+				if task["due_date"] == nil || task["start_date"] == nil {
+					t.Errorf("dates should be kept: %s", raw)
+				}
+				desc := task["description"].(string)
+				if !utf8.ValidString(desc) || utf8.RuneCountInString(desc) != 400 || task["description_truncated"] != true {
+					t.Errorf("description rune count=%d valid=%t truncated=%v", utf8.RuneCountInString(desc), utf8.ValidString(desc), task["description_truncated"])
+				}
+				hText := handoff["text"].(string)
+				if !utf8.ValidString(hText) || utf8.RuneCountInString(hText) != 400 || handoff["truncated"] != true {
+					t.Errorf("handoff rune count=%d valid=%t truncated=%v", utf8.RuneCountInString(hText), utf8.ValidString(hText), handoff["truncated"])
+				}
+				return
+			}
+			if tc.compact == true && tc.taskID == 8 {
+				for _, omitted := range []string{"relations"} {
+					if _, exists := got[omitted]; exists {
+						t.Errorf("compact empty %q should be omitted: %s", omitted, raw)
+					}
+				}
+				for _, omitted := range []string{"priority", "lane", "labels", "assignees", "due_date", "start_date", "description", "description_truncated", "url", "project_id", "percent_done", "repeat_after", "reminders"} {
+					if _, exists := task[omitted]; exists {
+						t.Errorf("compact minimal task should omit %q: %s", omitted, raw)
+					}
+				}
+				if got["updated"] != "2026-05-11T10:00:00Z" {
+					t.Errorf("updated missing: %s", raw)
+				}
+				if handoff["truncated"] != false || !strings.Contains(handoff["text"].(string), "done soon") {
+					t.Errorf("short handoff altered: %s", raw)
+				}
+				return
+			}
+			// Full mode (omitted or false).
+			for _, kept := range []string{"url", "project_id", "percent_done", "repeat_after", "reminders"} {
+				if _, exists := task[kept]; !exists {
+					t.Errorf("full task dropped %q: %s", kept, raw)
+				}
+			}
+			if _, ok := task["description_truncated"]; ok {
+				t.Errorf("full task should not have description_truncated: %s", raw)
+			}
+			if desc := task["description"].(string); utf8.RuneCountInString(desc) <= 450 {
+				t.Errorf("full description was truncated: %d runes", utf8.RuneCountInString(desc))
+			}
+			if hText := handoff["text"].(string); utf8.RuneCountInString(hText) <= 460 || handoff["truncated"] != false {
+				t.Errorf("full handoff was truncated: %d runes truncated=%v", utf8.RuneCountInString(hText), handoff["truncated"])
+			}
+		})
+	}
+
+	_, fullRaw := callToolJSON(t, session, "vikunja_get_task", map[string]any{"task_id": 7})
+	_, compactRaw := callToolJSON(t, session, "vikunja_get_task", map[string]any{"task_id": 7, "compact": true})
+	if len(compactRaw) >= len(fullRaw) {
+		t.Errorf("expected compact payload (%d B) to be smaller than full (%d B)", len(compactRaw), len(fullRaw))
+	}
+	t.Logf("vikunja_get_task bytes: full=%d compact=%d", len(fullRaw), len(compactRaw))
+
+	// Also verify empty relations are still serialized as {} when compact is omitted.
+	minimalFull, minimalFullRaw := callToolJSON(t, session, "vikunja_get_task", map[string]any{"task_id": 8})
+	if rels, ok := minimalFull["relations"].(map[string]any); !ok || len(rels) != 0 {
+		t.Errorf("full minimal task should keep empty relations object: %s", minimalFullRaw)
+	}
+}
+
+func TestListCommentsCompact(t *testing.T) {
+	longBody := strings.Repeat("ż", 450)
+	exactBody := strings.Repeat("a", 400)
+	session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		path := strings.TrimPrefix(r.URL.Path, "/api/v2")
+		if path != "/tasks/7/comments" {
+			fmt.Fprint(w, `{"id":7,"identifier":"DEMO-12","title":"Commented task"}`)
+			return
+		}
+		fmt.Fprintf(w, `{"items":[
+			{"id":1,"comment":%q,"created":"2026-05-01T10:00:00Z","updated":"2026-05-01T10:00:00Z","author":{"id":1,"username":"alex","name":"Alex Doe"}},
+			{"id":2,"comment":%q,"created":"2026-05-02T10:00:00Z","updated":"2026-05-02T11:00:00Z","author":{"id":2,"username":"sam","name":"sam"}}
+		],"page":1,"per_page":50,"total":2,"total_pages":1}`, "<p>"+longBody+"</p>", "<p>"+exactBody+"</p>")
+	})
+
+	for _, tc := range []struct {
+		name    string
+		compact any // nil omits the argument
+	}{
+		{"omitted", nil},
+		{"false", false},
+		{"true", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := map[string]any{"task_id": 7}
+			if tc.compact != nil {
+				args["compact"] = tc.compact
+			}
+			got, raw := callToolJSON(t, session, "vikunja_list_comments", args)
+			comments := got["comments"].([]any)
+			c1 := comments[0].(map[string]any)
+			c2 := comments[1].(map[string]any)
+			a1 := c1["author"].(map[string]any)
+			a2 := c2["author"].(map[string]any)
+
+			if tc.compact == true {
+				if _, exists := got["task"]; exists {
+					t.Errorf("compact reply should omit task: %s", raw)
+				}
+				for _, kept := range []string{"task_id", "count", "page", "per_page", "total", "total_pages", "truncated"} {
+					if _, exists := got[kept]; !exists {
+						t.Errorf("compact reply dropped %q: %s", kept, raw)
+					}
+				}
+				body1 := c1["comment"].(string)
+				if !utf8.ValidString(body1) || utf8.RuneCountInString(body1) != 400 || c1["truncated"] != true {
+					t.Errorf("comment 1 rune count=%d valid=%t truncated=%v", utf8.RuneCountInString(body1), utf8.ValidString(body1), c1["truncated"])
+				}
+				if _, exists := c1["updated"]; exists {
+					t.Errorf("comment 1 should omit updated when equal to created: %s", raw)
+				}
+				if _, exists := a1["name"]; exists || a1["username"] != "alex" || a1["id"] != float64(1) {
+					t.Errorf("comment 1 author not compacted: %#v", a1)
+				}
+				body2 := c2["comment"].(string)
+				if utf8.RuneCountInString(body2) != 400 {
+					t.Errorf("comment 2 rune count=%d, want 400", utf8.RuneCountInString(body2))
+				}
+				if _, exists := c2["truncated"]; exists {
+					t.Errorf("comment 2 should omit truncated when not cut: %s", raw)
+				}
+				if c2["updated"] == nil {
+					t.Errorf("comment 2 should keep updated when different from created: %s", raw)
+				}
+				if _, exists := a2["name"]; exists || a2["username"] != "sam" || a2["id"] != float64(2) {
+					t.Errorf("comment 2 author not compacted: %#v", a2)
+				}
+				return
+			}
+			// Full mode (omitted or false).
+			if _, exists := got["task"]; !exists {
+				t.Errorf("full reply dropped task: %s", raw)
+			}
+			if utf8.RuneCountInString(c1["comment"].(string)) != 450 {
+				t.Errorf("full comment 1 was truncated")
+			}
+			if _, exists := c1["truncated"]; exists {
+				t.Errorf("full comment 1 should not carry truncated")
+			}
+			if c1["updated"] == nil {
+				t.Errorf("full comment 1 should keep updated even when equal to created")
+			}
+			if a1["name"] != "Alex Doe" || a2["name"] != "sam" {
+				t.Errorf("full author names changed: %#v %#v", a1, a2)
+			}
+		})
+	}
+
+	_, fullRaw := callToolJSON(t, session, "vikunja_list_comments", map[string]any{"task_id": 7})
+	_, compactRaw := callToolJSON(t, session, "vikunja_list_comments", map[string]any{"task_id": 7, "compact": true})
+	if len(compactRaw) >= len(fullRaw) {
+		t.Errorf("expected compact payload (%d B) to be smaller than full (%d B)", len(compactRaw), len(fullRaw))
+	}
+	t.Logf("vikunja_list_comments bytes: full=%d compact=%d", len(fullRaw), len(compactRaw))
 }

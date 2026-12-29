@@ -1,0 +1,107 @@
+{
+  "about": "Which task changes move updated, as seen by vikunja_get_task and if_unchanged_since.",
+  "cases": [
+    {
+      "name": "moving between lanes without changing done does not move updated",
+      "board": {"tasks": [{"title": "Work", "lane": "To-Do"}]},
+      "steps": [
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "save": "before"},
+        {"wait": 1.1},
+        {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "Doing"}},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"updated": "${before.updated}"}},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "priority": 1, "if_unchanged_since": "${before.updated}"}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing", "done": false, "priority": 1}}}
+    },
+    {
+      "name": "adding an assignee moves updated",
+      "board": {"tasks": [{"title": "Work"}]},
+      "steps": [
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "save": "before"},
+        {"wait": 1.1},
+        {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${other}"]}},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "priority": 1, "if_unchanged_since": "${before.updated}"}, "error": ["DEMO-1", "Nothing was written"], "expect": {"code": "conflict"}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"assignees": {"$exact": ["${other}"]}, "priority": 0}}}
+    },
+    {
+      "name": "removing an assignee with update_task assignees does not move updated",
+      "board": {"tasks": [{"title": "Work", "assignees": ["${me}", "${other}"]}]},
+      "steps": [
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "save": "before"},
+        {"wait": 1.1},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "assignees": ["${me}"]}},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"updated": "${before.updated}"}},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "priority": 1, "if_unchanged_since": "${before.updated}"}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"assignees": {"$exact": ["${me}"]}, "priority": 1}}}
+    },
+    {
+      "name": "removing an assignee with assign mode=set does not move updated",
+      "board": {"tasks": [{"title": "Work", "assignees": ["${me}", "${other}"]}]},
+      "steps": [
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "save": "before"},
+        {"wait": 1.1},
+        {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": [], "mode": "set"}},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"updated": "${before.updated}"}},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "priority": 1, "if_unchanged_since": "${before.updated}"}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"assignees": [], "priority": 1}}}
+    },
+    {
+      "name": "removing an assignee with assign mode=remove moves updated",
+      "board": {"tasks": [{"title": "Work", "assignees": ["${me}", "${other}"]}]},
+      "steps": [
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "save": "before"},
+        {"wait": 1.1},
+        {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${other}"], "mode": "remove"}},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "priority": 1, "if_unchanged_since": "${before.updated}"}, "error": ["DEMO-1", "Nothing was written"], "expect": {"code": "conflict"}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"assignees": {"$exact": ["${me}"]}, "priority": 0}}}
+    },
+    {
+      "name": "adding a label moves updated",
+      "board": {"labels": ["docs"], "tasks": [{"title": "Work"}]},
+      "steps": [
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "save": "before"},
+        {"wait": 1.1},
+        {"tool": "vikunja_manage_labels", "args": {"action": "attach", "task_id": "DEMO-1", "labels": ["docs"]}},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "priority": 1, "if_unchanged_since": "${before.updated}"}, "error": ["DEMO-1", "Nothing was written"], "expect": {"code": "conflict"}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"labels": {"$exact": ["docs"]}, "priority": 0}}}
+    },
+    {
+      "name": "removing a label moves updated",
+      "board": {"tasks": [{"title": "Work", "labels": ["docs"]}]},
+      "steps": [
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "save": "before"},
+        {"wait": 1.1},
+        {"tool": "vikunja_manage_labels", "args": {"action": "detach", "task_id": "DEMO-1", "labels": ["docs"]}},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "priority": 1, "if_unchanged_since": "${before.updated}"}, "error": ["DEMO-1", "Nothing was written"], "expect": {"code": "conflict"}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"labels": [], "priority": 0}}}
+    },
+    {
+      "name": "adding a comment moves updated",
+      "board": {"tasks": [{"title": "Work"}]},
+      "steps": [
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "save": "before"},
+        {"wait": 1.1},
+        {"tool": "vikunja_comment", "args": {"task_id": "DEMO-1", "comment": "Note"}},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "priority": 1, "if_unchanged_since": "${before.updated}"}, "error": ["DEMO-1", "Nothing was written"], "expect": {"code": "conflict"}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"comments": {"$exact": ["<p>Note</p>"]}, "priority": 0}}}
+    },
+    {
+      "name": "changing the description moves updated",
+      "board": {"tasks": [{"title": "Work", "description": "<p>Old</p>"}]},
+      "steps": [
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "save": "before"},
+        {"wait": 1.1},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "description": "New"}},
+        {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "priority": 1, "if_unchanged_since": "${before.updated}"}, "error": ["DEMO-1", "Nothing was written"], "expect": {"code": "conflict"}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"description": "<p>New</p>", "priority": 0}}}
+    }
+  ]
+}

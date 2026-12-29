@@ -22,7 +22,10 @@ import (
 	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
 )
 
-const name = "vikunja-agent-mcp"
+const (
+	name                 = "vikunja-agent-mcp"
+	configurationDocsURL = "https://github.com/mikomiel/vikunja-agent-mcp/blob/main/docs/configuration.md"
+)
 
 // exitError carries a non-zero exit code for a subcommand that has already
 // written its diagnostic message to stderr.
@@ -61,6 +64,27 @@ func subcommands() []subcommand {
 				})
 			},
 		},
+		{
+			name:    "close",
+			summary: "close tasks referenced by a merged pull request from CI",
+			run: func(ctx context.Context, args []string, environment config.Environment, stdout, stderr io.Writer) int {
+				return runClose(ctx, args, environment, stdout, stderr)
+			},
+		},
+		{
+			name:    "doctor",
+			summary: "check Vikunja connectivity, token permissions, and visible projects without writing",
+			run: func(ctx context.Context, args []string, environment config.Environment, stdout, stderr io.Writer) int {
+				return runDoctor(ctx, args, environment, stdout, stderr)
+			},
+		},
+		{
+			name:    "ready",
+			summary: "report whether ready tasks or bugs exist (read-only JSON)",
+			run: func(ctx context.Context, args []string, environment config.Environment, stdout, stderr io.Writer) int {
+				return runReady(ctx, args, environment, stdout, stderr)
+			},
+		},
 	}
 }
 
@@ -89,6 +113,7 @@ func run(ctx context.Context, arguments []string, environment config.Environment
 		}
 		fmt.Fprintln(stderr, "\nOptions:")
 		flags.PrintDefaults()
+		fmt.Fprintf(stderr, "\nSettings are configured via environment variables:\n  %s\n", configurationDocsURL)
 	}
 	showVersion := flags.Bool("version", false, "print the version and stop")
 	if err := flags.Parse(arguments); errors.Is(err, flag.ErrHelp) {
@@ -135,7 +160,7 @@ func run(ctx context.Context, arguments []string, environment config.Environment
 	return nil
 }
 
-// loadedConfig holds the validated configuration shared by server startup and check-config.
+// loadedConfig holds the validated configuration shared by server startup, check-config, close, doctor, and ready.
 type loadedConfig struct {
 	settings config.Settings
 	roots    *x509.CertPool
