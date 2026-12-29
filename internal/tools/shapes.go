@@ -33,6 +33,58 @@ type task struct {
 	Lane        *stated          `json:"lane,omitzero"`
 }
 
+// taskOutput writes either a full task or a compact task without boxing into any.
+type taskOutput struct {
+	full    *task
+	compact *compactTask
+}
+
+func (t taskOutput) MarshalJSON() ([]byte, error) {
+	if t.compact != nil {
+		return json.Marshal(t.compact)
+	}
+	return json.Marshal(t.full)
+}
+
+// compactTask omits fields that rarely change how a caller acts on a task and caps the description.
+type compactTask struct {
+	ID                   int64    `json:"id"`
+	Identifier           string   `json:"identifier"`
+	Title                string   `json:"title"`
+	Done                 bool     `json:"done"`
+	Priority             int      `json:"priority,omitzero"`
+	Lane                 *stated  `json:"lane,omitzero"`
+	Labels               []string `json:"labels,omitzero"`
+	Assignees            []string `json:"assignees,omitzero"`
+	DueDate              *string  `json:"due_date,omitempty"`
+	StartDate            *string  `json:"start_date,omitempty"`
+	Description          string   `json:"description,omitempty"`
+	DescriptionTruncated bool     `json:"description_truncated,omitzero"`
+}
+
+func compactTaskOf(from task, markdown string) compactTask {
+	out := compactTask{
+		ID:         from.ID,
+		Identifier: from.Identifier,
+		Title:      from.Title,
+		Done:       from.Done,
+		Priority:   from.Priority,
+		DueDate:    from.DueDate,
+		StartDate:  from.StartDate,
+	}
+	if from.Lane != nil && *from.Lane != "" {
+		out.Lane = from.Lane
+	}
+	if len(from.Labels) > 0 {
+		out.Labels = board.Titles(from.Labels)
+	}
+	for _, one := range from.Assignees {
+		out.Assignees = append(out.Assignees, one.Username)
+	}
+	out.Description, out.DescriptionTruncated = cutRunes(markdown, compactTextRunes)
+	return out
+}
+
 // taskRow is a task in a list and in the answer to a write. It leaves out what is empty, because what
 // each answer repeats fills the context of the caller.
 type taskRow struct {
