@@ -71,6 +71,8 @@ func TestRootHelpListsSubcommands(t *testing.T) {
 			for _, want := range []string{
 				"check-config",
 				"check-update",
+				"close",
+				"doctor",
 				"ready",
 				"-version",
 				"environment variables",
