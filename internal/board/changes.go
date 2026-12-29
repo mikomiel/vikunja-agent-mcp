@@ -289,9 +289,9 @@ func (s *Session) CheckLane(ctx context.Context, lane Lane, isBug bool) error {
 // LanePriority is the priority that a task gets in the lane of a severity, in any project. It is 0
 // for every other lane.
 func (s *Session) LanePriority(lane Lane) int {
-	key, priority := laneKey(lane.Title), 0
+	key, priority := values.LaneKey(lane.Title), 0
 	for name, severity := range s.Policy.Severities {
-		if key == laneKey(name) || severity.Lane != "" && key == laneKey(severity.Lane) {
+		if key == values.LaneKey(name) || severity.Lane != "" && key == values.LaneKey(severity.Lane) {
 			priority = max(priority, severity.Priority)
 		}
 	}

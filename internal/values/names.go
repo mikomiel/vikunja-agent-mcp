@@ -1,6 +1,7 @@
 package values
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -77,6 +78,17 @@ func FoldLabel(title string) string {
 		b.WriteRune(r)
 	}
 	return norm.NFC.String(cases.Fold().String(b.String()))
+}
+
+// LaneKey is a lane title without its punctuation, or the whole folded title when it has nothing else.
+func LaneKey(title string) string {
+	folded := FoldLabel(title)
+	return cmp.Or(strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.In(r, unicode.Mn, unicode.Mc) {
+			return r
+		}
+		return -1
+	}, folded), folded)
 }
 
 // optional reports whether people leave this mark of a letter out, as an accent or a vowel sign.
