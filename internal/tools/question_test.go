@@ -977,6 +977,8 @@ func TestAskQuestionLabelsAndPeople(t *testing.T) {
 						fmt.Fprint(w, `{"id":7,"project_id":3,"identifier":"DEMO-1","labels":[]}`)
 					case path == "/projects/3/users/search":
 						fmt.Fprint(w, tc.users)
+					case path == "/user":
+						fmt.Fprint(w, `{"id":99,"username":"bot","bot_owner_id":1}`)
 					default:
 						t.Errorf("unexpected %s %s", r.Method, path)
 						w.WriteHeader(http.StatusNotFound)

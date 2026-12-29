@@ -143,6 +143,40 @@ While the waiting label is present, `comments.question` on `vikunja_get_task` sh
 
 An existing claim on a waiting task stays with its holder (holder repeats and releases still work), but the task is never quiet and refuses new claims and takeovers from other workers (returning `held_by` when claimed).
 
+### Closing rules
+
+The optional `[closing]` table lets a board state what must hold before a task is closed. Every rule is off by default; without `[closing]`, closing behaves as before. These rules apply in every project, just like `labels.immutable` and `claims.quiet_after`, and every check runs before the first write.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `require_evidence` | `false` | Require closing evidence before a task closes |
+| `require_checklist` | `false` | Refuse to close a task while any checklist item in its description is unchecked |
+| `review_lane` | none | Move completed tasks and resolved bugs into this lane instead of setting `done=true`, and refuse moves into the closing lane |
+
+How each rule applies across the four tools that can close a task:
+
+- **`vikunja_complete_task` (`done=true`)**:
+  - `require_evidence`: refuses before any request when neither `comment` nor `pr` is non-blank.
+  - `require_checklist`: refuses while any checklist item is unchecked. A task with no checklist or with all items checked can close.
+  - `review_lane`: resolves the lane before any write (refusing if the project has no kanban view, lacks the lane, maps it to the closing lane or a severity lane, or if the task is already done since moving it out of the closing lane would reopen it), records any `comment` or `pr`, moves the task to `review_lane` without setting `done=true`, and returns `note` stating that the task moved for a person to close.
+  - `force=true` only skips the open-subtasks check. It does not bypass `require_evidence`, `require_checklist`, or `review_lane`.
+  - Reopening (`done=false`) is not closing and skips `[closing]`.
+- **`vikunja_resolve_bug` (`reopen=false`)**:
+  - `require_evidence`: `resolution` is already required; a blank `resolution` is refused with `closing.require_evidence` (and `duplicate` still requires `duplicate_of`).
+  - `require_checklist`: applies only to `resolution_kind="fixed"`. Bugs resolved as `duplicate`, `notabug`, `wontfix`, or `obsolete` do not need a finished checklist.
+  - `review_lane`: resolves the lane before writing any `duplicateof` relation or comment (and refuses if the task is already done), records the relation and resolution comment as usual, moves the task to `review_lane` without setting `done=true`, and returns `note`.
+  - Reopening (`reopen=true`) is not closing and skips `[closing]`.
+- **`vikunja_move_task` into the closing lane** (the kanban view's `done_bucket_id`, when the task is not already done):
+  - `review_lane`: refuses before any write and tells the caller that a person closes tasks and to move finished work to `review_lane` (or use `vikunja_complete_task` or `vikunja_resolve_bug`).
+  - `require_evidence`: refuses before any write (even if `comment` is passed) and directs the caller to `vikunja_complete_task` or `vikunja_resolve_bug` with a comment or pull request.
+  - `require_checklist`: refuses before any write while any checklist item is unchecked.
+- **`vikunja_update_task` with `lane` pointing to the closing lane** (`vikunja_update_task` has no `done` argument):
+  - Applies the same checks as `vikunja_move_task` before the first write. In a multi-task call (`task_id` list), every target task is checked before any task is changed.
+
+`closing.review_lane` must not be blank, and at startup the server rejects a value that matches `lanes.in_progress`, any severity name (`[severities.<name>]`), or any `[severities.<name>].lane` (using the same case- and punctuation-insensitive lane matching as moves). It is typically listed in `lanes.blocking` so `ready_only` lists do not pick up tasks awaiting review.
+
+`[closing]` applies to closing existing tasks; creating a task directly in `lane="Done"` is not covered by `[closing]`. It guides an agent and is not a security limit: anyone with the API token can call Vikunja's API directly, and the server cannot verify that evidence text is true.
+
 ## Private certificate authority
 
 When the certificate of Vikunja comes from an authority of your own, such as the local one of Caddy or mkcert, set `VIKUNJA_CA_FILE` to a PEM file with the certificate of that authority. The file can hold several certificates, at most 1 MiB. They count in addition to the authorities that the host trusts. The server does not start when the file cannot be read, is too large or holds no certificate. The check of certificates cannot be turned off.
@@ -192,6 +226,11 @@ severity_needs_bug = false
 
 [claims]
 quiet_after = "24h"  # see "Taking over a task"
+
+[closing]
+require_evidence = false   # see "Closing rules"
+require_checklist = false
+# review_lane = "Review"
 
 [pull_requests]
 repositories = ["example/demo"]  # empty allows any repository
@@ -426,6 +465,49 @@ Token values, email addresses, and `user.Name` are never decoded into the accoun
 | `0` | All checks passed, or `-h`/`--help` was requested |
 | `1` | One or more connectivity, version, token, permission, project, or board problems were found, or output failed to write |
 | `2` | Invalid flags, unexpected arguments, invalid configuration, or unknown/mismatched `--actor` (diagnostic on stderr) |
+
+### `ready [--project REF] [--actor NAME] [--bugs-only]`
+
+```sh
+vikunja-agent-mcp ready --project Demo
+vikunja-agent-mcp ready --project Demo --bugs-only
+```
+
+Checks whether ready tasks or bugs exist using the same configuration loader (`VIKUNJA_URL`, `VIKUNJA_CA_FILE`, `VIKUNJA_MCP_CONFIG`, token files, actor and project pinning) and the exact same readiness rules as `vikunja_list_tasks` (`ready_only=true`) or, with `--bugs-only`, `vikunja_list_bugs` (`ready_only=true`). It only sends read-only `GET` requests, so the read-only token permissions under [Token permissions](#token-permissions) are sufficient. Tokens are never printed.
+
+Without `--bugs-only`, it resolves the project the same way as `vikunja_list_tasks` (`--project`, else `VIKUNJA_MCP_PINNED_PROJECT`). When neither names a project, it scans all visible projects without checking kanban lanes, even if `project` is set in `VIKUNJA_MCP_CONFIG`. With `--bugs-only`, it resolves the project the same way as `vikunja_list_bugs` (`--project`, else `project` from `VIKUNJA_MCP_CONFIG`, else `VIKUNJA_MCP_PINNED_PROJECT`, failing if none is set) and orders worst priority first.
+
+Because readiness matches the list tools, it excludes done items, `labels.waiting`, open `blocked` relations, `lanes.in_progress`, `lanes.blocking`, `labels.assessment` on bugs, and `labels.epic` (in task mode only; bugs that are also epics stay ready, matching `vikunja_list_bugs`). It does not fetch per-task comments or inspect claim grace windows outside `lanes.in_progress`.
+
+It writes one deterministic JSON line to stdout:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `count` | integer | Number of ready items seen |
+| `first` | object | First ready item in list order (`id`, `identifier`, `title`, `priority`, and optional `lane`); omitted when `count` is `0` |
+| `complete` | boolean | `true` only when every matching item was read cleanly without hitting the 1,000-item or 100 MiB response-size limit or seeing the list change mid-scan |
+| `truncated` | boolean | `true` whenever `complete` is `false` |
+| `scanned` | integer | Number of unique items inspected before finishing or failing |
+| `total` | integer | Highest total reported by Vikunja; omitted if a request failed before finishing |
+| `note` | string | Explains why the scan was incomplete; omitted when `complete` is `true` |
+
+When `complete` is `false` (for example above 1,000 items or 100 MiB, on a mid-scan count change, or on an API failure), stdout still reports any partial `count`, `first`, and `scanned` alongside `complete: false`, `truncated: true`, and a non-empty `note` (stating it cannot confirm nothing is ready when `count` is `0`, that readiness is incomplete and more ready items may exist when `count > 0`, or the read/setup error), and the process exits `1`.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Scan completed (`complete: true`), or `-h`/`--help` was requested |
+| `1` | Scan failed or was incomplete (`complete: false`), or failed to write output (diagnostic on stderr) |
+| `2` | Invalid flags, unexpected arguments, invalid configuration, invalid actor, or unusable token file (diagnostic on stderr) |
+
+Example cron or scheduler guard (starts work only when the check completed cleanly and `count > 0`):
+
+```sh
+if out=$(vikunja-agent-mcp ready --project Demo); then
+  if [ "$(printf '%s\n' "$out" | jq -r '.count')" -gt 0 ]; then
+    run-worker "$out"
+  fi
+fi
+```
 
 ## Older server
 

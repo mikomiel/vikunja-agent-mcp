@@ -515,6 +515,7 @@ class Vikunja:
             one
             for one in self.users
             if self.permission(one, number) >= 0
+            and not one.get("bot_owner_id")
             and (wanted in one["username"].casefold() or wanted in one["name"].casefold())
         ]
         pages = 1 if rows else 0

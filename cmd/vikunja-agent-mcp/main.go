@@ -68,6 +68,13 @@ func subcommands() []subcommand {
 				return runDoctor(ctx, args, environment, stdout, stderr)
 			},
 		},
+		{
+			name:    "ready",
+			summary: "report whether ready tasks or bugs exist (read-only JSON)",
+			run: func(ctx context.Context, args []string, environment config.Environment, stdout, stderr io.Writer) int {
+				return runReady(ctx, args, environment, stdout, stderr)
+			},
+		},
 	}
 }
 
@@ -142,7 +149,7 @@ func run(ctx context.Context, arguments []string, environment config.Environment
 	return nil
 }
 
-// loadedConfig holds the validated configuration shared by server startup, check-config, and doctor.
+// loadedConfig holds the validated configuration shared by server startup, check-config, doctor, and ready.
 type loadedConfig struct {
 	settings config.Settings
 	roots    *x509.CertPool
