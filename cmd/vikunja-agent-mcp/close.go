@@ -126,7 +126,7 @@ func readCloseBodyFile(path string) (string, error) {
 
 // runClose implements `vikunja-agent-mcp close`.
 // Exit codes: 0 when all referenced tasks succeeded or --help; 1 on task/runtime/write errors;
-// 2 on invalid flags, args, body file, read-only mode, or configuration/actor/token errors.
+// 2 on invalid flags, args, unset --from-body-env variable, body file, read-only mode, or configuration/actor/token errors.
 func runClose(ctx context.Context, args []string, environment config.Environment, stdout, stderr io.Writer) int {
 	parsed, helpText, showHelp, err := parseCloseFlags(args)
 	if err != nil {
@@ -144,7 +144,12 @@ func runClose(ctx context.Context, args []string, environment config.Environment
 	tasks := make([]string, len(parsed.tasks))
 	copy(tasks, parsed.tasks)
 	if parsed.bodyEnvSet {
-		body := environment.Get(strings.TrimSpace(parsed.fromBodyEnv))
+		envName := strings.TrimSpace(parsed.fromBodyEnv)
+		body, set := environment(envName)
+		if !set {
+			_, _ = fmt.Fprintf(stderr, "close: --from-body-env: %s is not set\n", envName)
+			return 2
+		}
 		tasks = append(tasks, tools.ParseClosingTaskRefs(body)...)
 	} else if parsed.bodyFileSet {
 		body, err := readCloseBodyFile(parsed.fromBodyFile)

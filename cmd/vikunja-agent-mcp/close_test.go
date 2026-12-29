@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -169,6 +170,8 @@ func TestCloseHelpAndExitTwoCases(t *testing.T) {
 		{name: "blank_actor", args: []string{"--pr", "example/repo#1", "--task", "DEMO-1", "--actor", " "}, want: "--actor must not be blank"},
 		{name: "blank_task", args: []string{"--pr", "example/repo#1", "--task", " "}, want: "must not be blank"},
 		{name: "both_body_sources", args: []string{"--pr", "example/repo#1", "--from-body-env", "PR_BODY", "--from-body-file", bodyFile}, want: "cannot be used together"},
+		{name: "unset_body_env", args: []string{"--pr", "example/repo#1", "--from-body-env", "MISSING_BODY"}, want: "close: --from-body-env: MISSING_BODY is not set"},
+		{name: "unset_body_env_trimmed", args: []string{"--pr", "example/repo#1", "--from-body-env", " MISSING_BODY "}, want: "close: --from-body-env: MISSING_BODY is not set"},
 		{name: "missing_body_file", args: []string{"--pr", "example/repo#1", "--from-body-file", missingFile}, want: "--from-body-file:"},
 		{name: "oversized_body_file", args: []string{"--pr", "example/repo#1", "--from-body-file", oversized}, want: "exceeds 256 KiB"},
 		{name: "read_only_mode", args: []string{"--pr", "example/repo#1", "--task", "DEMO-1"}, env: map[string]string{"VIKUNJA_MCP_READ_ONLY": "true", "VIKUNJA_TOKEN": "ci-demo-token"}, want: "VIKUNJA_MCP_READ_ONLY"},
@@ -265,15 +268,68 @@ func TestCloseSourcesOutputsAndIdempotency(t *testing.T) {
 		}
 	})
 
-	t.Run("empty_body_exits_zero_without_calls", func(t *testing.T) {
+	t.Run("unset_body_env_exits_two_without_calls", func(t *testing.T) {
+		var hits atomic.Int64
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			hits.Add(1)
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		defer srv.Close()
+
+		var stdout, stderr strings.Builder
+		code := runClose(t.Context(), []string{"--pr", "example/repo#11", "--from-body-env", "MISSING_BODY", "--json"}, from(map[string]string{
+			"VIKUNJA_URL":   srv.URL,
+			"VIKUNJA_TOKEN": "ci-demo-token",
+		}), &stdout, &stderr)
+		if code != 2 || stdout.Len() != 0 || stderr.String() != "close: --from-body-env: MISSING_BODY is not set\n" {
+			t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		}
+		if got := hits.Load(); got != 0 {
+			t.Errorf("expected 0 HTTP calls for unset env var, got %d", got)
+		}
+	})
+
+	t.Run("set_empty_body_env_exits_zero_without_calls", func(t *testing.T) {
+		var hits atomic.Int64
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			hits.Add(1)
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		defer srv.Close()
+
 		var stdout, stderr strings.Builder
 		code := runClose(t.Context(), []string{"--pr", "example/repo#11", "--from-body-env", "EMPTY_BODY", "--json"}, from(map[string]string{
-			"VIKUNJA_URL":   "http://127.0.0.1:1",
+			"VIKUNJA_URL":   srv.URL,
+			"VIKUNJA_TOKEN": "ci-demo-token",
+			"EMPTY_BODY":    "",
+		}), &stdout, &stderr)
+		if code != 0 || stderr.Len() != 0 || !strings.Contains(stdout.String(), `"ok":true`) || !strings.Contains(stdout.String(), `"no closing task references found"`) {
+			t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		}
+		if got := hits.Load(); got != 0 {
+			t.Errorf("expected 0 HTTP calls for empty env var, got %d", got)
+		}
+	})
+
+	t.Run("empty_body_exits_zero_without_calls", func(t *testing.T) {
+		var hits atomic.Int64
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			hits.Add(1)
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		defer srv.Close()
+
+		var stdout, stderr strings.Builder
+		code := runClose(t.Context(), []string{"--pr", "example/repo#11", "--from-body-env", "EMPTY_BODY", "--json"}, from(map[string]string{
+			"VIKUNJA_URL":   srv.URL,
 			"VIKUNJA_TOKEN": "ci-demo-token",
 			"EMPTY_BODY":    "No closing refs here, just #12 and CVE-2026-1234",
 		}), &stdout, &stderr)
-		if code != 0 || stderr.Len() != 0 || !strings.Contains(stdout.String(), `"no closing task references found"`) {
+		if code != 0 || stderr.Len() != 0 || !strings.Contains(stdout.String(), `"ok":true`) || !strings.Contains(stdout.String(), `"no closing task references found"`) {
 			t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		}
+		if got := hits.Load(); got != 0 {
+			t.Errorf("expected 0 HTTP calls for body with no refs, got %d", got)
 		}
 	})
 
