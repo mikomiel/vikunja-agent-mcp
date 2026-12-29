@@ -182,6 +182,9 @@ func TestPolicy(t *testing.T) {
 		{"a review lane matching in_progress punctuation", "[lanes]\nin_progress = 'In Progress'\n[closing]\nreview_lane = 'in-progress'", "closing.review_lane and lanes.in_progress must not match the same lane"},
 		{"a review lane matching a severity name", "[closing]\nreview_lane = 'p-1'", "closing.review_lane and severities.P1 must not match the same lane"},
 		{"a review lane matching a severity lane", "[severities.P1]\npriority = 3\nlane = 'Urgent Bugs'\n[closing]\nreview_lane = 'urgent-bugs'", "closing.review_lane and severities.P1.lane must not match the same lane"},
+		{"empty attribution table", "[attribution]", ""},
+		{"enabled attribution", "[attribution]\nenabled = true", ""},
+		{"unknown attribution key", "[attribution]\nformat = 'short'", "unknown key in the config file: attribution.format"},
 	} {
 		t.Run(one.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.toml")
@@ -211,9 +214,15 @@ func TestPolicy(t *testing.T) {
 			if one.name == "valid closing rules" && (!policy.Closing.RequireEvidence || !policy.Closing.RequireChecklist || policy.Closing.ReviewLane != "Review") {
 				t.Errorf("got closing=%+v", policy.Closing)
 			}
+			if one.name == "empty attribution table" && policy.Attribution.Enabled {
+				t.Errorf("got attribution=%+v, want disabled", policy.Attribution)
+			}
+			if one.name == "enabled attribution" && !policy.Attribution.Enabled {
+				t.Errorf("got attribution=%+v, want enabled", policy.Attribution)
+			}
 		})
 	}
-	if policy, err := config.LoadPolicy(""); err != nil || policy.Severities["P0"].Priority != 4 || policy.Labels.Waiting != "needs-answer" || policy.Closing != (config.Closing{}) {
+	if policy, err := config.LoadPolicy(""); err != nil || policy.Severities["P0"].Priority != 4 || policy.Labels.Waiting != "needs-answer" || policy.Closing != (config.Closing{}) || policy.Attribution != (config.Attribution{}) {
 		t.Errorf("without a file: got %+v and %v", policy, err)
 	}
 }

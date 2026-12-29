@@ -26,6 +26,7 @@ type Policy struct {
 	Lanes        Lanes               `toml:"lanes"`
 	Claims       Claims              `toml:"claims"`
 	Closing      Closing             `toml:"closing"`
+	Attribution  Attribution         `toml:"attribution"`
 	PullRequests PullRequests        `toml:"pull_requests"`
 	Severities   map[string]Severity `toml:"severities"`
 	Actors       map[string]Actor    `toml:"actors"`
@@ -68,6 +69,13 @@ type Closing struct {
 	// ReviewLane moves completed tasks and resolved bugs into this lane instead of setting done,
 	// and refuses direct moves into the closing lane.
 	ReviewLane string `toml:"review_lane"`
+}
+
+// Attribution controls whether new comments and task descriptions include one line naming the actor.
+// It is off by default.
+type Attribution struct {
+	// Enabled appends "Actor: <name>" to new comments (not claims or releases) and new task descriptions.
+	Enabled bool `toml:"enabled"`
 }
 
 type Severity struct {

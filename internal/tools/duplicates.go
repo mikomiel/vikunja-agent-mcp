@@ -18,6 +18,7 @@ import (
 
 	"github.com/mikomiel/vikunja-agent-mcp/internal/args"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/board"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/richtext"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/search"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
 )
@@ -170,6 +171,7 @@ func (p *plainText) UnmarshalJSON(raw []byte) error {
 	if err := json.Unmarshal(raw, &document); err != nil {
 		return err
 	}
+	document = richtext.StripActor(document)
 	var text strings.Builder
 	for reader := html.NewTokenizer(strings.NewReader(document)); text.Len() < maxText; {
 		kind := reader.Next()

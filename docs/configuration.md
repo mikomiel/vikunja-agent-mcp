@@ -177,6 +177,25 @@ How each rule applies across the four tools that can close a task:
 
 `[closing]` applies to closing existing tasks; creating a task directly in `lane="Done"` is not covered by `[closing]`. It guides an agent and is not a security limit: anyone with the API token can call Vikunja's API directly, and the server cannot verify that evidence text is true.
 
+### Actor attribution
+
+The optional `[attribution]` table adds one concise line naming the actor to new comments and task descriptions. It is off by default so shared-board output stays unchanged unless configured.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `false` | Append `<p>Actor: name</p>` to new comments and task descriptions |
+
+When `enabled = true`:
+
+- The name is the actor key (`[actors.<name>]`, `VIKUNJA_USERNAME`, or `me` when neither is set), not the Vikunja `username` of the token. Two actors sharing one bot account remain distinguishable even when they use the same bot username.
+- New comments get the line as a final paragraph: ordinary `vikunja_comment` calls, `kind=handoff`, `kind=question` (leaving `<mention-user>` intact), completion comments from `vikunja_complete_task`, resolution and reopen comments from `vikunja_resolve_bug`, and move comments from `vikunja_move_task`.
+- New task descriptions get the line on `vikunja_create_task` (when a description or checklist is given), `vikunja_file_bug`, and `vikunja_update_task` when the previous description had no attribution line. Empty comments and empty or omitted descriptions stay empty.
+- Re-editing a description with `vikunja_update_task` never adds a second line: if the new text already contains a top-level `Actor: ...` paragraph, it is kept as written; otherwise, if the previous description already had one, that earlier line is preserved even when a different actor edits the task.
+- Claim and release comments written by `vikunja_claim_task` never get the line, because their parser requires the exact record form (and claims already name `worker`). `vikunja_check_item` only toggles a checkbox and leaves the attribution line untouched.
+- `vikunja_find_duplicates` and the `possible_duplicates` hints of `vikunja_file_bug` strip top-level `Actor: ...` paragraphs from stored descriptions before matching so actor names never skew similarity scores.
+
+`[attribution]` is for readability on shared bot accounts, not a security or audit boundary: anyone with the API token can write arbitrary text or edit the line directly.
+
 ## Private certificate authority
 
 When the certificate of Vikunja comes from an authority of your own, such as the local one of Caddy or mkcert, set `VIKUNJA_CA_FILE` to a PEM file with the certificate of that authority. The file can hold several certificates, at most 1 MiB. They count in addition to the authorities that the host trusts. The server does not start when the file cannot be read, is too large or holds no certificate. The check of certificates cannot be turned off.
@@ -231,6 +250,9 @@ quiet_after = "24h"  # see "Taking over a task"
 require_evidence = false   # see "Closing rules"
 require_checklist = false
 # review_lane = "Review"
+
+[attribution]
+enabled = false  # see "Actor attribution"
 
 [pull_requests]
 repositories = ["example/demo"]  # empty allows any repository

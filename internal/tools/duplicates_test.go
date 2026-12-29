@@ -48,13 +48,62 @@ func TestPlainText(t *testing.T) {
 	for document, want := range map[string]string{
 		`"<p>Row &amp; column</p><img src=\"http://x.test/a.png\"><p>lost</p>"`: " Row & column   lost ",
 		`"<p>Import<strong>er</strong> <em>cra</em>shes</p><p>on<br>start</p>"`: " Importer crashes  on start ",
-		`""`:                                    "",
-		`"` + strings.Repeat("ab ", 5000) + `"`: strings.Repeat("ab ", 5000)[:maxText],
+		`"<p>Importer crashes</p><p>Actor: alex</p>"`:                           " Importer crashes ",
+		`"<p>Importer crashes</p><p><em>Actor: sam</em></p>"`:                   " Importer crashes ",
+		`"<p>Body</p><blockquote><p>Actor: alex</p></blockquote>"`:              " Body   Actor: alex  ",
+		`"<p>Body</p><pre><code>Actor: alex</code></pre>"`:                      " Body  Actor: alex ",
+		`"<p>Seen by Actor: alex</p>"`:                                          " Seen by Actor: alex ",
+		`""`:                                                                    "",
+		`"` + strings.Repeat("ab ", 5000) + `"`:                                 strings.Repeat("ab ", 5000)[:maxText],
 	} {
 		var got plainText
 		if err := json.Unmarshal([]byte(document), &got); err != nil || string(got) != want {
 			t.Errorf("got %.40q and %v, want %.40q", got, err, want)
 		}
+	}
+}
+
+func TestDuplicatesIgnoreActorAttributionLine(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		list := `{"items":[%s],"page":1,"per_page":50,"total":%d,"total_pages":1}`
+		switch path := r.URL.Path; {
+		case strings.HasSuffix(path, "/views"):
+			fmt.Fprintf(w, list, `{"id":9,"view_kind":"kanban"}`, 1)
+		case strings.HasSuffix(path, "/buckets/tasks"):
+			fmt.Fprint(w, `{"items":[{"id":1,"title":"To-Do"}]}`)
+		case strings.HasSuffix(path, "/labels"):
+			fmt.Fprintf(w, list, `{"id":5,"title":"bug"}`, 1)
+		case strings.HasSuffix(path, "/tasks"):
+			fmt.Fprintf(w, list,
+				`{"id":1,"identifier":"DEMO-1","title":"backup: starts late","description":"<p>Clock drifts overnight.</p><p>Actor: alex</p>"},`+
+					`{"id":2,"identifier":"DEMO-2","title":"menu: too narrow","description":"<p>Long names get clipped.</p><p>Actor: alex</p>"}`,
+				2)
+		default:
+			fmt.Fprint(w, `{"id":3,"title":"Demo","identifier":"DEMO"}`)
+		}
+	}))
+	defer upstream.Close()
+	policy, err := config.LoadPolicy("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := &board.Session{
+		Call:   vikunja.NewClient(upstream.URL, 5*time.Second, nil).Call(vikunja.Token{}),
+		Policy: policy,
+		Log:    slog.New(slog.DiscardHandler),
+	}
+	project, actorQuery := args.Ref("3"), "alex"
+	got, err := runFindDuplicates(t.Context(), session, findDuplicatesArgs{Title: &actorQuery, Project: &project, MaxPairs: 30})
+	if err != nil || got.Status != "no_candidates" || len(got.Candidates) != 0 {
+		t.Errorf("title search for actor name: got %+v and %v, want no_candidates", got, err)
+	}
+	pairs, err := runFindDuplicates(t.Context(), session, findDuplicatesArgs{Project: &project, MaxPairs: 30})
+	if err != nil || pairs.Status != "no_candidates" || len(pairs.Pairs) != 0 {
+		t.Errorf("pairs search with shared actor line: got %+v and %v, want no_candidates", pairs, err)
+	}
+	hints := possibleDuplicates(t.Context(), session, 3, "alex")
+	if hints.Status != "no_candidates" || len(hints.Candidates) != 0 {
+		t.Errorf("file_bug hints for actor name: got %+v, want no_candidates", hints)
 	}
 }
 
