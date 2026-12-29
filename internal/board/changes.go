@@ -392,6 +392,17 @@ func (s *Session) person(ctx context.Context, projectID int64, name string, know
 			}
 		}
 	}
+	// Vikunja's users/search omits bots, so a bot can miss its own account. Only ask GET /user
+	// after search succeeded, which proves this account can see the project.
+	if has(name) < 0 {
+		me, err := s.self(ctx)
+		if err != nil {
+			return none, err
+		}
+		if me.ID != 0 && me.Username != "" && has(me.Username) < 0 {
+			seen = append(seen, me)
+		}
+	}
 	meant := s.Actors.Usernames(name, Usernames(seen))
 	if len(meant) > 1 {
 		return none, Fail(Ambiguous, "%q can mean several accounts: %s. Give the username as it is written",
