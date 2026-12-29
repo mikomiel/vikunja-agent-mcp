@@ -22,7 +22,10 @@ import (
 	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
 )
 
-const name = "vikunja-agent-mcp"
+const (
+	name                 = "vikunja-agent-mcp"
+	configurationDocsURL = "https://github.com/mikomiel/vikunja-agent-mcp/blob/main/docs/configuration.md"
+)
 
 // exitError carries a non-zero exit code for a subcommand that has already
 // written its diagnostic message to stderr.
@@ -110,6 +113,7 @@ func run(ctx context.Context, arguments []string, environment config.Environment
 		}
 		fmt.Fprintln(stderr, "\nOptions:")
 		flags.PrintDefaults()
+		fmt.Fprintf(stderr, "\nSettings are configured via environment variables:\n  %s\n", configurationDocsURL)
 	}
 	showVersion := flags.Bool("version", false, "print the version and stop")
 	if err := flags.Parse(arguments); errors.Is(err, flag.ErrHelp) {
