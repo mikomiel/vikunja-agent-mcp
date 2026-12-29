@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -116,9 +117,9 @@ func containerInspectJSON(imageID, authHostFile string, envEntries []string) []b
 		"Config": {"Env": [%s]},
 		"Mounts": [
 			{"Type": "bind", "Source": %q, "Destination": "/run/secrets/vikunja_mcp_auth_token"},
-			{"Type": "bind", "Source": "/etc/vikunja-agent-mcp/vikunja_token", "Destination": "/run/secrets/vikunja_token"}
+			{"Type": "bind", "Source": %q, "Destination": "/run/secrets/vikunja_token"}
 		]
-	}]`, imageID, strings.Join(quoted, ","), authHostFile))
+	}]`, imageID, strings.Join(quoted, ","), authHostFile, filepath.Join(filepath.Dir(authHostFile), "vikunja_token")))
 }
 
 func writeDemoAuthFile(t *testing.T, content string) string {
@@ -1008,52 +1009,90 @@ func TestNestedBindMountAndRelativeBindPath(t *testing.T) {
 		t.Fatalf("doctor with nested bind mounts failed: %v\n%s", err, stdout.String())
 	}
 
-	t.Run("relative bind mount path rejected during check-config", func(t *testing.T) {
-		authFile := writeDemoAuthFile(t, demoAuthTok)
-		relJSON := fmt.Sprintf(`[{
-			"Id": "container-rel",
-			"Image": %q,
-			"Config": {"Env": ["VIKUNJA_MCP_AUTH_TOKEN_FILE=/run/secrets/auth_token"]},
-			"Mounts": [
-				{"Type": "bind", "Source": %q, "Destination": "/run/secrets/auth_token"},
-				{"Type": "bind", "Source": "relative/path", "Destination": "/etc/vikunja/board.toml"}
-			]
-		}]`, oldImageID, authFile)
-		relRunner := &fakeRunner{handler: func(spec updater.CommandSpec) (updater.CommandResult, error) {
-			switch spec.Name {
-			case "gh":
-				return updater.CommandResult{Stdout: attestationJSON(updater.ImageRepository, newDigestHex)}, nil
-			case "podman":
-				switch spec.Args[0] {
-				case "image":
-					if spec.Args[len(spec.Args)-1] == updater.CurrentTag {
-						return updater.CommandResult{Stdout: imageInspectJSON(oldImageID, "1.2.3")}, nil
+	type badBindCase struct {
+		name    string
+		source  string
+		wantErr string
+	}
+	badBindCases := []badBindCase{
+		{
+			name:    "relative bind mount path rejected during check-config",
+			source:  "relative/path",
+			wantErr: "host mount path must be absolute",
+		},
+		{
+			name:    "host bind mount path with colon rejected during check-config",
+			source:  filepath.Join(t.TempDir(), "bad:mount"),
+			wantErr: "host mount path must not contain ':'",
+		},
+	}
+	if runtime.GOOS == "windows" {
+		badBindCases = append(badBindCases,
+			badBindCase{
+				name:    "extended device path with colon rejected during check-config",
+				source:  `\\?\C:\foo`,
+				wantErr: "host mount path must not contain ':'",
+			},
+			badBindCase{
+				name:    "UNC path with colon rejected during check-config",
+				source:  `\\server\share:rw`,
+				wantErr: "host mount path must not contain ':'",
+			},
+			badBindCase{
+				name:    "non-letter drive prefix rejected during check-config",
+				source:  `::\foo`,
+				wantErr: "host mount path must not contain ':'",
+			},
+		)
+	}
+	for _, tc := range badBindCases {
+		t.Run(tc.name, func(t *testing.T) {
+			authFile := writeDemoAuthFile(t, demoAuthTok)
+			badJSON := fmt.Sprintf(`[{
+				"Id": "container-bad-bind",
+				"Image": %q,
+				"Config": {"Env": ["VIKUNJA_MCP_AUTH_TOKEN_FILE=/run/secrets/auth_token"]},
+				"Mounts": [
+					{"Type": "bind", "Source": %q, "Destination": "/run/secrets/auth_token"},
+					{"Type": "bind", "Source": %q, "Destination": "/etc/vikunja/board.toml"}
+				]
+			}]`, oldImageID, authFile, tc.source)
+			badRunner := &fakeRunner{handler: func(spec updater.CommandSpec) (updater.CommandResult, error) {
+				switch spec.Name {
+				case "gh":
+					return updater.CommandResult{Stdout: attestationJSON(updater.ImageRepository, newDigestHex)}, nil
+				case "podman":
+					switch spec.Args[0] {
+					case "image":
+						if spec.Args[len(spec.Args)-1] == updater.CurrentTag {
+							return updater.CommandResult{Stdout: imageInspectJSON(oldImageID, "1.2.3")}, nil
+						}
+						return updater.CommandResult{Stdout: imageInspectJSON(newImageID, "1.3.0")}, nil
+					case "container":
+						return updater.CommandResult{Stdout: []byte(badJSON)}, nil
+					case "pull":
+						return updater.CommandResult{}, nil
 					}
-					return updater.CommandResult{Stdout: imageInspectJSON(newImageID, "1.3.0")}, nil
-				case "container":
-					return updater.CommandResult{Stdout: []byte(relJSON)}, nil
-				case "pull":
-					return updater.CommandResult{}, nil
 				}
+				return updater.CommandResult{}, fmt.Errorf("unexpected call: %s %v", spec.Name, spec.Args)
+			}}
+			var out, errBuf bytes.Buffer
+			err := updater.Run(context.Background(), []string{"upgrade", "1.3.0"}, updater.Config{
+				Stdin:        strings.NewReader("y\n"),
+				Stdout:       &out,
+				Stderr:       &errBuf,
+				IsTTY:        func() bool { return true },
+				Runner:       badRunner,
+				PollInterval: 5 * time.Millisecond,
+			})
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("expected error containing %q, got %v", tc.wantErr, err)
 			}
-			return updater.CommandResult{}, fmt.Errorf("unexpected call: %s %v", spec.Name, spec.Args)
-		}}
-		var out, errBuf bytes.Buffer
-		err := updater.Run(context.Background(), []string{"upgrade", "1.3.0"}, updater.Config{
-			Stdin:        strings.NewReader("y\n"),
-			Stdout:       &out,
-			Stderr:       &errBuf,
-			IsTTY:        func() bool { return true },
-			Runner:       relRunner,
-			PollInterval: 5 * time.Millisecond,
+			if badRunner.hasCallPrefix("podman", "run") || badRunner.hasCallPrefix("podman", "tag") {
+				t.Fatalf("expected abort before podman run/tag: %v", badRunner.snapshot())
+			}
 		})
-		if err == nil || !strings.Contains(err.Error(), "host mount path must be absolute") {
-			t.Fatalf("expected absolute host mount path error, got %v", err)
-		}
-		if relRunner.hasCallPrefix("podman", "run") || relRunner.hasCallPrefix("podman", "tag") {
-			t.Fatalf("expected abort before podman run/tag: %v", relRunner.snapshot())
-		}
-	})
+	}
 }
 
 func TestDoctorReadOnly(t *testing.T) {

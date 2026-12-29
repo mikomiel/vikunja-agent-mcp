@@ -331,15 +331,29 @@ func checkCandidateConfig(
 }
 
 func validateBindPath(p string, containerPath bool) error {
-	if p == "" || strings.HasPrefix(p, "-") || strings.ContainsAny(p, ":\r\n\x00") {
-		return errors.New("path is empty, starts with '-', or contains ':', NUL, or newline")
+	if p == "" || strings.HasPrefix(p, "-") || strings.ContainsAny(p, "\r\n\x00") {
+		return errors.New("path is empty, starts with '-', or contains NUL or newline")
 	}
 	if containerPath {
 		if !path.IsAbs(p) {
 			return errors.New("container mount path must be absolute")
 		}
-	} else if !filepath.IsAbs(p) {
+		if strings.Contains(p, ":") {
+			return errors.New("container mount path must not contain ':'")
+		}
+		return nil
+	}
+	if !filepath.IsAbs(p) {
 		return errors.New("host mount path must be absolute")
+	}
+	vol := filepath.VolumeName(p)
+	rest := p
+	if len(vol) == 2 && vol[1] == ':' &&
+		((vol[0] >= 'A' && vol[0] <= 'Z') || (vol[0] >= 'a' && vol[0] <= 'z')) {
+		rest = p[2:]
+	}
+	if strings.Contains(rest, ":") {
+		return errors.New("host mount path must not contain ':'")
 	}
 	return nil
 }
