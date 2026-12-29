@@ -272,12 +272,12 @@ func without(token Token, content []byte) []byte {
 func refusal(route Route, response *http.Response, content []byte) *Error {
 	status := response.StatusCode
 	if status < 400 {
-		return &Error{Kind: Redirect, Status: status, Location: response.Header.Get("Location"), Message: fmt.Sprintf(
+		return &Error{Kind: Redirect, Status: status, Route: route, Location: response.Header.Get("Location"), Message: fmt.Sprintf(
 			"Vikunja answered %s with a redirect (HTTP %d), which this server does not follow. "+
 				"Set VIKUNJA_URL to the final address", route, status)}
 	}
 	number, text := problem(content)
-	failed := &Error{Kind: Refused, Status: status, Number: number, Message: fmt.Sprintf(
+	failed := &Error{Kind: Refused, Status: status, Number: number, Route: route, Message: fmt.Sprintf(
 		"Vikunja %s failed (HTTP %d): %s", route, status, text)}
 	if status == http.StatusTooManyRequests {
 		// The header can also hold a date, or nothing.

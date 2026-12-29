@@ -61,6 +61,13 @@ func subcommands() []subcommand {
 				})
 			},
 		},
+		{
+			name:    "close",
+			summary: "close tasks referenced by a merged pull request from CI",
+			run: func(ctx context.Context, args []string, environment config.Environment, stdout, stderr io.Writer) int {
+				return runClose(ctx, args, environment, stdout, stderr)
+			},
+		},
 	}
 }
 

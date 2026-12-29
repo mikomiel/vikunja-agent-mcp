@@ -68,7 +68,7 @@ func TestRootHelpListsSubcommands(t *testing.T) {
 				t.Errorf("help wrote %q to stdout", stdout.String())
 			}
 			help := stderr.String()
-			for _, want := range []string{"check-config", "check-update", "-version"} {
+			for _, want := range []string{"check-config", "check-update", "close", "-version"} {
 				if !strings.Contains(help, want) {
 					t.Errorf("help missing %q: %s", want, help)
 				}
