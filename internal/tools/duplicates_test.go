@@ -300,6 +300,99 @@ func TestHangingViewsDoNotHideTheBugs(t *testing.T) {
 	}
 }
 
+func TestFindDuplicatesCompact(t *testing.T) {
+	items := make([]string, 12)
+	for i := range items {
+		items[i] = fmt.Sprintf(`{"id":%d,"identifier":"DEMO-%d","title":"importer: fails on batch %d"}`, i+1, i+1, i+1)
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch path := r.URL.Path; {
+		case strings.HasSuffix(path, "/views"):
+			fmt.Fprint(w, `{"items":[{"id":8,"view_kind":"kanban"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+		case strings.HasSuffix(path, "/labels"):
+			fmt.Fprint(w, `{"items":[{"id":5,"title":"bug"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+		case strings.HasSuffix(path, "/tasks"):
+			fmt.Fprintf(w, `{"items":[%s],"page":1,"per_page":50,"total":%d,"total_pages":1}`, strings.Join(items, ","), len(items))
+		default:
+			fmt.Fprint(w, `{"id":3,"title":"Demo","identifier":"DEMO"}`)
+		}
+	}))
+	t.Cleanup(upstream.Close)
+	policy, err := config.LoadPolicy("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := &board.Session{
+		Call:   vikunja.NewClient(upstream.URL, 5*time.Second, nil).Call(vikunja.Token{}),
+		Policy: policy,
+		Log:    slog.New(slog.DiscardHandler),
+	}
+	project := args.Ref("3")
+	title := "importer fails on batch"
+
+	for _, tc := range []struct {
+		name           string
+		title          *string
+		maxPairs       args.Int
+		compact        args.Bool
+		wantCandidates int
+		wantPairs      int
+		wantNextOffset int
+	}{
+		{"title full", &title, 30, false, 10, 0, 0},
+		{"title compact", &title, 30, true, 5, 0, 0},
+		{"pairs full default", nil, 30, false, 0, 30, 0},
+		{"pairs compact default", nil, 30, true, 0, 10, 10},
+		{"pairs compact smaller max_pairs", nil, 4, true, 0, 4, 4},
+		{"pairs compact large max_pairs", nil, 60, true, 0, 10, 10},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := runFindDuplicates(t.Context(), session, findDuplicatesArgs{
+				Title:    tc.title,
+				Project:  &project,
+				MaxPairs: tc.maxPairs,
+				Compact:  tc.compact,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Status != "ok" || len(got.Candidates) != tc.wantCandidates || len(got.Pairs) != tc.wantPairs || got.NextOffset != tc.wantNextOffset {
+				t.Errorf("got status=%s candidates=%d pairs=%d next_offset=%d, want candidates=%d pairs=%d next_offset=%d",
+					got.Status, len(got.Candidates), len(got.Pairs), got.NextOffset, tc.wantCandidates, tc.wantPairs, tc.wantNextOffset)
+			}
+		})
+	}
+
+	fullTitle, err := runFindDuplicates(t.Context(), session, findDuplicatesArgs{Title: &title, Project: &project, MaxPairs: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	compactTitle, err := runFindDuplicates(t.Context(), session, findDuplicatesArgs{Title: &title, Project: &project, MaxPairs: 30, Compact: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ftb, _ := json.Marshal(fullTitle)
+	ctb, _ := json.Marshal(compactTitle)
+	if len(ctb) >= len(ftb) {
+		t.Errorf("title mode: compact (%d B) not smaller than full (%d B)", len(ctb), len(ftb))
+	}
+
+	fullPairs, err := runFindDuplicates(t.Context(), session, findDuplicatesArgs{Project: &project, MaxPairs: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	compactPairsRes, err := runFindDuplicates(t.Context(), session, findDuplicatesArgs{Project: &project, MaxPairs: 30, Compact: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fpb, _ := json.Marshal(fullPairs)
+	cpb, _ := json.Marshal(compactPairsRes)
+	if len(cpb) >= len(fpb) {
+		t.Errorf("pairs mode: compact (%d B) not smaller than full (%d B)", len(cpb), len(fpb))
+	}
+	t.Logf("vikunja_find_duplicates bytes: title full=%d compact=%d; pairs full=%d compact=%d", len(ftb), len(ctb), len(fpb), len(cpb))
+}
+
 // syntheticBugs returns bugs with descriptions of about 250 words.
 func syntheticBugs(count int) []openBug {
 	bugs := make([]openBug, count)

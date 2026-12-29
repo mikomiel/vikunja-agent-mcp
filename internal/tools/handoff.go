@@ -142,7 +142,7 @@ func permissionMissing(err error) bool {
 
 // summarize counts the comments and finds the newest handoff and the present claim. The task brought the oldest ones, so for
 // a longer history, or when none came with it, one more request reads the newest ones.
-func summarize(ctx context.Context, s *board.Session, task vikunja.Task, unread error) commentSummary {
+func summarize(ctx context.Context, s *board.Session, task vikunja.Task, unread error, compact bool) commentSummary {
 	if permissionMissing(unread) {
 		return commentSummary{Partial: true, Unread: unreadReason(unread)}
 	}
@@ -181,7 +181,11 @@ func summarize(ctx context.Context, s *board.Session, task vikunja.Task, unread 
 		}
 		shown, newer := showComment(one), len(rows)-1-i
 		result.Newer = &newer
-		capped, cut := cutRunes(shown.Comment, maxHandoff)
+		handoffLimit := maxHandoff
+		if compact {
+			handoffLimit = compactTextRunes
+		}
+		capped, cut := cutRunes(shown.Comment, handoffLimit)
 		result.Handoff = &handoff{ID: shown.ID, Author: shown.Author, Created: shown.Created, Text: capped, Truncated: cut}
 		break
 	}

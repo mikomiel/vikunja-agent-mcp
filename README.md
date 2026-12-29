@@ -173,6 +173,8 @@ When a task needs a decision from a person, an agent calls `vikunja_comment` wit
 
 Set `VIKUNJA_MCP_READ_ONLY=true` to expose only the board-reading tools to a review or triage agent, and give it a [token that can only read](docs/configuration.md#token-permissions). It cannot be combined with `VIKUNJA_MCP_ADMIN_TOOLS`.
 
+`vikunja_get_task`, `vikunja_list_comments`, and `vikunja_find_duplicates` accept optional `compact: true` to return smaller responses by trimming redundant fields and capping text or list length.
+
 ## Documentation
 
 - [Client configuration](docs/clients.md): Claude Code, Claude Desktop, Cursor, VS Code, Codex CLI, other stdio clients, and the skill for agents

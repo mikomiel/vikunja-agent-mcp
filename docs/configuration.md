@@ -570,6 +570,78 @@ Install a pinned, checksum-verified `vikunja-agent-mcp` release binary (or run t
 
 Use the same trust boundary: trigger on a post-merge push to the default branch (never on unmerged fork pull requests), read the merged pull/merge request number and body from the forge API, pass the reference and body strictly through environment variables or a file (never shell-interpolated), and store the least-privilege bot token in a protected CI secret available only on the default branch.
 
+### `doctor [--actor NAME] [--json]`
+
+```sh
+vikunja-agent-mcp doctor
+vikunja-agent-mcp doctor --actor NAME
+vikunja-agent-mcp doctor --json
+```
+
+Runs read-only diagnostics against Vikunja using only HTTP `GET` requests. It never writes to Vikunja. With `--actor NAME`, only that actor is checked (failing with exit `2` if unknown or blocked by `VIKUNJA_MCP_PINNED_ACTOR`). With `--json`, stdout receives a single deterministic JSON line with top-level keys `ok`, `url`, `mode`, `server`, `actors`, and `not_checked`.
+
+Checks performed:
+- Unauthenticated `GET /api/v1/info` reachability and minimum supported version (`2.8.0`). Non-semver builds (such as dev builds) emit an informational note rather than failing. Redirects, network errors, and timeouts mark the server unreachable and skip actor API calls (while still reporting missing or unreadable tokens). HTTP `4xx`/`5xx`, unreadable, or too-large `/api/v1/info` responses record a server error and still probe actor tokens for fuller diagnostics.
+- Per active actor: token presence and readability (`env` or `file`, including unusable token-file diagnostics per actor), `GET /api/v2/token/test` validity, and permission comparison for the active mode (`read_only`, `standard`, or `admin`). In `standard` mode, `projects.create` is reported as optional when held and never flagged as missing; in `read_only` mode it is flagged as unnecessary.
+- Account identity via `GET /api/v2/user` (`bot`, `regular`, or `unknown`, with `id`, `username`, and `owner_id` for bots).
+- Visible projects via `GET /api/v2/projects` (reporting truncation counts when more than 1,000 projects exist without a pin), `VIKUNJA_MCP_PINNED_PROJECT` resolution, and configured board `project` resolution.
+
+Not checked because verification would require writing to Vikunja (always listed in the report):
+- Per-project write vs read-only share rights.
+- Bot label edit/delete ownership.
+- Write-time board rules such as `labels.allowed` and `lanes.severity_needs_bug`.
+
+Token values, email addresses, and `user.Name` are never decoded into the account summary or printed. Loaded token values are scrubbed to `[token]` in reported errors, notes, and problem messages.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | All checks passed, or `-h`/`--help` was requested |
+| `1` | One or more connectivity, version, token, permission, project, or board problems were found, or output failed to write |
+| `2` | Invalid flags, unexpected arguments, invalid configuration, or unknown/mismatched `--actor` (diagnostic on stderr) |
+
+### `ready [--project REF] [--actor NAME] [--bugs-only]`
+
+```sh
+vikunja-agent-mcp ready --project Demo
+vikunja-agent-mcp ready --project Demo --bugs-only
+```
+
+Checks whether ready tasks or bugs exist using the same configuration loader (`VIKUNJA_URL`, `VIKUNJA_CA_FILE`, `VIKUNJA_MCP_CONFIG`, token files, actor and project pinning) and the exact same readiness rules as `vikunja_list_tasks` (`ready_only=true`) or, with `--bugs-only`, `vikunja_list_bugs` (`ready_only=true`). It only sends read-only `GET` requests, so the read-only token permissions under [Token permissions](#token-permissions) are sufficient. Tokens are never printed.
+
+Without `--bugs-only`, it resolves the project the same way as `vikunja_list_tasks` (`--project`, else `VIKUNJA_MCP_PINNED_PROJECT`). When neither names a project, it scans all visible projects without checking kanban lanes, even if `project` is set in `VIKUNJA_MCP_CONFIG`. With `--bugs-only`, it resolves the project the same way as `vikunja_list_bugs` (`--project`, else `project` from `VIKUNJA_MCP_CONFIG`, else `VIKUNJA_MCP_PINNED_PROJECT`, failing if none is set) and orders worst priority first.
+
+Because readiness matches the list tools, it excludes done items, `labels.waiting`, open `blocked` relations, `lanes.in_progress`, `lanes.blocking`, `labels.assessment` on bugs, and `labels.epic` (in task mode only; bugs that are also epics stay ready, matching `vikunja_list_bugs`). It does not fetch per-task comments or inspect claim grace windows outside `lanes.in_progress`.
+
+It writes one deterministic JSON line to stdout:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `count` | integer | Number of ready items seen |
+| `first` | object | First ready item in list order (`id`, `identifier`, `title`, `priority`, and optional `lane`); omitted when `count` is `0` |
+| `complete` | boolean | `true` only when every matching item was read cleanly without hitting the 1,000-item or 100 MiB response-size limit or seeing the list change mid-scan |
+| `truncated` | boolean | `true` whenever `complete` is `false` |
+| `scanned` | integer | Number of unique items inspected before finishing or failing |
+| `total` | integer | Highest total reported by Vikunja; omitted if a request failed before finishing |
+| `note` | string | Explains why the scan was incomplete; omitted when `complete` is `true` |
+
+When `complete` is `false` (for example above 1,000 items or 100 MiB, on a mid-scan count change, or on an API failure), stdout still reports any partial `count`, `first`, and `scanned` alongside `complete: false`, `truncated: true`, and a non-empty `note` (stating it cannot confirm nothing is ready when `count` is `0`, that readiness is incomplete and more ready items may exist when `count > 0`, or the read/setup error), and the process exits `1`.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Scan completed (`complete: true`), or `-h`/`--help` was requested |
+| `1` | Scan failed or was incomplete (`complete: false`), or failed to write output (diagnostic on stderr) |
+| `2` | Invalid flags, unexpected arguments, invalid configuration, invalid actor, or unusable token file (diagnostic on stderr) |
+
+Example cron or scheduler guard (starts work only when the check completed cleanly and `count > 0`):
+
+```sh
+if out=$(vikunja-agent-mcp ready --project Demo); then
+  if [ "$(printf '%s\n' "$out" | jq -r '.count')" -gt 0 ]; then
+    run-worker "$out"
+  fi
+fi
+```
+
 ## Older server
 
 If you used the older server with the same tool names, read the [migration notes](migration-notes.md).

@@ -125,6 +125,25 @@ func (a *Actors) names() string {
 // Ambiguous reports whether a call has to say which actor it serves.
 func (a *Actors) Ambiguous() bool { return a.pinned == "" && len(a.byName) > 1 }
 
+// Active returns the actors allowed by pinned (only that actor when pinned, otherwise all
+// configured actors) in deterministic sorted order by Name.
+func (a *Actors) Active() []Actor {
+	if a == nil {
+		return nil
+	}
+	if a.pinned != "" {
+		if actor, ok := a.byName[a.pinned]; ok {
+			return []Actor{actor}
+		}
+		return nil
+	}
+	actors := make([]Actor, 0, len(a.byName))
+	for _, name := range slices.Sorted(maps.Keys(a.byName)) {
+		actors = append(actors, a.byName[name])
+	}
+	return actors
+}
+
 // Choose returns the actor of one call: the pinned one, the requested one, or the only one.
 func (a *Actors) Choose(requested string) (Actor, error) {
 	if a.pinned != "" && requested != "" && requested != a.pinned {
