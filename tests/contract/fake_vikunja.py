@@ -863,12 +863,13 @@ class Vikunja:
 
     @route("POST", "/tasks/{task}/comments", "tasks_comments.create")
     def create_comment(self, user: Any, query: Any, body: Any, task: str) -> Any:
-        number = self.task(user, task, 1)["id"]
+        row = self.task(user, task, 1)
         need_text(body, "comment")
         now = self.now()
-        comment = {"id": self.new_id(), "task_id": number, "comment": body["comment"]}
+        comment = {"id": self.new_id(), "task_id": row["id"], "comment": body["comment"]}
         comment |= {"author": user, "created": now, "updated": now}
         self.comments[comment["id"]] = comment
+        row["updated"] = now
         return {key: value for key, value in comment.items() if key != "task_id"}
 
     @route("POST", "/tasks/{task}/relations", "tasks_relations.create")
@@ -906,8 +907,10 @@ class Vikunja:
     @route("PUT", "/tasks/{task}/assignees/bulk", "tasks_assignees.update_bulk")
     def set_assignees(self, user: Any, query: Any, body: Any, task: str) -> Any:
         row = self.task(user, task, 1)
-        row["assignees"] = {self.assignable(row, one["id"]) for one in body["assignees"] or []}
-        row["updated"] = self.now()
+        people = {self.assignable(row, one["id"]) for one in body["assignees"] or []}
+        if people - row["assignees"]:
+            row["updated"] = self.now()
+        row["assignees"] = people
         return body
 
     @route("POST", "/tasks/{task}/assignees", "tasks_assignees.create")
