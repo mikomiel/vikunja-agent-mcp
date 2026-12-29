@@ -324,6 +324,10 @@ func (r *reader) blocks(out []block, nodes iter.Seq[*html.Node]) []block {
 			avoid := byte(0)
 			if len(out) > 0 {
 				avoid = out[len(out)-1].marker
+			} else if len(r.lead) >= 2 && r.lead[len(r.lead)-1] == ' ' {
+				// Avoid the parent marker on the same line, or three empty
+				// nested items ("- - - ") read as a thematic break.
+				avoid = r.lead[len(r.lead)-2]
 			}
 			items := c.ChildNodes()
 			if c.Data == "li" {
