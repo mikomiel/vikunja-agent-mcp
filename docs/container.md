@@ -202,7 +202,15 @@ The sample unit is [`examples/systemd/vikunja-agent-mcp.container`](../examples/
 
 ### Automated helper (`vikunja-agent-mcp-updater`)
 
-The standalone CLI `cmd/vikunja-agent-mcp-updater` wraps these steps with mandatory pinned `gh attestation verify`, interactive terminal confirmation, pre-restart `check-config` inside the candidate image, automatic rollback on restart or readiness failure, and read-only diagnostics:
+The standalone CLI `cmd/vikunja-agent-mcp-updater` wraps these steps with mandatory pinned `gh attestation verify`, interactive terminal confirmation, pre-restart `check-config` inside the candidate image, automatic rollback on restart or readiness failure, and read-only diagnostics.
+
+Install it with Go 1.27.5 or later using a pinned release tag `vX.Y.Z` (never `@latest`):
+
+```sh
+go install github.com/mikomiel/vikunja-agent-mcp/cmd/vikunja-agent-mcp-updater@vX.Y.Z
+```
+
+Run it with:
 
 ```sh
 vikunja-agent-mcp-updater doctor
