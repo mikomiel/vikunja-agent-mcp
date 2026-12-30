@@ -148,6 +148,21 @@ func TestSpellingsOfLoopback(t *testing.T) {
 	}
 }
 
+func TestClearTextWarning(t *testing.T) {
+	for address, warned := range map[string]bool{
+		"http://localhost:3456": false, "http://127.0.0.1": false, "http://[::1]:3456": false, // Loopback.
+		"http://vikunja:3456":        false,                                    // A single label.
+		"http://vikunja.example.com": true, "HTTP://vikunja.example.org": true, // A name with dots.
+		"http://192.0.2.10:3456": true, "http://[2001:db8::1]": true, // Another address.
+		"https://vikunja.example.com": false,
+	} {
+		settings, err := config.Load(from(map[string]string{"VIKUNJA_URL": address}))
+		if got := settings.ClearTextWarning(); err != nil || (got != "") != warned {
+			t.Errorf("%s: got %q and %v, want a warning: %t", address, got, err, warned)
+		}
+	}
+}
+
 func TestPolicy(t *testing.T) {
 	for _, one := range []struct {
 		name, file, err string

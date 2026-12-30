@@ -17,12 +17,6 @@ import (
 	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
 )
 
-const (
-	minVikunjaMajor = 2
-	minVikunjaMinor = 8
-	minVikunjaPatch = 0
-)
-
 var doctorSemverPattern = regexp.MustCompile(`^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$`)
 
 // DoctorOptions configures RunDoctor.
@@ -89,7 +83,9 @@ type DoctorProject struct {
 // opts.Actor when specified). It never writes to Vikunja and scrubs loaded tokens from diagnostic
 // strings.
 func RunDoctor(ctx context.Context, backend Backend, opts DoctorOptions) (DoctorReport, error) {
-	scrub := tokenScrubber(backend.Actors, backend.Settings)
+	hide := tokenScrubber(backend.Actors, backend.Settings)
+	// An error of Vikunja can say to run doctor, which the reader of this report has just done.
+	scrub := func(text string) string { return strings.ReplaceAll(hide(text), vikunja.DoctorHint, "") }
 
 	var actors []config.Actor
 	if opts.Actor != "" {
@@ -122,6 +118,9 @@ func RunDoctor(ctx context.Context, backend Backend, opts DoctorOptions) (Doctor
 	}
 
 	skipActorAPI := checkDoctorServer(ctx, backend.Client, &report.Server, scrub)
+	if warning := backend.Settings.ClearTextWarning(); warning != "" {
+		report.Server.Note = strings.TrimPrefix(report.Server.Note+"; "+warning, "; ")
+	}
 
 	log := backend.Log
 	if log == nil {
@@ -164,13 +163,13 @@ func checkDoctorServer(ctx context.Context, client *vikunja.Client, out *DoctorS
 	supported, ok := isSupportedVikunjaVersion(info.Version)
 	if !ok {
 		out.Note = scrub(fmt.Sprintf("could not parse Vikunja version %q as semver; minimum supported version is %d.%d.%d",
-			info.Version, minVikunjaMajor, minVikunjaMinor, minVikunjaPatch))
+			info.Version, vikunja.MinMajor, vikunja.MinMinor, vikunja.MinPatch))
 		return false
 	}
 	out.Supported = &supported
 	if !supported {
 		out.Error = scrub(fmt.Sprintf("Vikunja %s is older than the minimum supported version %d.%d.%d",
-			info.Version, minVikunjaMajor, minVikunjaMinor, minVikunjaPatch))
+			info.Version, vikunja.MinMajor, vikunja.MinMinor, vikunja.MinPatch))
 	}
 	return false
 }
@@ -187,9 +186,9 @@ func isSupportedVikunjaVersion(raw string) (supported, parsed bool) {
 		return false, false
 	}
 	coreCmp := cmp.Or(
-		cmp.Compare(major, minVikunjaMajor),
-		cmp.Compare(minor, minVikunjaMinor),
-		cmp.Compare(patch, minVikunjaPatch),
+		cmp.Compare(major, vikunja.MinMajor),
+		cmp.Compare(minor, vikunja.MinMinor),
+		cmp.Compare(patch, vikunja.MinPatch),
 	)
 	if coreCmp < 0 {
 		return false, true

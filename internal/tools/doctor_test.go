@@ -492,6 +492,34 @@ func TestRunDoctorServerStates(t *testing.T) {
 		}
 	})
 
+	t.Run("clear_text_address_is_a_note_only", func(t *testing.T) {
+		backend, _ := newDoctorBackend(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/v1/info":
+				fmt.Fprint(w, `{"version":"dev-build-abc"}`)
+			case "/api/v2/token/test":
+				fmt.Fprint(w, doctorWorkflowPerms)
+			case "/api/v2/user":
+				fmt.Fprint(w, `{"id":1,"username":"alex"}`)
+			case "/api/v2/projects":
+				fmt.Fprint(w, doctorProjectsJSON(`{"id":1,"title":"Demo","identifier":"DEMO"}`, 1))
+			default:
+				http.NotFound(w, r)
+			}
+		}, nil, "", map[string]string{"VIKUNJA_TOKEN": "synthetic-doctor-token-value"})
+		backend.Settings.URL = "http://vikunja.example.com" // The client still asks the fake.
+
+		report, err := tools.RunDoctor(t.Context(), backend, tools.DoctorOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		note := report.Server.Note
+		if !report.OK || !strings.Contains(note, "as semver") || !strings.Contains(note, "; VIKUNJA_URL uses http") ||
+			strings.Contains(note, "synthetic-doctor-token-value") {
+			t.Errorf("ok=%t note=%q", report.OK, note)
+		}
+	})
+
 	for _, status := range []int{http.StatusNotFound, http.StatusInternalServerError} {
 		t.Run(fmt.Sprintf("info_http_%d_still_probes_token", status), func(t *testing.T) {
 			var tokenCalls atomic.Int32
@@ -765,6 +793,25 @@ func TestRunDoctorProjectsBoardAndUserErrors(t *testing.T) {
 			t.Errorf("unexpected report: %+v", report)
 		}
 	})
+}
+
+func TestRunDoctorDoesNotSayToRunDoctor(t *testing.T) {
+	backend, _ := newDoctorBackend(t, func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, "<!doctype html>")
+	}, nil, "", map[string]string{"VIKUNJA_TOKEN": "synthetic-doctor-token-value"})
+
+	report, err := tools.RunDoctor(t.Context(), backend, tools.DoctorOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, said := range append([]string{report.Server.Error}, report.Actors[0].Problems...) {
+		if !strings.Contains(said, "or later at VIKUNJA_URL") || strings.Contains(said, vikunja.DoctorHint) {
+			t.Errorf("got %q", said)
+		}
+	}
+	if report.OK || len(report.Actors[0].Problems) == 0 {
+		t.Errorf("unexpected report: %+v", report)
+	}
 }
 
 func TestRunDoctorNoTokenOrEmailLeak(t *testing.T) {
