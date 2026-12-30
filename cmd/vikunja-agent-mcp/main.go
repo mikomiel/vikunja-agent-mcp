@@ -203,6 +203,9 @@ func newServer(environment config.Environment, log *slog.Logger) (*service, conf
 	for _, problem := range cfg.actors.Unusable() {
 		log.Error("no API token from a file, so every call for that actor fails", "error", problem)
 	}
+	if warning := cfg.settings.ClearTextWarning(); warning != "" {
+		log.Warn(warning)
+	}
 	client := vikunja.NewClient(cfg.settings.URL, cfg.settings.Timeout, cfg.roots)
 	server, err := tools.NewServer(&mcp.Implementation{Name: name, Version: version()}, tools.Backend{
 		Settings: cfg.settings,
