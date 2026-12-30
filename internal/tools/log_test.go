@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,7 +18,7 @@ import (
 // The whole line of a call. With nothing else in it, no title, description, comment, token or text
 // of Vikunja can be in it.
 var callLine = regexp.MustCompile(`^time=\S+ level=(\w+) msg=call tool=vikunja_\w+ actor=(?:first|"") ` +
-	`code=(\w+) ms=\d+(?: reason=(\w+))?\n$`)
+	`code=(\w+) ms=\d+ requests=(\d+) bytes=(\d+) args=(""|[a-z_,]+)(?: reason=(\w+))?\n$`)
 
 func TestTheLevelOfACallShowsWhoHasToAct(t *testing.T) {
 	// Vikunja repeats what it got, so that any text of it that reached the log would be seen.
@@ -39,25 +40,26 @@ func TestTheLevelOfACallShowsWhoHasToAct(t *testing.T) {
 	}
 	list := &mcp.CallToolParams{Name: "vikunja_list_projects"}
 	for _, one := range []struct {
-		name                string
-		call                *mcp.CallToolParams
-		vikunja             http.HandlerFunc
-		level, code, reason string
+		name                          string
+		call                          *mcp.CallToolParams
+		vikunja                       http.HandlerFunc
+		level, code, reason, requests string
+		args                          string
 	}{
-		{"an expired token", list, refuse(401), "ERROR", "http_401", "token_invalid"},
-		{"a missing permission", list, tested(200, `{"permissions":{}}`), "ERROR", "http_401", "permission_missing"},
-		{"a token that cannot be tested", list, tested(500, ""), "ERROR", "http_401", "unknown"},
-		{"no answer", list, func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }, "WARN", "network", ""},
-		{"an error of Vikunja", list, refuse(500), "WARN", "http_500", ""},
+		{"an expired token", list, refuse(401), "ERROR", "http_401", "token_invalid", "2", `""`},
+		{"a missing permission", list, tested(200, `{"permissions":{}}`), "ERROR", "http_401", "permission_missing", "2", `""`},
+		{"a token that cannot be tested", list, tested(500, ""), "ERROR", "http_401", "unknown", "2", `""`},
+		{"no answer", list, func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }, "WARN", "network", "", "2", `""`},
+		{"an error of Vikunja", list, refuse(500), "WARN", "http_500", "", "1", `""`},
 		{"a title and a description", &mcp.CallToolParams{Name: "vikunja_create_task", Arguments: map[string]any{
 			"title": "private title", "description": "private description", "project": 3,
-		}}, refuse(422), "INFO", "http_422", ""},
+		}}, refuse(422), "INFO", "http_422", "", "1", "title,project,description"},
 		{"a comment", &mcp.CallToolParams{Name: "vikunja_comment", Arguments: map[string]any{
 			"task_id": 7, "comment": "private comment",
-		}}, refuse(422), "INFO", "http_422", ""},
+		}}, refuse(422), "INFO", "http_422", "", "1", "task_id,comment"},
 		{"a wrong argument", &mcp.CallToolParams{Name: "vikunja_list_projects", Arguments: map[string]any{
-			"private argument": true,
-		}}, refuse(500), "INFO", "invalid_argument", ""},
+			"private argument": true, "actor": "private actor",
+		}}, refuse(500), "INFO", "invalid_argument", "", "0", "actor"},
 	} {
 		t.Run(one.name, func(t *testing.T) {
 			lines := make(written, 10)
@@ -72,8 +74,12 @@ func TestTheLevelOfACallShowsWhoHasToAct(t *testing.T) {
 			}
 			line := <-lines
 			got := callLine.FindStringSubmatch(line)
-			if got == nil || got[1] != one.level || got[2] != one.code || got[3] != one.reason {
-				t.Errorf("logged %q, want level=%s code=%s reason=%q and no other field", line, one.level, one.code, one.reason)
+			if got == nil {
+				t.Fatalf("logged %q, which has another field or lacks one", line)
+			}
+			size := fmt.Sprint(len(result.Content[0].(*mcp.TextContent).Text))
+			if want := []string{one.level, one.code, one.requests, size, one.args, one.reason}; !slices.Equal(got[1:], want) {
+				t.Errorf("logged %q, want %q", got[1:], want)
 			}
 			if strings.Contains(line, "private") || strings.Contains(line, "synthetic") {
 				t.Errorf("the log shows content: %s", line)

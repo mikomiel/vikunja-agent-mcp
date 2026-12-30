@@ -75,7 +75,11 @@ type Call struct {
 	unsure bool    // The call went on after a write that may have been made.
 	// answered is the time that the last answer states. Several reads can be under way.
 	answered atomic.Pointer[time.Time]
+	sent     atomic.Int64
 }
+
+// Sent is how many requests the call has made, those that were repeated or failed among them.
+func (c *Call) Sent() int64 { return c.sent.Load() }
 
 // Now is the time by the clock of Vikunja, as its last answer states it, or else that of this host.
 func (c *Call) Now() time.Time {
@@ -234,6 +238,7 @@ func isUnauthorized(err error) bool {
 }
 
 func (c *Call) send(ctx context.Context, route Route, query url.Values, payload []byte) ([]byte, error) {
+	c.sent.Add(1)
 	return c.client.do(ctx, "/api/v2", c.token, true, route, query, payload, &c.answered)
 }
 

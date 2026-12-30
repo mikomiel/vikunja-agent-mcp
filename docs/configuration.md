@@ -336,7 +336,7 @@ Create a token under Settings, API Tokens, with the same permissions. Everything
 The server writes its log to standard error, one line of `key=value` fields for each event. It writes one line with `msg=call` for each tool call that reaches it:
 
 ```text
-time=2026-01-02T03:04:05.000Z level=ERROR msg=call tool=vikunja_list_tasks actor=alex code=http_401 ms=12 reason=token_invalid
+time=2026-01-02T03:04:05.000Z level=ERROR msg=call tool=vikunja_list_tasks actor=alex code=http_401 ms=12 requests=2 bytes=187 args=project,limit reason=token_invalid
 ```
 
 | Field | Meaning |
@@ -345,9 +345,12 @@ time=2026-01-02T03:04:05.000Z level=ERROR msg=call tool=vikunja_list_tasks actor
 | `actor` | The person that the call serves. It is empty when the call failed before the server had its token |
 | `code` | `ok`, or what failed |
 | `ms` | How long the call took |
+| `requests` | How many requests the call sent to Vikunja, repeated ones among them |
+| `bytes` | Size of the JSON that the client got. Long replies fill the context of the agent |
+| `args` | Names of the arguments that the call gave. An argument that the tool does not have is not named |
 | `reason` | Only with `http_401`: `token_invalid` (the token is wrong, expired or disabled), `permission_missing` (the token is valid but lacks a permission) or `unknown` (the test of the token failed too) |
 
-The line holds no title, description, comment, token or error text of Vikunja.
+The line holds no value of an argument other than `actor`, and no title, description, comment, token or error text of Vikunja.
 
 The level says who has to act:
 
