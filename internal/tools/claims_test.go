@@ -173,6 +173,8 @@ func TestFoldClaimsContinuationRollbackAllowsRelease(t *testing.T) {
 			fmt.Fprint(w, `{"id":6}`)
 		case r.Method == http.MethodDelete:
 			w.WriteHeader(http.StatusNoContent)
+		case strings.HasSuffix(r.URL.Path, "/views"): // No kanban view: a release needs no lane.
+			fmt.Fprint(w, `{"items":[],"total":0,"page":1,"per_page":50,"total_pages":1}`)
 		default:
 			fmt.Fprintf(w, `{"id":7,"identifier":"DEMO-1","project_id":3,"assignees":[{"id":1,"username":"alex"}],"comment_count":%d,"comments":[%s]}`,
 				len(rows), strings.Join(rows, ","))
@@ -185,6 +187,45 @@ func TestFoldClaimsContinuationRollbackAllowsRelease(t *testing.T) {
 	}
 	if result.IsError || !ended.Load() {
 		t.Fatalf("got %s, ended=%t, want released claim a", result.Content[0].(*mcp.TextContent).Text, ended.Load())
+	}
+}
+
+// When filters fill the lanes, Vikunja shows an old lane or none, so whatever it shows, a release writes nothing.
+func TestReleaseRefusedBeforeAnyWriteWhenFiltersFillTheLanes(t *testing.T) {
+	claim := fmt.Sprintf(`{"id":1,"comment":"<h3>Claim</h3><p>a takes this task. Reference: abcdefgh234a</p>","created":%q,"author":{"id":1,"username":"alex"}}`,
+		time.Now().UTC().Format(time.RFC3339))
+	for name, buckets := range map[string]string{
+		"no lane":     `[]`,
+		"ready lane":  `[{"id":1,"title":"To-Do","project_view_id":9}]`,
+		"in progress": `[{"id":2,"title":"Doing","project_view_id":9}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var writes atomic.Int32
+			session := connected(t, nil, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet {
+					writes.Add(1)
+				}
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/user"):
+					fmt.Fprint(w, `{"id":1,"username":"alex"}`)
+				case strings.HasSuffix(r.URL.Path, "/views"):
+					fmt.Fprint(w, `{"items":[{"id":9,"title":"Kanban","view_kind":"kanban","bucket_configuration_mode":"filter"}],"total":1,"page":1,"per_page":50,"total_pages":1}`)
+				default:
+					fmt.Fprintf(w, `{"id":7,"identifier":"DEMO-1","project_id":3,"buckets":%s,"assignees":[{"id":1,"username":"alex"},{"id":2,"username":"sam"}],"comment_count":1,"comments":[%s]}`,
+						buckets, claim)
+				}
+			})
+			for range 2 { // A repeat must not find a half released task either.
+				result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_claim_task",
+					Arguments: map[string]any{"task_id": 7, "claim_id": "abcdefgh234a", "release": true}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := result.Content[0].(*mcp.TextContent).Text; !result.IsError || !strings.Contains(got, "LANES_BY_FILTER") || writes.Load() != 0 {
+					t.Fatalf("got %s after %d writes, want LANES_BY_FILTER after none", got, writes.Load())
+				}
+			}
+		})
 	}
 }
 
