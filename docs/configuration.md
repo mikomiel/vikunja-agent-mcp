@@ -345,7 +345,7 @@ time=2026-01-02T03:04:05.000Z level=ERROR msg=call tool=vikunja_list_tasks actor
 | `actor` | The person that the call serves. It is empty when the call failed before the server had its token |
 | `code` | `ok`, or what failed |
 | `ms` | How long the call took |
-| `requests` | How many requests the call sent to Vikunja, repeated ones among them |
+| `requests` | How many requests to Vikunja the call had started when it ended, repeated ones among them. A search for duplicates that took too long can still send a few after that |
 | `bytes` | Size of the JSON that the client got. Long replies fill the context of the agent |
 | `args` | Names of the arguments that the call gave. An argument that the tool does not have is not named |
 | `reason` | Only with `http_401`: `token_invalid` (the token is wrong, expired or disabled), `permission_missing` (the token is valid but lacks a permission) or `unknown` (the test of the token failed too) |

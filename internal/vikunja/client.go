@@ -94,7 +94,8 @@ type Call struct {
 	sent     atomic.Int64
 }
 
-// Sent is how many requests the call has made, those that were repeated or failed among them.
+// Sent is how many requests the call has started so far, those that were repeated or failed among
+// them. A read that the call no longer waits for can start another one later.
 func (c *Call) Sent() int64 { return c.sent.Load() }
 
 // Now is the time by the clock of Vikunja, as its last answer states it, or else that of this host.
@@ -256,7 +257,9 @@ func isUnauthorized(err error) bool {
 }
 
 func (c *Call) send(ctx context.Context, route Route, query url.Values, payload []byte) ([]byte, error) {
-	c.sent.Add(1)
+	if ctx.Err() == nil { // Otherwise nothing leaves this host.
+		c.sent.Add(1)
+	}
 	return c.client.do(ctx, "/api/v2", c.token, true, route, query, payload, &c.answered)
 }
 
