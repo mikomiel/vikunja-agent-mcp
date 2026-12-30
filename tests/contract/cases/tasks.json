@@ -652,6 +652,17 @@
       "after": "unchanged"
     },
     {
+      "name": "a refused task makes no project",
+      "permissions": {"add": ["projects.create"]},
+      "board": {},
+      "steps": [
+        {"tool": "vikunja_create_task", "args": {"title": "First", "project": "Garden", "create_project_if_missing": true, "due_date": "someday"}, "error": ["someday"]},
+        {"tool": "vikunja_create_task", "args": {"title": "First", "project": "Garden", "create_project_if_missing": true, "priority": "enormous"}, "error": ["enormous"]},
+        {"tool": "vikunja_create_task", "args": {"title": "", "project": "Garden", "create_project_if_missing": true}, "error": ["title"]}
+      ],
+      "after": "unchanged"
+    },
+    {
       "name": "an archived project is not made again",
       "difference": 9,
       "permissions": {"add": ["projects.create"]},
