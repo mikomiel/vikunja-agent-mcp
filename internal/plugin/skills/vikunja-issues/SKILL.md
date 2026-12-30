@@ -1,6 +1,6 @@
 ---
 name: vikunja-issues
-description: File, triage, pick up and close issues on a shared Vikunja board with the vikunja_* tools. Use when you find a defect that you do not fix now, when somebody asks what to work on next, when a backlog needs sorting, or when work on an issue is finished.
+description: Report bugs on a shared Vikunja board with the vikunja_* tools, and triage, link, pick up and close its issues. Use when you find a defect that you do not fix now, when somebody asks what to work on next, when a backlog needs sorting, or when work on an issue is finished.
 ---
 
 # Issues on a Vikunja board
@@ -20,16 +20,18 @@ People and other agents read this board and act on it. Read before you write, wr
 
 Call `vikunja_whoami` once in a session. It shows whom you act for, and in `board` the project that the config file names. If `board.visible` is false, stop and report `board.problem`. When a tool says that `project` is required, find the project with `vikunja_list_projects` and pass it.
 
-Severities, lanes and labels differ from board to board. Use the names that the board has: `vikunja_list_lanes` shows its lanes, and `vikunja_manage_labels` with `action` set to `list` shows the labels. Do not invent new ones.
+Severities, lanes and labels differ from board to board. Use the names that the board has: `vikunja_list_lanes` shows its lanes, and `vikunja_manage_labels` with `action` set to `list` shows the labels. Do not invent new ones. When your user or the instructions of the server have rules for what to file, how to rate it or when to close it, those rules count, and this text fills the gaps.
 
-## What to read for other work
+## What to read next
 
-Read the file before you start that work. If you read this text as an MCP resource, read the file in the same way, such as `skill://vikunja-issues/references/working.md`.
+The steps below are enough for a plain bug. For the rest, read the file before you start that work. If you read this text as an MCP resource, read the file in the same way, such as `skill://vikunja-issues/references/working.md`.
 
 | Work | File |
 |---|---|
+| Report a bug that is hard to describe, to rate or to split, or whose cause you only guess | [references/bug-reporting.md](references/bug-reporting.md) |
 | Pick up a task, claim it, hand it over, ask a person, or close it | [references/working.md](references/working.md) |
 | Sort a backlog | [references/triage.md](references/triage.md) |
+| Link tasks, say what waits for what, or split a large task | [references/linking.md](references/linking.md) |
 
 ## File a defect
 
@@ -49,7 +51,7 @@ File a defect that you found and do not fix now. When you fix it in the same pie
    - `fix`: what you would do, or what to find out first when you do not know.
    - `done_when`, if you can name them: 2 to 12 steps that another person can check.
    - `assessment`: true when nobody has confirmed the defect, such as a finding of a review that nobody has reproduced.
-6. Read the answer. Compare `possible_duplicates` with your report; the status `unavailable` means that nothing was compared. If one is the same defect, close yours with `vikunja_resolve_bug`, `resolution_kind` set to `duplicate` and `duplicate_of`. When `lane_move.error` is there, the bug exists, but it may not be in its lane: look at `task.lane`.
+6. Read the answer. Compare `possible_duplicates` with your report; the status `unavailable` means that nothing was compared. If one is the same defect, close yours with `vikunja_resolve_bug`: `resolution_kind` set to `duplicate`, the other bug as `duplicate_of`, and in `resolution` why they are the same. When `lane_move.error` is there, the bug exists, but it may not be in its lane: look at `task.lane`.
 
 Example:
 
