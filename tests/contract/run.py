@@ -23,6 +23,7 @@ README.md describes the format of the cases.
 
 import argparse
 import contextlib
+import itertools
 import json
 import os
 import random
@@ -142,6 +143,28 @@ class Vikunja:
             if page >= reply["total_pages"]:
                 return rows
             page += 1
+
+    def comments(self, task_id: int) -> list[Any]:
+        """Every comment of a task, by id.
+
+        Vikunja orders comments only by their time in seconds. With several in one second, a page
+        can repeat one of them and leave out another. Then the other order or size finds it.
+        """
+        path = f"/tasks/{task_id}/comments"
+        found: dict[int, Any] = {}
+        total = None
+        for size, order in itertools.product((50, 37, 29, 23), ("asc", "desc")):
+            pages = page = 1
+            while page <= pages:
+                reply = self.api("GET", path, page=page, per_page=size, order_by=order)
+                if total not in (None, reply["total"]):
+                    raise Failure(f"{path} changed during the read: {total} to {reply['total']}")
+                total, pages = reply["total"], reply["total_pages"]
+                found |= {one["id"]: one for one in reply["items"] or []}
+                page += 1
+            if len(found) == total:
+                return sorted(found.values(), key=itemgetter("id"))
+        raise Failure(f"{path}: found {len(found)} of {total} comments")
 
     def projects(self, inbox: bool = False) -> list[Any]:
         """Every project but the Inbox, or only the Inbox: the oldest one with that title."""
@@ -276,7 +299,7 @@ class Vikunja:
             rows += [(project["title"], one) for one in found]
         identifiers = {one["id"]: one["identifier"] for _, one in rows}
         for title, row in rows:
-            comments = self.rows(f"/tasks/{row['id']}/comments")
+            comments = self.comments(row["id"])
             state["tasks"][row["identifier"]] = {
                 "project": title,
                 "title": row["title"],
@@ -291,7 +314,7 @@ class Vikunja:
                 "lane": next((one["title"] for one in row.get("buckets") or []), None),
                 "labels": sorted(one["title"] for one in row["labels"] or []),
                 "assignees": sorted(one["username"] for one in row["assignees"] or []),
-                "comments": [one["comment"] for one in sorted(comments, key=itemgetter("id"))],
+                "comments": [one["comment"] for one in comments],
                 "relations": {
                     kind: sorted(identifiers.get(one["id"], "elsewhere") for one in others)
                     for kind, others in (row["related_tasks"] or {}).items()
