@@ -75,6 +75,7 @@ jobs:
       # Read-only: ci.yml populates this cache key with the full test and cross-build artifacts.
       - id: go-cache
         name: Restore Go caches
+        continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: |
