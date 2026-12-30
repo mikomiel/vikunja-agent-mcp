@@ -605,31 +605,24 @@ func closeOneTask(
 		}
 	}
 
-	commentText := ""
+	commentHTML := ""
 	if !alreadyRecorded {
-		// Escape underscores so Markdown does not turn repository names like _widget_ into emphasis.
-		prLine := "PR: " + strings.ReplaceAll(pr, "_", `\_`)
 		if isBug {
 			reason := trimmedComment
 			if reason == "" {
 				reason = "Closed by merged pull request."
 			}
-			space, line := " ", "\n"
+			space, inline := " ", true
 			if strings.ContainsAny(reason, "\r\n") {
-				space, line = "\n\n", "\n\n"
+				space, inline = "\n\n", false
 			}
-			commentText = "Resolved (fixed):" + space + reason + line + prLine
+			commentHTML = commentWithPRHTML("Resolved (fixed):"+space+reason, pr, inline)
 		} else {
-			var evidence []string
-			if trimmedComment != "" {
-				evidence = append(evidence, trimmedComment)
-			}
-			evidence = append(evidence, prLine)
-			commentText = strings.Join(evidence, "\n\n")
+			commentHTML = commentWithPRHTML(trimmedComment, pr, false)
 		}
 	}
 
-	commentID, shown, note, err := setDoneOrReview(ctx, s, current, true, reviewLane, commentText)
+	commentID, shown, note, err := setDoneOrReview(ctx, s, current, true, reviewLane, commentHTML)
 	if commentID != 0 {
 		outcome.CommentID = commentID
 	}
