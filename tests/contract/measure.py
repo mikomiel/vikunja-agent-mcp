@@ -48,7 +48,6 @@ WORDS = (
 
 class Fake(fake_vikunja.Handler):
     delay = 0.0
-    disable_nagle_algorithm = True  # Or a reply can wait 40 ms for the client to acknowledge.
     cache: dict[tuple[str, str], Any]
 
     def handle_request(self) -> None:
