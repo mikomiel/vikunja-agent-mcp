@@ -37,6 +37,18 @@ func (s *Session) Kanban(ctx context.Context, projectID int64) (vikunja.View, er
 	return vikunja.View{}, Fail(NotFound, "project %d has no kanban view, so it has no lanes", projectID)
 }
 
+// TaskLanes returns the kanban view of a project if a task there has a lane that can be read and
+// changed. With a filter for each lane, Vikunja answers with the lane from before, or with none.
+func (s *Session) TaskLanes(ctx context.Context, projectID int64) (vikunja.View, error) {
+	view, err := s.Kanban(ctx, projectID)
+	if err == nil && view.BucketMode == "filter" {
+		return vikunja.View{}, Fail(Refused, "LANES_BY_FILTER: filters fill the lanes of the kanban view %q (id %d) of project %d, "+
+			"so the lane of a task can be neither read nor changed. A person can set the buckets of this view to manual in Vikunja",
+			view.Title, view.ID, projectID)
+	}
+	return view, err
+}
+
 // Lanes returns the kanban view of a project and its lanes, in board order.
 func (s *Session) Lanes(ctx context.Context, projectID int64) (vikunja.View, []vikunja.Bucket, error) {
 	view, err := s.Kanban(ctx, projectID)
@@ -88,6 +100,9 @@ func (s *Session) DefaultLane(ctx context.Context, projectID int64) (Lane, error
 }
 
 func (s *Session) lane(ctx context.Context, projectID int64, wanted string, find func([]vikunja.Bucket) []vikunja.Bucket) (Lane, error) {
+	if _, err := s.TaskLanes(ctx, projectID); err != nil {
+		return Lane{}, err
+	}
 	view, lanes, err := s.Lanes(ctx, projectID)
 	if err != nil {
 		return Lane{}, err

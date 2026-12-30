@@ -214,7 +214,7 @@ func readyScope(ctx context.Context, s *board.Session, project *vikunja.Project,
 		return vikunja.ListTasks, vikunja.View{}, nil
 	}
 	query.Set("expand", "buckets")
-	kanban, err := s.Kanban(ctx, project.ID)
+	kanban, err := s.TaskLanes(ctx, project.ID)
 	if err != nil && codeOf(err) != board.NotFound { // No kanban view means no lanes.
 		return vikunja.Route{}, vikunja.View{}, err
 	}
