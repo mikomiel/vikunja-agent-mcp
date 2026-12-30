@@ -495,7 +495,7 @@ Body lines are parsed safely in Go without invoking a shell:
 
 - Tasks that are not visible to the CI account (`not_found`, `out_of_scope`, or HTTP `404`/`403` on task-read routes `GET /tasks/{id}` and `GET /projects/{id}/tasks/by-index/{index}`) and tasks that are already closed (`done: true`) report `not_visible` or `already_closed`, write nothing, and do not fail the command. HTTP `404`/`403` on project/view listing or write routes still fails with exit code `1`.
 - Before writing, `close` reads the full comment history and fails closed if any page is incomplete or changes mid-read.
-- Existing `PR: owner/repo#N` entries (and `PR: <url>` entries matching the pull request URL syntax) are matched against plain text extracted from comment HTML with strict token boundaries so `PR: owner/repo#70` and `PR: owner/repo#7-extra` do not match `owner/repo#7`. Underscores in written `PR:` lines are escaped for Markdown so names such as `owner/_repo_#7` round-trip intact.
+- Existing `PR: owner/repo#N` entries (and `PR: <url>` entries matching the pull request URL syntax) are matched against plain text extracted from comment HTML with strict token boundaries so `PR: owner/repo#70` and `PR: owner/repo#7-extra` do not match `owner/repo#7`. Written `PR:` lines are appended as HTML after Markdown rendering so names such as `owner/_repo_#7` round-trip intact even after unclosed code fences or fallback rendering.
 - When the PR is already recorded in comments:
   - Repeating tasks (`repeat_after > 0` or monthly `repeat_mode`) report `already_recorded` and make no write, preventing reruns from advancing the schedule twice.
   - Tasks already in `closing.review_lane` report `already_recorded` and make no write.

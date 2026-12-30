@@ -788,6 +788,7 @@ func TestCloseFromCIPRCommentMatchingAndUnderscores(t *testing.T) {
 
 func TestPRCommentUnderscoresAcrossTools(t *testing.T) {
 	const prRef = "example/_widget_#7"
+	oversized := strings.Repeat("a", (256<<10)+1)
 	cases := []struct {
 		name        string
 		taskID      int64
@@ -796,6 +797,7 @@ func TestPRCommentUnderscoresAcrossTools(t *testing.T) {
 		attribution bool
 		tool        string
 		args        map[string]any
+		closeBody   string
 		wantHTML    string
 		wantPlain   string
 	}{
@@ -838,6 +840,61 @@ func TestPRCommentUnderscoresAcrossTools(t *testing.T) {
 			wantHTML:  "<p>Resolved (fixed):</p><p>Fixed root cause.<br>Verified locally.</p><p>PR: example/_widget_#7</p>",
 			wantPlain: "Resolved (fixed):\n\nFixed root cause.\nVerified locally.\n\nPR: example/_widget_#7",
 		},
+		{
+			name:      "complete_task_unclosed_fence",
+			taskID:    5,
+			ref:       "DEMO-5",
+			tool:      "vikunja_complete_task",
+			args:      map[string]any{"task_id": 5, "comment": "```", "pr": prRef},
+			wantHTML:  "<pre><code></code></pre><p>PR: example/_widget_#7</p>",
+			wantPlain: "PR: example/_widget_#7",
+		},
+		{
+			name:      "resolve_bug_single_line_unclosed_fence",
+			taskID:    6,
+			ref:       "DEMO-6",
+			isBug:     true,
+			tool:      "vikunja_resolve_bug",
+			args:      map[string]any{"task_id": 6, "resolution": "```fix", "pr": prRef},
+			wantHTML:  "<p>Resolved (fixed): ```fix<br>PR: example/_widget_#7</p>",
+			wantPlain: "Resolved (fixed): ```fix\nPR: example/_widget_#7",
+		},
+		{
+			name:      "resolve_bug_multi_line_unclosed_fence",
+			taskID:    7,
+			ref:       "DEMO-7",
+			isBug:     true,
+			tool:      "vikunja_resolve_bug",
+			args:      map[string]any{"task_id": 7, "resolution": "```fix\ncode", "pr": prRef},
+			wantHTML:  "<p>Resolved (fixed):</p><pre><code class=\"language-fix\">code\n</code></pre><p>PR: example/_widget_#7</p>",
+			wantPlain: "Resolved (fixed):\n\ncode\n\nPR: example/_widget_#7",
+		},
+		{
+			name:      "complete_task_oversized_fallback",
+			taskID:    8,
+			ref:       "DEMO-8",
+			tool:      "vikunja_complete_task",
+			args:      map[string]any{"task_id": 8, "comment": oversized, "pr": prRef},
+			wantHTML:  "<p>" + oversized + "</p><p>PR: example/_widget_#7</p>",
+			wantPlain: oversized + "\n\nPR: example/_widget_#7",
+		},
+		{
+			name:      "close_task_unclosed_fence",
+			taskID:    9,
+			ref:       "DEMO-9",
+			closeBody: "```",
+			wantHTML:  "<pre><code></code></pre><p>PR: example/_widget_#7</p>",
+			wantPlain: "PR: example/_widget_#7",
+		},
+		{
+			name:      "close_bug_unclosed_fence",
+			taskID:    10,
+			ref:       "DEMO-10",
+			isBug:     true,
+			closeBody: "```fix\ncode",
+			wantHTML:  "<p>Resolved (fixed):</p><pre><code class=\"language-fix\">code\n</code></pre><p>PR: example/_widget_#7</p>",
+			wantPlain: "Resolved (fixed):\n\ncode\n\nPR: example/_widget_#7",
+		},
 	}
 
 	for _, tc := range cases {
@@ -872,32 +929,46 @@ func TestPRCommentUnderscoresAcrossTools(t *testing.T) {
 				Client:   vikunja.NewClient(srv.URL, settings.Timeout, nil),
 				Log:      slog.New(slog.DiscardHandler),
 			}
-			mcpServer, err := tools.NewServer(&mcp.Implementation{Name: "test", Version: "0"}, backend)
-			if err != nil {
-				t.Fatal(err)
-			}
-			here, there := mcp.NewInMemoryTransports()
-			if _, err := mcpServer.Connect(t.Context(), there, nil); err != nil {
-				t.Fatal(err)
-			}
-			session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), here, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = session.Close() })
+			if tc.tool != "" {
+				mcpServer, err := tools.NewServer(&mcp.Implementation{Name: "test", Version: "0"}, backend)
+				if err != nil {
+					t.Fatal(err)
+				}
+				here, there := mcp.NewInMemoryTransports()
+				if _, err := mcpServer.Connect(t.Context(), there, nil); err != nil {
+					t.Fatal(err)
+				}
+				session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), here, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = session.Close() })
 
-			res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: tc.tool, Arguments: tc.args})
-			if err != nil || res.IsError {
-				t.Fatalf("%s failed: res=%+v err=%v", tc.tool, res, err)
-			}
-			var payload struct {
-				PR string `json:"pr"`
-			}
-			if err := json.Unmarshal([]byte(textOf(t, res)), &payload); err != nil {
-				t.Fatalf("decode tool result: %v", err)
-			}
-			if payload.PR != prRef {
-				t.Errorf("JSON pr = %q, want %q", payload.PR, prRef)
+				res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: tc.tool, Arguments: tc.args})
+				if err != nil || res.IsError {
+					t.Fatalf("%s failed: res=%+v err=%v", tc.tool, res, err)
+				}
+				var payload struct {
+					PR string `json:"pr"`
+				}
+				if err := json.Unmarshal([]byte(textOf(t, res)), &payload); err != nil {
+					t.Fatalf("decode tool result: %v", err)
+				}
+				if payload.PR != prRef {
+					t.Errorf("JSON pr = %q, want %q", payload.PR, prRef)
+				}
+			} else {
+				first, err := tools.CloseFromCI(t.Context(), backend, tools.CloseOptions{
+					Tasks:   []string{tc.ref},
+					PR:      prRef,
+					Comment: tc.closeBody,
+				})
+				if err != nil || !first.OK || first.Tasks[0].Status != "moved_to_review" || !first.Tasks[0].Changed {
+					t.Fatalf("first CloseFromCI failed: report=%+v err=%v", first, err)
+				}
+				if first.PR != prRef {
+					t.Errorf("first close report pr = %q, want %q", first.PR, prRef)
+				}
 			}
 
 			board.mu.Lock()
@@ -906,16 +977,26 @@ func TestPRCommentUnderscoresAcrossTools(t *testing.T) {
 			storedHTML := board.tasks[tc.taskID].comments[0].Comment
 			board.mu.Unlock()
 			if commentsAfterTool != 1 {
-				t.Fatalf("comments after %s = %d, want 1", tc.tool, commentsAfterTool)
+				t.Fatalf("comments after first write = %d, want 1", commentsAfterTool)
 			}
-			if strings.Contains(storedHTML, "<em>") {
-				t.Errorf("stored HTML contains <em>: %q", storedHTML)
+			if strings.Contains(storedHTML, "<em>") || strings.Contains(storedHTML, `\_`) {
+				t.Errorf("stored HTML corrupted (len=%d)", len(storedHTML))
 			}
 			if storedHTML != tc.wantHTML {
-				t.Errorf("stored HTML = %q, want %q", storedHTML, tc.wantHTML)
+				if len(storedHTML) > 512 || len(tc.wantHTML) > 512 {
+					t.Errorf("stored HTML mismatch (got len=%d, want len=%d, got tail=%q, want tail=%q)",
+						len(storedHTML), len(tc.wantHTML), storedHTML[max(0, len(storedHTML)-64):], tc.wantHTML[max(0, len(tc.wantHTML)-64):])
+				} else {
+					t.Errorf("stored HTML = %q, want %q", storedHTML, tc.wantHTML)
+				}
 			}
 			if gotPlain := richtext.Plain(storedHTML); gotPlain != tc.wantPlain {
-				t.Errorf("plain text = %q, want %q", gotPlain, tc.wantPlain)
+				if len(gotPlain) > 512 || len(tc.wantPlain) > 512 {
+					t.Errorf("plain text mismatch (got len=%d, want len=%d, got tail=%q, want tail=%q)",
+						len(gotPlain), len(tc.wantPlain), gotPlain[max(0, len(gotPlain)-64):], tc.wantPlain[max(0, len(tc.wantPlain)-64):])
+				} else {
+					t.Errorf("plain text = %q, want %q", gotPlain, tc.wantPlain)
+				}
 			}
 
 			report, err := tools.CloseFromCI(t.Context(), backend, tools.CloseOptions{

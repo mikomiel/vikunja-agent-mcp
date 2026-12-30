@@ -259,25 +259,25 @@ func runResolveBug(ctx context.Context, s *board.Session, in resolveBugArgs) (re
 	case kind == "duplicate" && in.DuplicateOf == nil:
 		return none, errors.New("resolution_kind=duplicate needs duplicate_of, the bug that stays")
 	}
-	comment, space, line := fmt.Sprintf("Resolved (%s):", kind), " ", "\n"
+	comment, space, inline := fmt.Sprintf("Resolved (%s):", kind), " ", true
 	if in.Reopen {
 		comment = "Reopened:"
 	}
 	if strings.Contains(reason, "\n") { // A list or a code block needs its own lines.
-		space, line = "\n\n", "\n\n"
+		space, inline = "\n\n", false
 	}
 	comment += space + reason
 	result := resolveBugResult{ResolutionKind: kind}
 	if in.Reopen {
 		result.ResolutionKind = ""
 	}
+	var pr string
 	if in.PR != nil {
-		pr, err := pullRequest(*in.PR, s.Policy.PullRequests.Repositories)
-		if err != nil {
+		var err error
+		if pr, err = pullRequest(*in.PR, s.Policy.PullRequests.Repositories); err != nil {
 			return none, err
 		}
 		result.PR = stated(pr)
-		comment += line + pullRequestLine(pr)
 	}
 	current, leave, err := s.TaskInTurn(ctx, in.TaskID)
 	if err != nil {
@@ -323,6 +323,6 @@ func runResolveBug(ctx context.Context, s *board.Session, in resolveBugArgs) (re
 		}
 		made = append(made, fmt.Sprintf("%s %d", one.Kind, one.OtherTaskID))
 	}
-	result.CommentID, result.Task, result.Note, err = setDoneOrReview(ctx, s, current, !bool(in.Reopen), reviewLane, comment, made...)
+	result.CommentID, result.Task, result.Note, err = setDoneOrReview(ctx, s, current, !bool(in.Reopen), reviewLane, commentWithPRHTML(comment, pr, inline), made...)
 	return result, err
 }
