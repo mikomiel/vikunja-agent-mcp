@@ -207,3 +207,24 @@ def test_the_fake_takes_a_number_between_commas_for_a_label_id() -> None:
     vikunja.create_label(alex, {}, {"title": f"x,{number}"})  # The text that is searched for.
     found = vikunja.list_labels(alex, {"q": [f"x,{number}"]}, {})
     assert [one["title"] for one in found["items"]] == ["docs"]
+
+
+def test_the_fake_does_not_wait_for_an_acknowledgement() -> None:
+    assert fake_vikunja.Handler.disable_nagle_algorithm
+
+
+def test_the_fake_shows_only_the_projects_of_the_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    vikunja = fake_vikunja.Vikunja()
+    alex = vikunja.users[0]
+    for number in range(4):
+        vikunja.create_project(alex, {}, {"title": f"Board {number}"})
+    shown = []
+    show = vikunja.show_project
+    monkeypatch.setattr(
+        vikunja, "show_project", lambda user, one: shown.append(one["title"]) or show(user, one)
+    )
+    query = {"q": ["board"], "per_page": ["3"], "page": ["2"]}
+    reply = vikunja.list_projects(alex, query, {})
+    assert shown == ["Board 3"]
+    assert [one["title"] for one in reply["items"]] == ["Board 3", "Favorites"]
+    assert (reply["total"], reply["total_pages"]) == (4, 2)

@@ -84,8 +84,15 @@ jobs:
           python -m pytest -q --strict-config --strict-markers tests
       - name: Run the contract cases over stdio and HTTP
         run: |
-          python tests/contract/run.py -- "$RUNNER_TEMP/vikunja-agent-mcp"
-          python tests/contract/run.py --http -- "$RUNNER_TEMP/vikunja-agent-mcp"
+          # Both at once. Each run starts a fake Vikunja of its own.
+          python tests/contract/run.py --http -- "$RUNNER_TEMP/vikunja-agent-mcp" > "$RUNNER_TEMP/http.log" 2>&1 &
+          http=$!
+          status=0
+          python tests/contract/run.py -- "$RUNNER_TEMP/vikunja-agent-mcp" || status=$?
+          wait "$http" || status=$?
+          echo "Over HTTP:"
+          cat "$RUNNER_TEMP/http.log"
+          exit "$status"
 
   windows:
     runs-on: windows-2025
@@ -128,7 +135,7 @@ jobs:
 
   # The scan of the tree, the whole history and the commit messages.
   shared-scan:
-    uses: mikomiel/merge-guard/.github/workflows/reusable-public-content.yml@9d474725e7ae5af4f90868de7e9c33be24eaaae9  # v0.22.0
+    uses: mikomiel/merge-guard/.github/workflows/reusable-public-content.yml@868a63e9eb6cc07bd1389a68809f04a528216805  # v0.23.0
     with:
       check-identifiers: true
       # Skips checksum lines of go.sum files in the scan of old file versions. They look like keys.
