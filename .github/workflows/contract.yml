@@ -1,15 +1,8 @@
 name: contract
 
 on:
+  # No path filter here: a required check that does not start would block the pull request.
   pull_request:
-    paths:
-      - "cmd/**"
-      - "internal/**"
-      - "go.mod"
-      - "go.sum"
-      - "scripts/**"
-      - "tests/contract/**"
-      - ".github/workflows/contract.yml"
   push:
     branches: [main]
     paths:
