@@ -5,12 +5,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "fuzz.yml"
-FUZZ_TEST = ROOT / "internal" / "richtext" / "fuzz_test.go"
-
 EXPECTED_TARGETS = [
-    "FuzzWriteIsSafe",
-    "FuzzReadAnyHTML",
-    "FuzzReadThenWriteKeepsWords",
+    ("./internal/richtext", "FuzzWriteIsSafe"),
+    ("./internal/richtext", "FuzzReadAnyHTML"),
+    ("./internal/richtext", "FuzzReadThenWriteKeepsWords"),
+    ("./internal/tools", "FuzzParseClosingTaskRefs"),
+]
+EXPECTED_ARTIFACT_PATHS = [
+    "internal/richtext/testdata/fuzz/",
+    "internal/tools/testdata/fuzz/",
 ]
 EXPECTED_USES = [
     "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
@@ -24,7 +27,7 @@ USES_RE = re.compile(r"^\s*(?:-\s+)?uses:\s*([^\s#]+)", re.MULTILINE)
 GO_FUZZ_RE = re.compile(r"^func (Fuzz\w+)\(f \*testing\.F\)", re.MULTILINE)
 WF_FUZZ_RE = re.compile(
     r"go test -run '\^\$' -fuzz '\^([A-Za-z0-9_]+)\$' -fuzztime 30s "
-    r"\./internal/richtext \|\| status=1"
+    r"(\./internal/[a-z0-9_]+) \|\| status=1"
 )
 
 
@@ -120,16 +123,25 @@ def test_fuzz_targets_and_failure_upload():
     for block in blocks:
         assert "${{" not in block
 
-    go_targets = set(GO_FUZZ_RE.findall(FUZZ_TEST.read_text(encoding="utf-8")))
-    workflow_targets = WF_FUZZ_RE.findall(script)
+    workflow_targets = [
+        (pkg, target) for target, pkg in WF_FUZZ_RE.findall(script)
+    ]
     assert workflow_targets == EXPECTED_TARGETS
-    assert set(workflow_targets) <= go_targets
+    for pkg, target in workflow_targets:
+        pkg_dir = ROOT / pkg.removeprefix("./")
+        go_targets: set[str] = set()
+        for test_file in sorted(pkg_dir.glob("*_test.go")):
+            go_targets.update(
+                GO_FUZZ_RE.findall(test_file.read_text(encoding="utf-8"))
+            )
+        assert target in go_targets, f"missing fuzz target {target} in {pkg}"
     assert "status=0" in script
     assert 'exit "$status"' in script
 
     upload_step = text.split("- name: Upload failing fuzz inputs", 1)[1]
     assert "if: failure()" in upload_step
     assert f"uses: {EXPECTED_USES[2]}" in upload_step
-    assert "path: internal/richtext/testdata/fuzz/" in upload_step
+    for artifact_path in EXPECTED_ARTIFACT_PATHS:
+        assert f"\n            {artifact_path}" in upload_step
     assert "if-no-files-found: warn" in upload_step
     assert "retention-days: 14" in upload_step
