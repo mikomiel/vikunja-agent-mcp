@@ -114,7 +114,12 @@ With `--json`, stdout receives one deterministic JSON line with top-level keys `
 
 ### GitHub Actions example
 
-Trigger on `push` to `main` (never `pull_request_target`) so untrusted fork pull requests cannot execute with the Vikunja token. Pass the PR reference and body strictly through environment variables or a temporary file—never interpolate `${{ ... }}` expressions directly inside `run:`:
+Trigger on `push` to `main` (never `pull_request_target`) so untrusted fork pull requests cannot execute with the Vikunja token. Pass the PR reference and body strictly through environment variables or a temporary file—never interpolate `${{ ... }}` expressions directly inside `run:`.
+
+**In a public repository, a stranger can write the pull request body.** After a normal merge, `Closes DEMO-1` in that body closes DEMO-1. Read the body before you merge. The author can still edit it until the job has read it. Limit what the job can reach:
+
+- Use a bot that sees only one project, and set `VIKUNJA_MCP_PINNED_PROJECT` to that project. A reference to a task in another project then reports `not_visible` and changes nothing. A task in that one project can still be closed.
+- To have a person confirm each task, set [`closing.review_lane`](configuration.md#closing-rules). The job then moves a task to that lane and does not close it.
 
 ```yaml
 name: Close Vikunja tasks
@@ -154,7 +159,8 @@ jobs:
         if: steps.pr.outputs.found == 'true'
         env:
           VIKUNJA_URL: ${{ vars.VIKUNJA_URL }}
-          VIKUNJA_TOKEN: ${{ secrets.VIKUNJA_CI_TOKEN }}
+          VIKUNJA_TOKEN: ${{ secrets.VIKUNJA_CI_TOKEN }} # Of a bot that sees only this project.
+          VIKUNJA_MCP_PINNED_PROJECT: DEMO
           PR_REF: ${{ github.repository }}#${{ steps.pr.outputs.number }}
         run: |
           set -euo pipefail

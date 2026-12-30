@@ -252,6 +252,29 @@
         {"tool": "vikunja_relate_tasks", "args": {"task_id": "DEMO-1", "other_task_id": "DEMO-2", "kind": "blocking", "remove": true}, "expect": {"removed": {"kind": "blocking"}}}
       ],
       "after": {"tasks": {"DEMO-1": {"relations": {"$length": 0}}, "DEMO-2": {"relations": {"$length": 0}}}}
+    },
+    {
+      "name": "a lane that a filter decides is refused, not guessed",
+      "fake_only": "the setup token of a real Vikunja cannot change a view",
+      "board": {"tasks": [{"title": "Moved before", "lane": "Doing"}, {"title": "Bug", "labels": ["bug"]}]},
+      "steps": [
+        {"tool": "vikunja_list_lanes", "args": {"project": "Demo"}, "expect": {}, "save": "lanes"},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-2", "worker": "one"}, "expect": {"task": {"lane": "Doing"}}, "save": "mine"},
+        {"tool": "vikunja_assign", "args": {"task_id": "DEMO-2", "usernames": ["${other}"]}, "expect": {}},
+        {"api": ["PUT", "/projects/${Demo}/views/${lanes.view.id}", {"bucket_configuration_mode": "filter"}]},
+        {"api": ["POST", "/projects/${Demo}/tasks", {"title": "New"}]},
+        {"tool": "vikunja_list_tasks", "args": {"project": "Demo", "ready_only": true}, "error": ["LANES_BY_FILTER"], "expect": {"code": "refused"}},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo"}, "error": ["LANES_BY_FILTER"], "expect": {"code": "refused"}},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "ready_only": false, "include_done": true, "search": "bug"}, "expect": {"count": 1, "stale_in_progress": 0, "bugs": [{"identifier": "DEMO-2", "lane": {"$absent": true}}]}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-3", "worker": "one"}, "error": ["LANES_BY_FILTER"], "expect": {"code": "refused", "write": "not_sent"}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-2", "claim_id": "${mine.claim_id}", "release": true}, "error": ["LANES_BY_FILTER"], "expect": {"code": "refused", "write": "not_sent"}},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-2", "claim_id": "${mine.claim_id}", "release": true}, "error": ["LANES_BY_FILTER"], "expect": {"code": "refused", "write": "not_sent"}},
+        {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-3", "lane": "Doing"}, "error": ["LANES_BY_FILTER"], "expect": {"code": "refused", "write": "not_sent"}},
+        {"tool": "vikunja_create_task", "args": {"title": "X", "project": "Demo", "lane": "Doing"}, "error": ["LANES_BY_FILTER"], "expect": {"code": "refused", "write": "not_sent"}},
+        {"tool": "vikunja_list_tasks", "args": {"project": "Demo"}, "expect": {"count": 3}},
+        {"tool": "vikunja_list_lanes", "args": {"project": "Demo"}, "expect": {"view": {"title": "Kanban"}}}
+      ],
+      "after": {"tasks": {"DEMO-2": {"assignees": {"$length": 2}, "comments": {"$length": 1}}, "DEMO-3": {"assignees": {"$length": 0}, "comments": {"$length": 0}}}}
     }
   ]
 }
