@@ -2,8 +2,24 @@ name: contract
 
 on:
   pull_request:
+    paths:
+      - "cmd/**"
+      - "internal/**"
+      - "go.mod"
+      - "go.sum"
+      - "scripts/**"
+      - "tests/contract/**"
+      - ".github/workflows/contract.yml"
   push:
     branches: [main]
+    paths:
+      - "cmd/**"
+      - "internal/**"
+      - "go.mod"
+      - "go.sum"
+      - "scripts/**"
+      - "tests/contract/**"
+      - ".github/workflows/contract.yml"
 
 permissions:
   contents: read
@@ -56,6 +72,17 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      # Read-only: ci.yml populates this cache key with the full test and cross-build artifacts.
+      - id: go-cache
+        name: Restore Go caches
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-${{ hashFiles('**/go.mod', '**/go.sum') }}
+          restore-keys: ${{ runner.os }}-go-
       - name: Build the server
         env:
           GOTOOLCHAIN: local
