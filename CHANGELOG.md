@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.7.0](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.6.0...v0.7.0) (2026-12-30)
+
+
+### Features
+
+* add check-config and check-update CLI commands ([#152](https://github.com/mikomiel/vikunja-agent-mcp/issues/152)) ([f7907e7](https://github.com/mikomiel/vikunja-agent-mcp/commit/f7907e75a2bef37f8a2e890300bdce3f4d263970))
+* add close CLI command for CI ([#165](https://github.com/mikomiel/vikunja-agent-mcp/issues/165)) ([1d83981](https://github.com/mikomiel/vikunja-agent-mcp/commit/1d8398135031fe8f36d7f6f3e5ffa41d459814fb))
+* add compact read option for task details, comments, and duplicate search ([#170](https://github.com/mikomiel/vikunja-agent-mcp/issues/170)) ([c478c58](https://github.com/mikomiel/vikunja-agent-mcp/commit/c478c586f0ad0b30a2875321d9b1e9618dedc04b))
+* add doctor CLI command ([#160](https://github.com/mikomiel/vikunja-agent-mcp/issues/160)) ([757bf80](https://github.com/mikomiel/vikunja-agent-mcp/commit/757bf80a32e2529f5de3a068184333c21eaacdbe))
+* add optional actor attribution for comments and descriptions ([#171](https://github.com/mikomiel/vikunja-agent-mcp/issues/171)) ([668a344](https://github.com/mikomiel/vikunja-agent-mcp/commit/668a344aa7ab264b38c18fba86bde9fe864249d4))
+* add optional board closing rules ([#153](https://github.com/mikomiel/vikunja-agent-mcp/issues/153)) ([ed1d2a8](https://github.com/mikomiel/vikunja-agent-mcp/commit/ed1d2a854844eff47bd70cc0ee6fcc5adec4edb7))
+* add ready CLI command ([#159](https://github.com/mikomiel/vikunja-agent-mcp/issues/159)) ([a686264](https://github.com/mikomiel/vikunja-agent-mcp/commit/a686264cbbf14b64915ba52dcfcd36a61be21447))
+* add verified container updater and Quadlet unit ([#169](https://github.com/mikomiel/vikunja-agent-mcp/issues/169)) ([7d17d02](https://github.com/mikomiel/vikunja-agent-mcp/commit/7d17d02a7191d46a984fd123b26370a10e9f990b))
+* explain environment-variable settings in --help ([#166](https://github.com/mikomiel/vikunja-agent-mcp/issues/166)) ([2e1974c](https://github.com/mikomiel/vikunja-agent-mcp/commit/2e1974cd99f11fa1d129457580d8936318a3d9ab))
+
+
+### Bug Fixes
+
+* **close:** reject unset --from-body-env variable with exit code 2 ([#177](https://github.com/mikomiel/vikunja-agent-mcp/issues/177)) ([b052fb6](https://github.com/mikomiel/vikunja-agent-mcp/commit/b052fb626d2fceacf33ba4f5a58c4ff721e8fdbd))
+* resolve the bot account in vikunja_assign when users/search omits bots ([#158](https://github.com/mikomiel/vikunja-agent-mcp/issues/158)) ([f85cb83](https://github.com/mikomiel/vikunja-agent-mcp/commit/f85cb830621bd47c39ec9d2fdb8dd169c4c9705e))
+* **richtext:** alternate nested empty list markers to avoid thematic breaks ([#176](https://github.com/mikomiel/vikunja-agent-mcp/issues/176)) ([6d15b5a](https://github.com/mikomiel/vikunja-agent-mcp/commit/6d15b5ad19b2f20d94d43bcddcf02fb20025e85d))
+* **tools:** escape underscores in PR comment lines across tools ([#178](https://github.com/mikomiel/vikunja-agent-mcp/issues/178)) ([bd257ff](https://github.com/mikomiel/vikunja-agent-mcp/commit/bd257ffe99252265a1f898ca3b24ef2557f2191b))
+
 ## [0.6.0](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.5.0...v0.6.0) (2026-12-28)
 
 
