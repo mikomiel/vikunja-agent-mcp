@@ -58,9 +58,9 @@ type laneMove struct {
 
 var fileBug = tool[fileBugArgs, fileBugResult]{
 	name: "vikunja_file_bug",
-	description: `File one defect that you found and do not fix now.
+	description: fmt.Sprintf(`File one defect that you found and do not fix now.
 
-The title becomes "component: summary". component is the broken part, a short lowercase name. evidence, impact and fix are Markdown. done_when: steps to tick off. assessment=true: nobody has confirmed it. severity, such as P1, sets priority and lane.`,
+The title is "component: summary", at most %d characters. component is the broken part, a short lowercase name. evidence, impact and fix are Markdown. done_when: %d-%d steps to tick off. assessment=true: unconfirmed. severity, such as P1, sets priority and lane.`, maxBugTitle, minSteps, maxSteps),
 	effect: adds,
 	run:    runFileBug,
 }
