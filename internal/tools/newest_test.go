@@ -41,12 +41,14 @@ func commented(t *testing.T, rows []commentRow, most int) (*mcp.ClientSession, *
 
 func TestNewestComments(t *testing.T) {
 	const total = 120
-	apart, together := make([]commentRow, total), make([]commentRow, total)
+	apart, together, spelled := make([]commentRow, total), make([]commentRow, total), make([]commentRow, total)
+	spellings := []string{"2026-01-01T10:00:00Z", "2026-01-01T11:00:00+01:00", "2026-01-01T10:00:00.000Z"}
 	start := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
 	for i := range total {
 		// The ids run against the time, as they can after an import.
 		apart[i] = commentRow{int64(total - i), start.Add(time.Duration(i) * time.Second).Format(time.RFC3339)}
 		together[i] = commentRow{int64(i + 1), start.Format(time.RFC3339)}
+		spelled[i] = commentRow{int64(i + 1), spellings[i%len(spellings)]}
 	}
 	for name, one := range map[string]struct {
 		rows  []commentRow
@@ -59,6 +61,7 @@ func TestNewestComments(t *testing.T) {
 		"the largest number":              {apart, 50, 40, nil, true},
 		"a server with short pages":       {apart, 5, 8, []int64{8, 7, 6, 5, 4, 3, 2, 1}, false},
 		"all comments of the same second": {together, 50, 3, []int64{118, 119, 120}, false},
+		"one second in several spellings": {spelled, 50, 3, []int64{118, 119, 120}, false},
 		"fewer comments than asked for":   {apart[:2], 50, 3, []int64{120, 119}, true},
 		"no comments":                     {nil, 50, 3, []int64{}, true},
 	} {
