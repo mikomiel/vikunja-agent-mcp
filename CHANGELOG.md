@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.8.0...v0.8.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* refuse to guess the lane of a task when filters fill the lanes ([#201](https://github.com/mikomiel/vikunja-agent-mcp/issues/201)) ([91c78a0](https://github.com/mikomiel/vikunja-agent-mcp/commit/91c78a0907788a38351210428cf4afdc3ac88897))
+
 ## [0.8.0](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.7.1...v0.8.0) (2026-12-30)
 
 
