@@ -265,6 +265,7 @@
         {"api": ["POST", "/projects/${Demo}/tasks", {"title": "New"}]},
         {"tool": "vikunja_list_tasks", "args": {"project": "Demo", "ready_only": true}, "error": ["LANES_BY_FILTER"], "expect": {"code": "refused"}},
         {"tool": "vikunja_list_bugs", "args": {"project": "Demo"}, "error": ["LANES_BY_FILTER"], "expect": {"code": "refused"}},
+        {"tool": "vikunja_list_bugs", "args": {"project": "Demo", "ready_only": false, "include_done": true, "search": "bug"}, "expect": {"count": 1, "stale_in_progress": 0, "bugs": [{"identifier": "DEMO-2", "lane": {"$absent": true}}]}},
         {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-3", "worker": "one"}, "error": ["LANES_BY_FILTER"], "expect": {"code": "refused", "write": "not_sent"}},
         {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-2", "claim_id": "${mine.claim_id}", "release": true}, "error": ["LANES_BY_FILTER"], "expect": {"code": "refused", "write": "not_sent"}},
         {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-2", "claim_id": "${mine.claim_id}", "release": true}, "error": ["LANES_BY_FILTER"], "expect": {"code": "refused", "write": "not_sent"}},

@@ -128,7 +128,7 @@ Also keep in mind:
 
 - A change by somebody else between the last read and a write is not seen, and the write can undo it.
 - `ready_only` does not read comments. Where a list does not look at lanes, or there is no kanban view, it still names a claimed task. A claim of it is refused.
-- When filters fill the lanes of a kanban view (`bucket_configuration_mode` is `filter`), Vikunja does not say in which lane a task is. Then `ready_only`, `vikunja_list_bugs`, `ready`, claims, and a lane in a call are refused with `LANES_BY_FILTER`, and `vikunja_file_bug` files the bug without a lane. `vikunja_list_lanes` works. `vikunja_get_task` can show the lane from before the filters.
+- When filters fill the lanes of a kanban view (`bucket_configuration_mode` is `filter`), Vikunja does not say in which lane a task is. Then `ready_only` (the default of `vikunja_list_bugs`), `ready`, claims, and a lane in a call are refused with `LANES_BY_FILTER`. `vikunja_list_bugs` with `ready_only` set to false lists the bugs without lanes, and its `stale_in_progress` is 0. `vikunja_file_bug` files the bug without a lane. `vikunja_list_lanes` works. `vikunja_get_task` can show the lane from before the filters.
 
 ### Questions
 

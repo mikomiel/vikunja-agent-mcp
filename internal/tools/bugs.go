@@ -103,7 +103,7 @@ func runListBugs(ctx context.Context, s *board.Session, in listBugsArgs) (listBu
 	if err != nil {
 		return none, err
 	}
-	route, kanban, err := readyScope(ctx, s, &project, query)
+	route, kanban, err := readyScope(ctx, s, &project, query, bool(in.ReadyOnly))
 	if err != nil {
 		return none, err
 	}

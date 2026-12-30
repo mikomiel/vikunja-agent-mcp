@@ -107,7 +107,7 @@ func runListTasks(ctx context.Context, s *board.Session, in listTasksArgs) (list
 	}
 	var kanban vikunja.View
 	if bool(in.ReadyOnly) {
-		if route, kanban, err = readyScope(ctx, s, project, query); err != nil {
+		if route, kanban, err = readyScope(ctx, s, project, query, true); err != nil {
 			return none, err
 		}
 	}
@@ -207,15 +207,17 @@ func resolveTaskProject(ctx context.Context, s *board.Session, ref *args.Ref, pi
 	return &found, nil
 }
 
-// readyScope selects the task-list route and kanban view for ready_only filtering.
+// readyScope selects the task-list route and kanban view for ready_only filtering. Without needLane,
+// a list that only shows the lane goes on without it when the lane of a task cannot be read.
 // Without a project, every project has its own lanes, so buckets are not expanded.
-func readyScope(ctx context.Context, s *board.Session, project *vikunja.Project, query url.Values) (vikunja.Route, vikunja.View, error) {
+func readyScope(ctx context.Context, s *board.Session, project *vikunja.Project, query url.Values, needLane bool) (vikunja.Route, vikunja.View, error) {
 	if project == nil {
 		return vikunja.ListTasks, vikunja.View{}, nil
 	}
 	query.Set("expand", "buckets")
 	kanban, err := s.TaskLanes(ctx, project.ID)
-	if err != nil && codeOf(err) != board.NotFound { // No kanban view means no lanes.
+	// No kanban view means no lanes.
+	if err != nil && codeOf(err) != board.NotFound && (needLane || codeOf(err) != board.Refused) {
 		return vikunja.Route{}, vikunja.View{}, err
 	}
 	return vikunja.ListTasksIn.With(project.ID), kanban, nil
