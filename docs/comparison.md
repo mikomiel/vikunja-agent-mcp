@@ -2,7 +2,7 @@
 
 Vikunja has [its own MCP server](https://vikunja.io/help/mcp). We gave the same 12 requests to agents with that server and to agents with this one, and then checked the board.
 
-**The short answer:** both nearly always got the board right: this server in 72 of 72 sessions, the built-in one in 69 of 72. All three misses were the same request, one that this server has a tool for. If your agent only reads and edits tasks, use the built-in server. This one can be worth a second process when agents work through an issue board: there it needed fewer tokens, fewer calls and less time in our setup.
+**The short answer:** both nearly always got the board right: this server in 72 of 72 sessions, the built-in one in 69 of 72. All three misses were the same request, one that this server has a tool for. A [second series](#work-cycle-tasks-bulk-reschedule-and-other-models) with other models was a tie: 89 of 90 for each server. This server needed fewer input tokens there too, but it had more tool errors in the work-cycle tasks. If your agent only reads and edits tasks, use the built-in server. This one can be worth a second process when agents work through an issue board: in the workflow requests of both series, the median session with it needed fewer tokens, fewer calls and less time.
 
 ## The numbers
 
@@ -30,7 +30,7 @@ All three misses of the built-in server were the request to pick the next bug. T
 ## Where the built-in server was as good or better
 
 - **General requests:** it was right every time, with the same median of 3 calls.
-- **The same change to many tasks:** it has a bulk update, and this server had none when we measured. To move the due date of eight tasks, it made the change in one call. This server took 8 update calls with Haiku and 16 with Sonnet, and more input tokens for the whole request. Since then, one call of `vikunja_update_task` can change up to 25 tasks. We have not measured that again.
+- **The same change to many tasks:** it has a bulk update, and this server had none when we measured. To move the due date of eight tasks, it made the change in one call. This server took 8 update calls with Haiku and 16 with Sonnet, and more input tokens for the whole request. Since then, one call of `vikunja_update_task` can change up to 25 tasks. In the [second series](#work-cycle-tasks-bulk-reschedule-and-other-models), with other models, this server then used fewer input tokens for this request, but the built-in one still needed fewer calls and less time.
 - **Tokens before the first call:** no real difference, about 6,500 for both.
 - **Refused reads:** in 6 of 36 Haiku sessions with this server, the model tried to open the server's skill as a file, and Claude Code refused. The table counts these as calls, but not as tool errors.
 
@@ -99,7 +99,7 @@ On `reschedule`, re-measured after bulk `vikunja_update_task`, this server used 
 
 - **Accuracy:** equal overall on the 15-task series (89 of 90 vs 89 of 90), and 12 of 12 vs 11 of 12 on `mistral-5-0-nano (high)` across the 4 re-measured tasks.
 - **Calls on general requests and `reschedule`:** fewer median calls on `mistral-5-0-flash (high)` `general` (3 vs 4) and on `reschedule` across all four configs (3 vs 4, 4 vs 11, 5 vs 6, and 5 vs 9).
-- **Tool errors on `cycle`:** fewer across all four configs (2 vs 27 on `mistral-5-0-flash (high)`, 2 vs 8 on `deepseek-flash (high)`, 1 vs 5 on `mistral-5-0-nano (high)`, and 1 vs 25 on `mistral-5-0-flash (max)`). Of the 65 `cycle` tool errors on this server, 29 came from `vikunja_assign` failing to resolve the bot account because Vikunja 2.9.1's user search omits bots (tracked in #155), 24 came from passing the bot username or worker name as `actor`, 11 were `vikunja_claim_task` refusing a task that was already in `Doing` or already claimed, and 1 was an unknown argument (`task_id`) on `vikunja_create_task`.
+- **Tool errors on `cycle`:** fewer across all four configs (2 vs 27 on `mistral-5-0-flash (high)`, 2 vs 8 on `deepseek-flash (high)`, 1 vs 5 on `mistral-5-0-nano (high)`, and 1 vs 25 on `mistral-5-0-flash (max)`). Of the 65 `cycle` tool errors on this server, 29 came from `vikunja_assign` failing to resolve the bot account because Vikunja 2.9.1's user search omits bots (fixed in 0.7.0, after these runs, and not measured again), 24 came from passing the bot username or worker name as `actor`, 11 were `vikunja_claim_task` refusing a task that was already in `Doing` or already claimed, and 1 was an unknown argument (`task_id`) on `vikunja_create_task`.
 - **Time on `mistral-5-0-flash (high)` `cycle` and on `reschedule`:** slightly shorter median time on `mistral-5-0-flash (high)` `cycle` (23.8 vs 26.1 s), and shorter on `reschedule` across all four configs (5.1 vs 7.0 s, 6.2 vs 7.3 s, 7.7 vs 8.5 s, and 8.7 vs 14.9 s).
 
 ### Where this server was better
