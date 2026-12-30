@@ -473,14 +473,14 @@ Closes (or moves to `closing.review_lane`) Vikunja tasks referenced by a merged 
 |---|---|
 | `--pr` | Required merged pull request reference (`owner/repo#7` or pull request URL), validated against `[pull_requests].repositories` when set |
 | `--task` | Task reference such as `DEMO-12` or numeric ID (repeatable; may be combined with one body source) |
-| `--from-body-env` | Name of an environment variable holding the pull request body (mutually exclusive with `--from-body-file`) |
+| `--from-body-env` | Name of an environment variable holding the pull request body (must be set; may be empty; mutually exclusive with `--from-body-file`) |
 | `--from-body-file` | Path to a file holding the pull request body, capped at 256 KiB (mutually exclusive with `--from-body-env`) |
 | `--comment` | Optional closing comment or bug resolution summary (claim/release record formats are refused) |
 | `--actor` | Actor name from `[actors]` when more than one actor is configured (must not be blank when passed) |
 | `--force` | Close non-bug tasks even when open subtasks remain; does not bypass `closing.require_checklist`, `closing.review_lane`, or open subtasks on bugs |
 | `--json` | Emit a single deterministic JSON line to stdout |
 
-At least one task source (`--task`, `--from-body-env`, or `--from-body-file`) is required. When a body source contains no closing task references, `close` exits `0` with `"note": "no closing task references found"` and makes no API calls.
+At least one task source (`--task`, `--from-body-env`, or `--from-body-file`) is required. An unset `--from-body-env` variable exits `2` before making any API calls; a set-but-empty variable is treated as a body with no closing references. When a body source contains no closing task references, `close` exits `0` with `"note": "no closing task references found"` and makes no API calls.
 
 #### Body parsing
 
@@ -530,7 +530,7 @@ When `closing.review_lane` is configured, add:
 |---|---|
 | `0` | All referenced tasks succeeded (`closed`, `moved_to_review`, `already_closed`, `already_recorded`, or `not_visible`), no closing references were found, or `-h`/`--help` was requested |
 | `1` | One or more tasks failed (including `[closing]` refusals or API/comment-read errors), or writing stdout failed |
-| `2` | Invalid flags, unexpected arguments, missing `--pr` or task source, blank `--actor`, unreadable or oversized `--from-body-file`, `VIKUNJA_MCP_READ_ONLY=true`, or invalid config/actor/token setup |
+| `2` | Invalid flags, unexpected arguments, missing `--pr` or task source, blank `--actor`, unset `--from-body-env` variable, unreadable or oversized `--from-body-file`, `VIKUNJA_MCP_READ_ONLY=true`, or invalid config/actor/token setup |
 
 With `--json`, stdout receives one deterministic JSON line with top-level keys `ok` (boolean), `pr` (normalized `owner/repo#N`), `tasks` (array of per-task outcomes with `ref`, `identifier`, `task_id`, `kind`, `status`, `changed`, `done`, `comment_id`, `message`, `note`, `error`), and optional `note`. Loaded token values are redacted as `[token]` from messages, notes, errors, and stderr diagnostics.
 
