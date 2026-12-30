@@ -6,6 +6,8 @@
 
 An [MCP](https://modelcontextprotocol.io/) server for people who let coding agents work from a [Vikunja](https://vikunja.io/) board: the agent finds work that is ready, files the defects it meets in a fixed form, and closes them with evidence.
 
+Vikunja has its own MCP server, which is enough to read and edit tasks. This one is for agents that work through an issue board in this way, and claim a task before they start so that others leave it alone: see [Do you need it?](#do-you-need-it)
+
 ![Animation of a Claude Code session on the demo board. The agent picks the P0 password reset bug and says which bugs are not ready. It looks for a duplicate and files a new bug about UTC times in an export. Then it closes a typo bug, records the pull request and says that it did not check it.](https://raw.githubusercontent.com/mikomiel/vikunja-agent-mcp/main/docs/assets/demo-session.svg)
 
 This is a real session on the [demo board](#try-it-without-your-own-vikunja), shortened.
@@ -111,7 +113,17 @@ In PowerShell 7.1 or later, use `$env:VIKUNJA_TOKEN = Read-Host -MaskInput`.
 
 For Claude Desktop, Cursor, VS Code, Codex CLI and others, see [Client configuration](docs/clients.md).
 
-**4. Check the connection.** Start the client again (Claude Code asks you to approve a new server from `.mcp.json`) and ask: `Call vikunja_whoami.` The reply names the account that the token belongs to (`account`, with `"kind": "bot"` for a bot) and the number of projects that it sees (`projects_visible`).
+**4. Check the connection.** In the same shell, run `doctor` with your address:
+
+```sh
+VIKUNJA_URL=https://vikunja.example.com vikunja-agent-mcp doctor
+```
+
+In PowerShell, set `$env:VIKUNJA_URL = "https://vikunja.example.com"` first, then run only `vikunja-agent-mcp doctor`.
+
+`doctor` only reads. It checks the address, the version of Vikunja, the token, its permissions and the projects that it sees, and ends with `status: ok` or `status: problems found`. It takes its settings from the shell and not from `.mcp.json`, so set any other `VIKUNJA_` variable that you use there too. See [`doctor`](docs/cli.md#doctor---actor-name---json).
+
+Then start the client again (Claude Code asks you to approve a new server from `.mcp.json`) and ask: `Call vikunja_whoami.` The reply names the account that the token belongs to (`account`, with `"kind": "bot"` for a bot) and the number of projects that it sees (`projects_visible`).
 
 **5. Try it.** Use the name of one of the projects that you shared:
 
@@ -136,6 +148,22 @@ go install github.com/mikomiel/vikunja-agent-mcp/cmd/vikunja-agent-mcp@latest
 
 Go puts it in `$(go env GOBIN)`, or in `$(go env GOPATH)/bin` when `GOBIN` is not set. Put that directory on your `PATH`, or give the client the full path.
 
+## Update, remove, or fix a problem
+
+| | uv | pipx |
+|---|---|---|
+| Update | `uv tool upgrade vikunja-agent-mcp` | `pipx upgrade vikunja-agent-mcp` |
+| Remove | `uv tool uninstall vikunja-agent-mcp` | `pipx uninstall vikunja-agent-mcp` |
+
+If you installed a fixed version with uv, `upgrade` stays on it: use `uv tool install vikunja-agent-mcp@latest`. Restart the client after an update. The [plugin](docs/claude-code-plugin.md#update) and the [container](docs/container.md) have their own steps. After removing the program, take the server out of the client configuration and delete its token in Vikunja. That is enough to stop the access. You can also delete the bot if nothing else uses it, but we have not tested what then happens to its tasks and comments.
+
+When something does not work, run [`doctor`](docs/cli.md#doctor---actor-name---json) first. The usual causes:
+
+- **The client does not find the program:** give the full path as `command`. `command -v vikunja-agent-mcp` prints it; in PowerShell, `(Get-Command vikunja-agent-mcp).Source`. See [Client configuration](docs/clients.md).
+- **401:** the token is wrong, expired or disabled, or it lacks a permission. The error usually says which. The permissions of a token are fixed, so make a new one, then restart the client.
+- **`projects_visible` is 0:** share the projects with the bot, with write permission.
+- **`supported=no`:** Vikunja is older than 2.8.0. Update Vikunja.
+
 ## Do you need it?
 
 Vikunja 2.7.0 and later has [its own MCP server](https://vikunja.io/help/mcp) at `/api/v2/mcp`. It is part of Vikunja, so there is nothing more to install. Its token presets cover tasks, projects, labels, assignees, comments and user search, and a full access preset allows every operation available through MCP. If an agent only has to read and edit tasks, use it.
@@ -152,7 +180,9 @@ Use this server when agents share a board and have to follow its rules:
 
 It searches for possible duplicates by shared words: `vikunja_find_duplicates` takes a title and looks in the titles and descriptions of open bugs, and filing a bug names a few such bugs. These are leads, not a verdict. The search finds whole words only, ignoring case and accents, and in a script that puts no spaces between words only the same whole run of characters. So it can miss a defect that is described in other words. Have the agent search before it files, and read the hits.
 
-We [compared both servers](docs/comparison.md) on 12 requests with two models, 144 sessions in all. Both nearly always left the board right: this one in 72 of 72 sessions, the built-in one in 69 of 72. In the issue workflow, the median session with this server read less than half as many input tokens. The built-in server was better at changing many tasks at once; since then, one call here can change up to 25 tasks, which we have not measured again. We wrote the requests and the rules ourselves, so read the limits on that page too.
+We [compared both servers](docs/comparison.md) on 12 requests with two models, 144 sessions in all. Both nearly always left the board right: this one in 72 of 72 sessions, the built-in one in 69 of 72. In the issue workflow, the median session with this server read less than half as many input tokens. The built-in server was better at changing many tasks at once.
+
+In a [second series](docs/comparison.md#work-cycle-tasks-bulk-reschedule-and-other-models) with two other models, the result was a tie: each server was right in 89 of 90 sessions. This one read fewer input tokens. The built-in one had fewer tool errors when agents claimed tasks, handed them over and asked questions. One call here could by then change up to 25 tasks, but the built-in server still needed fewer calls to reschedule eight. We wrote the requests and the rules ourselves, so read the limits on that page too.
 
 The cost: it is a second process to install and update, and it does not cover every Vikunja feature. Both servers can run side by side.
 
@@ -180,12 +210,14 @@ Set `VIKUNJA_MCP_READ_ONLY=true` to expose only the board-reading tools to a rev
 - [Client configuration](docs/clients.md): Claude Code, Claude Desktop, Cursor, VS Code, Codex CLI, other stdio clients, and the skill for agents
 - [Configuration](docs/configuration.md): environment variables, config file, accounts, token permissions, log
 - [Claude Code plugin](docs/claude-code-plugin.md) and [container image](docs/container.md)
+- [CLI subcommands](docs/cli.md): `doctor`, `check-config`, `check-update`, `ready`, and `close` for CI
 - [HTTP transport](docs/http.md): one shared server, health and readiness
 - [Changelog](CHANGELOG.md)
 
 ## Security
 
 - The token decides what the agent can do. Give it only the [permissions the tools need](docs/configuration.md#token-permissions).
+- With the recommended token, an agent can delete tasks and labels. `vikunja_delete_task` moves a task to the trash, where a person can restore it for a while. Deleting a label with `vikunja_manage_labels` removes it from every task and cannot be undone; a bot can do this only to labels that it created. Both need only `confirm=true`, which the agent sets itself. To prevent this, leave out the permissions `tasks`, `delete` and `labels`, `delete`. Only these two actions stop working, but `doctor` then reports both permissions as missing and ends with `status: problems found`. You can ignore that if it lists no other problem. The agent can still overwrite and close tasks.
 - `VIKUNJA_MCP_PINNED_PROJECT` limits the tools to the tasks of one project. Labels belong to the account and not to a project, so `vikunja_manage_labels` still lists the titles of all of them. To limit what the server can see at all, use a bot account and share only that project with it.
 - The server uses stdio unless you turn on HTTP. Over HTTP, everyone who can call the server acts with its Vikunja token. `VIKUNJA_MCP_AUTH_TOKEN` is one token for all callers: it does not tell them apart. Read [HTTP transport](docs/http.md#security) before you turn it on.
 - The tools that create and share projects and manage teams are off unless you turn them on. `vikunja_create_task` can still make a missing project when a call sets `create_project_if_missing` and the token has the permission `projects`, `create`. Leave that permission out if no call may make a project.
@@ -197,6 +229,8 @@ Report vulnerabilities through [the private channel](SECURITY.md).
 ## Independent project
 
 This is an independent project. It is not affiliated with or endorsed by the Vikunja project.
+
+It is at version 0.x: a minor release can change a tool or need a newer Vikunja (0.6.0 dropped Vikunja 2.7.1), so read the [changelog](CHANGELOG.md) before you update. Only the [latest release](SECURITY.md) gets fixes. We have not tested it with Vikunja Cloud.
 
 ## Help and contributing
 
