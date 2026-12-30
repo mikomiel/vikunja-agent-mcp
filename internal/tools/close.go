@@ -625,6 +625,7 @@ func closeOneTask(
 	commentID, shown, note, err := setDoneOrReview(ctx, s, current, true, reviewLane, commentHTML)
 	if commentID != 0 {
 		outcome.CommentID = commentID
+		outcome.Changed = true
 	}
 	if err != nil {
 		outcome.Status = "error"
