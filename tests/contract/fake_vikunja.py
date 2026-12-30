@@ -427,13 +427,14 @@ class Vikunja:
         archived = query.get("is_archived") == ["true"]
         wanted = query.get("q", [""])[0].casefold()
         rows = [
-            self.show_project(user, one)
+            one
             for one in self.projects.values()
             if self.permission(user, one["id"]) >= 0
             and (archived or not one["is_archived"])
             and wanted in one["title"].casefold()
         ]
         reply = page_of(rows, query)
+        reply["items"] = [self.show_project(user, one) for one in reply["items"]]
         # Pseudo projects come with every page and no count includes them.
         reply["items"].append({"id": -1, "title": "Favorites", "identifier": "", "owner": None})
         return reply
@@ -1098,6 +1099,7 @@ def moment(text: str) -> datetime.datetime:
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True  # Or a reply can wait 40 ms for the client to acknowledge.
     vikunja: Vikunja
 
     def handle_request(self) -> None:
