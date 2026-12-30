@@ -285,6 +285,10 @@ func runUpgrade(ctx context.Context, args []string, cfg Config) error {
 	txCtx, txCancel := context.WithTimeout(context.WithoutCancel(ctx), 2*transitionTimeout(opts.healthTimeout))
 	defer txCancel()
 
+	// Tag :previous before :current so a SIGKILL or power loss mid-transition leaves a valid
+	// fallback tag for manual rollback. Clean automatic rollback in handleUpgradeFailure keeps
+	// :previous pointing at current.ID instead of re-tagging any older image, avoiding an extra
+	// tag step/timeout and an untag path on first upgrade.
 	if candidate.ID != current.ID {
 		if err := tagImage(txCtx, cfg.Runner, cfg.Env, redactor, current.ID, PreviousTag); err != nil {
 			return fmt.Errorf("tag %s (running service untouched): %w", PreviousTag, err)
@@ -408,10 +412,11 @@ func runRollback(ctx context.Context, args []string, cfg Config) error {
 	// inspect it again now that the unit has restarted to load the auth token for /readyz.
 	if authToken == "" {
 		if ci, err := inspectContainer(txCtx, cfg.Runner, cfg.Env, redactor, cf.container); err != nil {
+			active := reportActiveVersion(txCtx, cfg, redactor, cf.container)
 			if errors.Is(err, errAuthToken) {
-				active := reportActiveVersion(txCtx, cfg, redactor, cf.container)
 				return fmt.Errorf("rollback restarted %s but could not load auth token (%w); active container reports %s", cf.unit, err, active)
 			}
+			return fmt.Errorf("rollback restarted %s but could not inspect container %s (%w); active container reports %s", cf.unit, cf.container, err, active)
 		} else {
 			authToken = ci.AuthToken
 		}

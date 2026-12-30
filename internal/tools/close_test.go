@@ -1254,9 +1254,9 @@ func TestCloseFromCIClosingRulesAndSubtasks(t *testing.T) {
 			Tasks: []string{"DEMO-1"},
 			PR:    "example/widget#7",
 		})
-		if err != nil || first.OK || first.Tasks[0].Status != "error" || first.Tasks[0].CommentID == 0 {
+		if err != nil || first.OK || first.Tasks[0].Status != "error" || first.Tasks[0].CommentID == 0 || !first.Tasks[0].Changed {
 			srv.Close()
-			t.Fatalf("expected partial failure after comment on failed move, got report=%+v err=%v", first, err)
+			t.Fatalf("expected partial failure with Changed=true after comment on failed move, got report=%+v err=%v", first, err)
 		}
 
 		board.mu.Lock()
