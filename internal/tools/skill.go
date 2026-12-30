@@ -22,6 +22,7 @@ var (
 )
 
 // addSkill serves each file of the skill as a resource, which needs no token and nothing from Vikunja.
+// The order of the map does not matter: the SDK lists resources sorted by URI.
 func addSkill(server *mcp.Server) {
 	for path, text := range plugin.Skill {
 		one := mcp.Resource{URI: skillRoot + path, Name: path, MIMEType: "text/markdown", Size: int64(len(text))}
