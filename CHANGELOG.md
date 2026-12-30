@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.7.0...v0.7.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* report partial close changes, surface rollback inspect errors, and expand migration inspect command ([#182](https://github.com/mikomiel/vikunja-agent-mcp/issues/182)) ([6e6b55f](https://github.com/mikomiel/vikunja-agent-mcp/commit/6e6b55fbb364867fff61d63195f5d054af8eda09))
+
 ## [0.7.0](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.6.0...v0.7.0) (2026-12-30)
 
 
