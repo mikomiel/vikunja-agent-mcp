@@ -47,7 +47,7 @@ HERE = Path(__file__).parent
 DEMO = {"title": "Demo", "identifier": "DEMO"}
 START_SECONDS = 30
 CALL_SECONDS = 90
-FAKE_ONLY = ("faults", "max_requests", "more_labels", "more_projects", "not_requested")
+FAKE_ONLY = ("fake_only", "faults", "max_requests", "more_labels", "more_projects", "not_requested")
 #: The tokens in use. `hide` keeps them out of everything that the driver prints.
 SECRETS: set[str] = set()
 

@@ -38,6 +38,8 @@ type View struct {
 	DoneBucketID int64 `json:"done_bucket_id"`
 	// DefaultBucketID is the lane of a new task, and 0 for the first one.
 	DefaultBucketID int64 `json:"default_bucket_id"`
+	// BucketMode is "manual", or "filter" when a filter for each lane decides what is in it.
+	BucketMode string `json:"bucket_configuration_mode"`
 }
 
 type Bucket struct {

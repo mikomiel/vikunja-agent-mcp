@@ -214,7 +214,7 @@ func openBugs(ctx context.Context, s *board.Session, projectID int64, label stri
 	// Without its lane a bug is still a lead, so the views get only half of the time that is left.
 	brief, done := part(ctx, 1, 2)
 	defer done()
-	if kanban, err := s.Kanban(brief, projectID); err == nil {
+	if kanban, err := s.TaskLanes(brief, projectID); err == nil {
 		for i, one := range rows {
 			rows[i].lane = laneOf(vikunja.Task{Buckets: one.Buckets}, kanban.ID)
 		}

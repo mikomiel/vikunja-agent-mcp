@@ -336,6 +336,8 @@ class Vikunja:
         used += [index for project_id, index in self.moved if project_id == number]
         task["index"] = 1 + max(used, default=0)
         for view in self.boards(task["project_id"]):
+            if view["bucket_configuration_mode"] == "filter":  # It stores no bucket then.
+                continue
             bucket = view["done_bucket_id" if task["done"] else "default_bucket_id"]
             self.in_bucket[task["id"], view["id"]] = bucket
 
@@ -603,6 +605,12 @@ class Vikunja:
     def list_views(self, user: Any, query: Any, body: Any, project: str) -> Any:
         number = self.project(user, project)["id"]
         return page_of([v for v in self.views.values() if v["project_id"] == number], query)
+
+    @route("PUT", "/projects/{project}/views/{view}", "projects_views.update")
+    def update_view(self, user: Any, query: Any, body: Any, project: str, view: str) -> Any:
+        shown = self.views[self.kanban(user, project, view, 2)]
+        shown["bucket_configuration_mode"] = body["bucket_configuration_mode"]
+        return shown
 
     @route("DELETE", "/projects/{project}/views/{view}", "projects_views.delete")
     def delete_view(self, user: Any, query: Any, body: Any, project: str, view: str) -> Any:

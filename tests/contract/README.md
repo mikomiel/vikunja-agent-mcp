@@ -93,6 +93,7 @@ Every case gets its own server process, so no case depends on what another one l
 | `steps` | Tool calls, in order |
 | `after` | The board after the last step, or `"unchanged"` |
 | `faults` | What the fake does wrong; the fields are those of `Fault` in `fake_vikunja.py` |
+| `fake_only` | Why the case cannot run on a real Vikunja |
 | `max_requests`, `not_requested` | Limits on the requests that reach the fake |
 | `more_projects` | How many more projects the fake has, for a list that is too long to read |
 | `more_labels` | The same for labels |
