@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.8.0](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.7.1...v0.8.0) (2026-12-30)
+
+
+### Features
+
+* log the requests, reply size and argument names of each call ([#197](https://github.com/mikomiel/vikunja-agent-mcp/issues/197)) ([a6215af](https://github.com/mikomiel/vikunja-agent-mcp/commit/a6215af484d01a229b5361479ecafbfd943032b2))
+* **skill:** explain how to write a bug report and link tasks ([#195](https://github.com/mikomiel/vikunja-agent-mcp/issues/195)) ([13414ba](https://github.com/mikomiel/vikunja-agent-mcp/commit/13414baa8012ffbb2c7250f1ee9281616ce552c1))
+* **skill:** serve the skill as a guide with reference files ([#192](https://github.com/mikomiel/vikunja-agent-mcp/issues/192)) ([c2e5579](https://github.com/mikomiel/vikunja-agent-mcp/commit/c2e55799f5558e311148a21127abfc548c9f43f1))
+
+
+### Bug Fixes
+
+* say what to do when the address or the version of Vikunja is wrong ([#196](https://github.com/mikomiel/vikunja-agent-mcp/issues/196)) ([890c0c9](https://github.com/mikomiel/vikunja-agent-mcp/commit/890c0c97ffd02db0d9027216476c049a8812aa3f))
+
 ## [0.7.1](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.7.0...v0.7.1) (2026-12-30)
 
 
