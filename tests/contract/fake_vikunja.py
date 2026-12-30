@@ -858,6 +858,8 @@ class Vikunja:
         if self.active_fault and self.active_fault.unstable_ties:
             page = int(query.get("page", ["1"])[0])
             per_page = int(query.get("per_page", [str(MAX_PER_PAGE)])[0])
+            for row in rows:  # The case can take more than a second.
+                row["created"] = rows[0]["created"]
             rows.sort(
                 key=lambda row: (
                     (row["id"] * 2654435761)
