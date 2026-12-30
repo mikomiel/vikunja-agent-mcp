@@ -4,12 +4,16 @@
     {"name": "the tools are those of tools.json", "difference": 60, "account": "user", "steps": [{"tools": "without admin"}]},
     {"name": "the admin tools are there when they are enabled", "account": "user", "admin": true, "steps": [{"tools": "with admin"}]},
     {
-      "name": "the skill is a resource",
+      "name": "the files of the skill are resources",
       "difference": 59,
       "account": "user",
       "steps": [
-        {"mcp": "resources/list", "expect": {"resources": {"$exact": [{"uri": "skill://vikunja-issues/SKILL.md", "name": "vikunja-issues", "mimeType": "text/markdown", "size": {"$any": true}, "description": {"$contains": "Vikunja"}}]}}},
-        {"mcp": "resources/read", "params": {"uri": "skill://vikunja-issues/SKILL.md"}, "expect": {"contents": {"$exact": [{"uri": "skill://vikunja-issues/SKILL.md", "mimeType": "text/markdown", "text": {"$contains": "vikunja_file_bug"}}]}}}
+        {"mcp": "resources/list", "expect": {"resources": {"$exact": [{"uri": "skill://vikunja-issues/SKILL.md", "name": "vikunja-issues", "mimeType": "text/markdown", "size": {"$any": true}, "description": {"$contains": "Vikunja"}},
+          {"uri": "skill://vikunja-issues/references/triage.md", "name": "references/triage.md", "mimeType": "text/markdown", "size": {"$any": true}, "description": {"$contains": "bug"}},
+          {"uri": "skill://vikunja-issues/references/working.md", "name": "references/working.md", "mimeType": "text/markdown", "size": {"$any": true}, "description": {"$contains": "task"}}
+        ]}}},
+        {"mcp": "resources/read", "params": {"uri": "skill://vikunja-issues/SKILL.md"}, "expect": {"contents": {"$exact": [{"uri": "skill://vikunja-issues/SKILL.md", "mimeType": "text/markdown", "text": {"$contains": "vikunja_file_bug"}}]}}},
+        {"mcp": "resources/read", "params": {"uri": "skill://vikunja-issues/references/working.md"}, "expect": {"contents": {"$exact": [{"uri": "skill://vikunja-issues/references/working.md", "mimeType": "text/markdown", "text": {"$contains": "vikunja_claim_task"}}]}}}
       ]
     },
     {

@@ -21,8 +21,9 @@ docker compose -f examples/demo/compose.yaml down
 `run` makes 180 benchmark runs: 2 servers, 2 models, 15 tasks, 3 repeats (`concurrent` launches 2 parallel sessions on one board; `handoff` runs 2 sequential sessions). Use `--limit`, `--tasks`, `--models` or `--repeats` for fewer.
 
 - `--loading` says when Claude Code loads the tool definitions, in both arms alike. `demand` is the default, because it is what a user gets without a setting: the model sees only the names of the tools and the instructions of the server, and loads definitions with [tool search](https://code.claude.com/docs/en/mcp#scale-with-mcp-tool-search). With `start`, all definitions are in the context from the first request.
+- `--skill` adds the two tools with which Claude Code lists and reads MCP resources, in both arms alike. The instructions of our server name its skill, so a session can read it as a user's session does. Nothing makes it read the skill: `summary` counts the resources that the agents asked for. To compare two versions of the skill, build the server of each version, run `--arms agent --skill` with a result file for each, and compare the two summaries.
 - It writes one JSON line for each session and skips those that are in the file, so start it again after a stop. Ctrl-C lets the present sessions end first.
-- It refuses a file with sessions of another Claude Code, Vikunja, server, request, board or loading.
+- It refuses a file with sessions of another Claude Code, Vikunja, server, request, board or loading, or with `--skill` in only one of them.
 - A usage limit, a lost network or a crash of Claude Code says nothing about a server. Such a session is written as dropped, the run stops, and the next run repeats it. `summary` counts them for each server. Every other error, such as a context that is too long, is a result.
 - Each line holds the board before and after. After a change of a check, `score --results FILE` judges the same sessions again.
 - `--keep DIR` saves the transcripts. Keep them and the result file out of the repository.
@@ -51,7 +52,7 @@ python3 tests/agents/compare.py run \
 
 - The model, the client and [the rules of the board](rules.md), which name no tool and give the ids of the project, the owner (`{owner}`) and the bot (`{bot}`), plus plain-language rules for named-worker claims, handoffs and questions.
 - A new board for each session, with 60 invented tasks (Vikunja returns 50 on a page), an owner and a bot. The bot sees only that board.
-- One more tool, `Read`, only for the files in which Claude Code saves large answers, and with `--loading demand` also `ToolSearch`. No other tools, settings, memory or skills. Both servers offer skills, and neither is loaded.
+- One more tool, `Read`, only for the files in which Claude Code saves large answers, and with `--loading demand` also `ToolSearch`. No other tools, settings, memory or skills. Both servers offer skills. Without `--skill`, a session cannot read them.
 - The requests and the checks in [tasks.py](tasks.py).
 
 ## What to know when you read the numbers

@@ -168,6 +168,7 @@ def _compare_args(server_bin: Path) -> SimpleNamespace:
         url="http://127.0.0.1:3456",
         server=str(server_bin),
         loading="demand",
+        skill=False,
         timeout=5,
         keep=None,
         pass_env=[],
@@ -472,6 +473,34 @@ def test_compare_aggregate():
     assert ok["agents"] == [first, other]
 
 
+def test_compare_counts_the_resources_that_the_agents_ask_for(tmp_path: Path, capsys):
+    uri = "skill://demo/SKILL.md"
+    usage = dict.fromkeys(compare.TOKENS.values(), 1)
+    events = [
+        {"type": "system", "subtype": "init", "model": "demo-model"},
+        {"type": "assistant", "message": {"model": "demo-model", "usage": usage, "content": [
+            {"type": "tool_use", "id": "a", "name": "ReadMcpResourceTool", "input": {"uri": uri}},
+            {"type": "tool_use", "id": "b", "name": "Read", "input": {"file_path": "/x"}},
+        ]}},
+        {"type": "result", "usage": usage},
+    ]
+    numbers = compare.measure(events, late=False, seconds=1)
+    assert (numbers["resource_reads"], numbers["calls"]) == ([uri], 2)
+    both = compare.aggregate([numbers, numbers], wall_seconds=2)
+    assert both["resource_reads"] == [uri, uri]
+
+    def row(reads: list[str], **setup) -> str:
+        return json.dumps({**numbers, "arm": "agent", "task": "file", "success": True,
+                           "resource_reads": reads, "setup": setup}) + "\n"
+
+    results = tmp_path / "results.jsonl"
+    results.write_text(row([uri, uri], skill=True) + row([], skill=True) + row([]))
+    compare.summary(SimpleNamespace(results=results))
+    out = capsys.readouterr().out
+    assert f"| {uri} | 1 of 2 |" in out
+    assert "| none | 1 of 2 |" in out
+
+
 def test_compare_setups_digests(tmp_path: Path, monkeypatch):
     server_bin = tmp_path / "server"
     server_bin.write_bytes(b"binary")
@@ -617,6 +646,7 @@ def _openai_args(
         url="http://127.0.0.1:3456",
         server=str(server_bin) if server_bin is not None else "unused",
         loading="start",
+        skill=False,
         timeout=timeout,
         keep=keep,
         pass_env=[],

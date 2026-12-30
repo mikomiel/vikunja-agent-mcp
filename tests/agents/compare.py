@@ -38,6 +38,8 @@ from tasks import TASKS, verdict
 
 NAME = "vikunja"  # The name of the MCP server in both arms, so that it tells the model nothing.
 SEARCH = "ToolSearch"  # The tool of Claude Code that loads tool definitions on demand.
+RESOURCE = "ReadMcpResourceTool"  # The tool of Claude Code that reads a resource, such as a skill.
+RESOURCES = ["ListMcpResourcesTool", RESOURCE]
 LOADING = ["demand", "start"]
 INPUT = {"fresh": "input_tokens", "cache_write": "cache_creation_input_tokens",
          "cache_read": "cache_read_input_tokens"}
@@ -71,6 +73,7 @@ def talk(args, home: pathlib.Path, model: str, rules: str, prompt: str,
     saved = saved_answers(folder)
     # Without the search tool in this list, Claude Code loads all definitions at the start.
     tools = ["Read", SEARCH] if args.loading == "demand" else ["Read"]
+    tools += RESOURCES if args.skill else []
     command = [
         args.claude, "-p", "--model", model,
         "--append-system-prompt", rules,
@@ -129,7 +132,7 @@ def only_our_server(init: dict, tools: list[str]) -> None:
 
 def measure(events: list[dict], late: bool, seconds: float) -> dict:
     """The numbers of one session. A session that ran out of time has no totals."""
-    calls, searches, errors, saved, first = {}, set(), 0, 0, 0
+    calls, searches, resources, errors, saved, first = {}, set(), [], 0, 0, 0
     model = next((e["model"] for e in events if e.get("subtype") == "init"), "")
     for event in events:
         message = event.get("message")
@@ -142,6 +145,8 @@ def measure(events: list[dict], late: bool, seconds: float) -> dict:
                 searches.add(part["id"])
             elif part["type"] == "tool_use":
                 calls[part["id"]] = part["name"]
+                if part["name"] == RESOURCE:
+                    resources.append(str(part["input"].get("uri")))
             elif (part["type"] == "tool_result" and part["tool_use_id"] not in searches
                   and calls.get(part["tool_use_id"]) != "Read"):
                 text = part.get("content") or ""
@@ -164,7 +169,7 @@ def measure(events: list[dict], late: bool, seconds: float) -> dict:
     return {
         "model": model, "ended": ended, "calls": len(calls),
         "tool_searches": len(searches), "tool_errors": errors, "large_answers": saved,
-        "file_reads": list(calls.values()).count("Read"),
+        "file_reads": list(calls.values()).count("Read"), "resource_reads": resources,
         **{name: usage.get(field) for name, field in TOKENS.items()}, "first_input": first,
         "cost_usd": result.get("total_cost_usd"), "seconds": round(seconds, 1),
         "turns": result.get("num_turns"),
@@ -187,6 +192,7 @@ def aggregate(runs: list[dict], wall_seconds: float) -> dict:
         "model": runs[0]["model"],
         "ended": ended,
         **{field: total(field) for field in summed},
+        "resource_reads": [uri for run in runs for uri in run.get("resource_reads", [])],
         "seconds": round(wall_seconds, 1),
         "agents": runs,
     }
@@ -332,6 +338,7 @@ def setups(args) -> dict[tuple[str, str], dict]:
             "claude": re.search(r"([\d.]+) \(Claude Code\)", text)[1], "vikunja": vikunja_version,
             "server": program if arm == "agent" else "native",
             "request": digest(task.prompt, task.mode), "loading": args.loading,
+            **({"skill": True} if args.skill else {}),
         } for arm in ARMS for task in TASKS}
 
 
@@ -459,6 +466,12 @@ def summary(args) -> int:
               f"{sum(r['large_answers'] for r in found)} | "
               f"{spread(found, *INPUT)} | {spread(found, 'first_input')} | "
               f"{spread(found, 'output')} | {spread(found, 'seconds')} |")
+    read = [set(row["resource_reads"]) for row in rows if row.get("setup", {}).get("skill")]
+    if read:
+        table("Resource that the agents asked for", "Runs")
+        for uri, count in collections.Counter(itertools.chain(*read)).most_common():
+            print(f"| {uri} | {count} of {len(read)} |")
+        print(f"| none | {read.count(set())} of {len(read)} |")
     for model in models:
         table(f"Task, with {model}", "Kind",
               *(f"{arm}: right, calls, input tokens" for arm in ARMS))
@@ -497,6 +510,8 @@ def main() -> int:
     parser.add_argument("--models", nargs="+", default=None)
     parser.add_argument("--loading", choices=LOADING, default=None,
                         help="when Claude Code loads the tool definitions, in both arms")
+    parser.add_argument("--skill", action="store_true",
+                        help="let Claude Code read MCP resources, so also the skill of a server")
     parser.add_argument("--tasks", nargs="+", choices=names, default=names)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--limit", type=int, help="run at most so many sessions now")
@@ -518,6 +533,8 @@ def main() -> int:
     else:
         if args.loading == "demand":
             parser.error("--loading demand is not supported with --client openai")
+        if args.skill:
+            parser.error("--skill is not supported with --client openai")
         args.loading = "start"
         if args.max_turns < 1:
             parser.error("--max-turns must be at least 1")

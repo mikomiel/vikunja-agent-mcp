@@ -3,15 +3,35 @@
 package plugin
 
 import (
-	_ "embed"
+	"embed"
+	"io/fs"
 	"strings"
 )
 
-//go:embed skills/vikunja-issues/SKILL.md
-var file string
+const root = "skills/vikunja-issues"
 
-// Skill is the SKILL.md that explains how to work on issues with the tools. Its lines end with a line
-// feed, also when Git wrote the file with the line ends of Windows before the build.
-var Skill = unixLines(file)
+//go:embed skills/vikunja-issues
+var files embed.FS
+
+// Skill holds the files of the skill that explains how to work on issues with the tools, by their
+// path in its directory. SKILL.md is the one to read first, and it names the other ones. The lines
+// end with a line feed, also when Git wrote the files with the line ends of Windows before the build.
+var Skill = load()
+
+func load() map[string]string {
+	texts := map[string]string{}
+	err := fs.WalkDir(files, root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		text, err := files.ReadFile(path)
+		texts[strings.TrimPrefix(path, root+"/")] = unixLines(string(text))
+		return err
+	})
+	if err != nil {
+		panic(err) // The files are a part of the program, so no user can cause this.
+	}
+	return texts
+}
 
 func unixLines(text string) string { return strings.ReplaceAll(text, "\r\n", "\n") }
