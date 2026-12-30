@@ -635,6 +635,28 @@
         {"api": ["POST", "/labels", {"title": "assessment"}]},
         {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "may lose rows", "severity": "P2", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo", "assessment": true}, "expect": {"labels_attached": [{"id": "${oldest.id}", "title": "assessment", "created": false}]}}
       ]
+    },
+    {
+      "name": "file refuses done_when outside 2 to 12 steps",
+      "board": {"labels": ["bug"], "tasks": [{"title": "One"}]},
+      "steps": [
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "crashes", "severity": "P2", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo", "done_when": ["Step 1"]}, "error": ["done_when", "1"]},
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "crashes", "severity": "P2", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo", "done_when": ["Step 1", "Step 2", "Step 3", "Step 4", "Step 5", "Step 6", "Step 7", "Step 8", "Step 9", "Step 10", "Step 11", "Step 12", "Step 13"]}, "error": ["done_when", "13"]}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "file accepts done_when with 2 and with 12 steps",
+      "board": {"labels": ["bug"]},
+      "steps": [
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "stops", "severity": "P2", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo", "done_when": ["Step 1", "Step 2"]},
+         "expect": {"task": {"identifier": "DEMO-1", "title": "importer: stops"}}},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"checklist": {"$length": 2}}},
+        {"tool": "vikunja_file_bug", "args": {"component": "importer", "summary": "hangs", "severity": "P2", "evidence": "e", "impact": "i", "fix": "f", "found_while": "w", "project": "Demo", "done_when": ["Step 1", "Step 2", "Step 3", "Step 4", "Step 5", "Step 6", "Step 7", "Step 8", "Step 9", "Step 10", "Step 11", "Step 12"]},
+         "expect": {"task": {"identifier": "DEMO-2", "title": "importer: hangs"}}},
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-2"}, "expect": {"checklist": {"$length": 12}}}
+      ],
+      "after": {"tasks": {"$length": 2, "DEMO-1": {"title": "importer: stops"}, "DEMO-2": {"title": "importer: hangs"}}}
     }
   ]
 }

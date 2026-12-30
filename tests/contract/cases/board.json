@@ -275,6 +275,14 @@
         {"tool": "vikunja_list_lanes", "args": {"project": "Demo"}, "expect": {"view": {"title": "Kanban"}}}
       ],
       "after": {"tasks": {"DEMO-2": {"assignees": {"$length": 2}, "comments": {"$length": 1}}, "DEMO-3": {"assignees": {"$length": 0}, "comments": {"$length": 0}}}}
+    },
+    {
+      "name": "a label title of 251 characters is refused before a write",
+      "board": {"labels": ["docs"], "tasks": [{"title": "Work"}]},
+      "steps": [
+        {"tool": "vikunja_manage_labels", "args": {"action": "attach", "task_id": "DEMO-1", "labels": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}, "error": ["250"]}
+      ],
+      "after": "unchanged"
     }
   ]
 }
