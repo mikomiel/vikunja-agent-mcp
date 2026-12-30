@@ -480,12 +480,13 @@ def test_compare_counts_the_resources_that_the_agents_ask_for(tmp_path: Path, ca
         {"type": "system", "subtype": "init", "model": "demo-model"},
         {"type": "assistant", "message": {"model": "demo-model", "usage": usage, "content": [
             {"type": "tool_use", "id": "a", "name": "ReadMcpResourceTool", "input": {"uri": uri}},
+            {"type": "tool_use", "id": "c", "name": "ReadMcpResourceTool", "input": {}},
             {"type": "tool_use", "id": "b", "name": "Read", "input": {"file_path": "/x"}},
         ]}},
         {"type": "result", "usage": usage},
     ]
     numbers = compare.measure(events, late=False, seconds=1)
-    assert (numbers["resource_reads"], numbers["calls"]) == ([uri], 2)
+    assert (numbers["resource_reads"], numbers["calls"]) == ([uri], 3)
     both = compare.aggregate([numbers, numbers], wall_seconds=2)
     assert both["resource_reads"] == [uri, uri]
 

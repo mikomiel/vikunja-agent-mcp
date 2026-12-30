@@ -9,6 +9,8 @@
       "account": "user",
       "steps": [
         {"mcp": "resources/list", "expect": {"resources": {"$exact": [{"uri": "skill://vikunja-issues/SKILL.md", "name": "vikunja-issues", "mimeType": "text/markdown", "size": {"$any": true}, "description": {"$contains": "Vikunja"}},
+          {"uri": "skill://vikunja-issues/references/bug-reporting.md", "name": "references/bug-reporting.md", "mimeType": "text/markdown", "size": {"$any": true}, "description": {"$contains": "defect"}},
+          {"uri": "skill://vikunja-issues/references/linking.md", "name": "references/linking.md", "mimeType": "text/markdown", "size": {"$any": true}, "description": {"$contains": "link"}},
           {"uri": "skill://vikunja-issues/references/triage.md", "name": "references/triage.md", "mimeType": "text/markdown", "size": {"$any": true}, "description": {"$contains": "bug"}},
           {"uri": "skill://vikunja-issues/references/working.md", "name": "references/working.md", "mimeType": "text/markdown", "size": {"$any": true}, "description": {"$contains": "task"}}
         ]}}},
