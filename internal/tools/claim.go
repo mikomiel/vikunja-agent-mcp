@@ -877,6 +877,11 @@ func (c *claiming) undo(ctx context.Context, task vikunja.Task) error {
 
 // release puts a task back, and ends the claim last, so that a call that fails here can be repeated.
 func (c *claiming) release(ctx context.Context, task vikunja.Task) (vikunja.Task, error) {
+	if c.InProgress(laneTitle(task)) { // Before the first write, so that nothing is half released.
+		if _, err := c.TaskLanes(ctx, task.ProjectID); err != nil {
+			return task, err
+		}
+	}
 	c.advice = "Repeat the call with this claim_id and release=true"
 	if err := c.putBack(ctx, task, true, true); err != nil {
 		return task, err
