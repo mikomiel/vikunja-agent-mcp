@@ -131,6 +131,56 @@ func TestFailures(t *testing.T) {
 	}
 }
 
+func TestTheHintAboutTheVersion(t *testing.T) {
+	const hint = `. This server needs Vikunja 2.8.0 or later at VIKUNJA_URL, and running "vikunja-agent-mcp doctor" checks it`
+	for _, one := range []struct {
+		name   string
+		route  vikunja.Route
+		status int
+		body   string
+		code   string
+		hint   bool
+	}{
+		{"no list of projects", vikunja.ListProjects, 404, `{"message":"Not Found"}`, "http_404", true},
+		{"no test of the token", vikunja.Route{Method: "GET", Path: "/token/test"}, 404, "", "http_404", true},
+		{"a web page", vikunja.ListProjects, 200, "\n <!doctype html>", "decode", true},
+		{"a missing task", vikunja.ReadTask.With(7), 404, `{"message":"Not Found"}`, "http_404", false},
+		{"a missing project", vikunja.ReadProject.With(7), 404, `{"message":"Not Found"}`, "http_404", false},
+		{"the views of a missing project", vikunja.ListViews.With(7), 404, `{"message":"Not Found"}`, "http_404", false},
+		{"other text that is no JSON", vikunja.ListProjects, 200, "busy", "decode", false},
+		{"a web page with a byte order mark", vikunja.ListProjects, 200, "\ufeff<!doctype html>", "decode", true},
+		{"an error number of Vikunja", vikunja.ListProjects, 404, `{"title":"Not Found","code":3001}`, "http_404", false},
+		{"a new project in a missing one", vikunja.CreateProject, 404,
+			`{"title":"Not Found","detail":"This project does not exist.","code":3001}`, "http_404", false},
+		{"a write without an error number", vikunja.CreateProject, 404, `{"message":"Not Found"}`, "http_404", false},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			call := served(t, 10*time.Second, func(w http.ResponseWriter, _ *http.Request) { answer(w, one.status, one.body) })
+			var out any
+			var err error
+			if one.route.Method == http.MethodGet {
+				err = call.Get(t.Context(), one.route, nil, &out)
+			} else {
+				err = call.Write(t.Context(), one.route, map[string]int{"parent_project_id": 7}, &out)
+			}
+			failed, ok := errors.AsType[*vikunja.Error](err)
+			if !ok || failed.Code() != one.code || strings.HasSuffix(failed.Message, hint) != one.hint {
+				t.Fatalf("got %v", err)
+			}
+			want := "Vikunja " + one.route.String() + " failed (HTTP 404): Not Found"
+			if strings.Contains(one.body, "detail") {
+				want += "; This project does not exist."
+			}
+			if strings.Contains(one.body, "code") {
+				want += " (code 3001)"
+			}
+			if !one.hint && one.status == 404 && failed.Message != want {
+				t.Errorf("got %q, want %q", failed.Message, want)
+			}
+		})
+	}
+}
+
 func TestWritesWithoutAReply(t *testing.T) {
 	for _, method := range []string{"POST", "PATCH", "PUT", "DELETE"} {
 		for _, one := range []struct {

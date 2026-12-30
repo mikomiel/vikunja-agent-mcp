@@ -6,7 +6,7 @@ The server needs Vikunja 2.8.0 or later and is tested with 2.9.1. It reads envir
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `VIKUNJA_URL` | `http://localhost:3456` | Address of Vikunja, without `/api/v1`, `/api/v2` or `/api/v2/mcp` at its end |
+| `VIKUNJA_URL` | `http://localhost:3456` | Address of Vikunja, without `/api/v1`, `/api/v2` or `/api/v2/mcp` at its end. With `http` the API token travels in clear text, and the server and `doctor` warn when the host is an IP address or a name with a dot, other than loopback |
 | `VIKUNJA_CA_FILE` | none | PEM file with the certificate of a [private certificate authority](#private-certificate-authority) |
 | `VIKUNJA_TOKEN` | none | API token, when the server acts as one person |
 | `VIKUNJA_TOKEN_FILE` | none | [File with that token](#tokens-from-files), instead of `VIKUNJA_TOKEN` |

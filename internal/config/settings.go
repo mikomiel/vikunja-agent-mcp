@@ -147,6 +147,21 @@ func IsLoopback(address string) bool {
 	return strings.EqualFold(host, "localhost") || err == nil && ip.IsLoopback()
 }
 
+// ClearTextWarning says that the API token travels in clear text to a host that is not known to be
+// this machine, or "". A name without a dot, such as a service in a container network, gets no
+// warning.
+func (s Settings) ClearTextWarning() string {
+	parts, err := url.Parse(s.URL)
+	if err != nil || parts.Scheme != "http" || IsLoopback(parts.Hostname()) {
+		return ""
+	}
+	if _, err := netip.ParseAddr(parts.Hostname()); err != nil && !strings.Contains(parts.Hostname(), ".") {
+		return ""
+	}
+	return "VIKUNJA_URL uses http, so the API token travels in clear text to a host that is not known " +
+		"to be this machine: use https if others can read that network"
+}
+
 // Allows reports whether a Host header names this machine or an allowed host.
 func (s Settings) Allows(host string) bool {
 	return IsLoopback(host) || slices.ContainsFunc(s.AllowedHosts, func(allowed string) bool {
