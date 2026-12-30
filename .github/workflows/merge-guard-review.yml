@@ -2,7 +2,7 @@ name: merge-guard review
 
 on:
   workflow_run:
-    workflows: ["CI", "review relay"]
+    workflows: ["CI", "contract", "review relay"]
     types: [completed]
   schedule:
     - cron: "7 * * * *"

@@ -38,7 +38,12 @@ jobs:
           restore-keys: ${{ runner.os }}-go-
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
-          python-version: "3.12"
+          # setup-python installs every version in this list, and the last one is the default.
+          # Debian 13 has 3.13, and Ubuntu 26.04 has 3.14.
+          python-version: |
+            3.13
+            3.14
+            3.12
       - name: Validate bootstrap policy
         run: |
           python - <<'PY'
@@ -79,9 +84,12 @@ jobs:
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.mod', '**/go.sum') }}
       - name: Check the contract kit and the scripts
         run: |
-          python -m pip install --disable-pip-version-check pytest==9.2.0 ruff==0.17.4
+          python -m pip install --disable-pip-version-check ruff==0.17.4
           ruff check .
-          python -m pytest -q --strict-config --strict-markers tests
+          for version in 3.12 3.13 3.14; do
+            "python$version" -m pip install --disable-pip-version-check pytest==9.2.0
+            "python$version" -m pytest -q --strict-config --strict-markers tests
+          done
       - name: Run the contract cases over stdio and HTTP
         run: |
           # Both at once. Each run starts a fake Vikunja of its own.
