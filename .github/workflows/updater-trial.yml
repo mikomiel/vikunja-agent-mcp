@@ -1,0 +1,110 @@
+name: Updater trial
+
+# Exercises vikunja-agent-mcp-updater against real gh attestation verify (v0.6.0),
+# real Podman Quadlet + systemd, and a local stub Vikunja on a disposable runner VM.
+on:
+  pull_request:
+    paths:
+      - 'cmd/vikunja-agent-mcp-updater/**'
+      - 'internal/updater/**'
+      - 'examples/systemd/**'
+      - 'cmd/vikunja-agent-mcp/health.go'
+      - 'cmd/vikunja-agent-mcp/http.go'
+      - 'cmd/vikunja-agent-mcp/checkconfig.go'
+      - 'cmd/vikunja-agent-mcp/main.go'
+      - 'internal/config/**'
+      - 'internal/vikunja/**'
+      - 'Dockerfile'
+      - 'go.mod'
+      - 'go.sum'
+      - 'scripts/updater_trial.sh'
+      - '.github/workflows/updater-trial.yml'
+      - 'tests/test_updater_trial_workflow.py'
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: updater-trial-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  updater-trial:
+    name: updater-trial
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build trial binaries
+        env:
+          GOTOOLCHAIN: local
+          GOFLAGS: -mod=readonly
+          CGO_ENABLED: "0"
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/trial-bin"
+          go build -o "$RUNNER_TEMP/trial-bin/vikunja-agent-mcp" ./cmd/vikunja-agent-mcp
+          go build -o "$RUNNER_TEMP/trial-bin/vikunja-agent-mcp-updater" ./cmd/vikunja-agent-mcp-updater
+          cat >"$RUNNER_TEMP/fail_ready.go" <<'GO'
+          package main
+
+          import (
+          	"os"
+          	"strings"
+          	"syscall"
+          )
+
+          func main() {
+          	const bin = "/usr/local/bin/vikunja-agent-mcp"
+          	args := append([]string{bin}, os.Args[1:]...)
+          	if len(os.Args) > 1 && os.Args[1] == "check-config" {
+          		if err := syscall.Exec(bin, args, os.Environ()); err != nil {
+          			os.Exit(127)
+          		}
+          		return
+          	}
+          	env := make([]string, 0, len(os.Environ())+1)
+          	for _, entry := range os.Environ() {
+          		if strings.HasPrefix(entry, "VIKUNJA_URL=") {
+          			continue
+          		}
+          		env = append(env, entry)
+          	}
+          	env = append(env, "VIKUNJA_URL=http://127.0.0.1:1")
+          	if err := syscall.Exec(bin, args, env); err != nil {
+          		os.Exit(127)
+          	}
+          }
+          GO
+          (cd "$RUNNER_TEMP" && GOFLAGS= go build -o "$RUNNER_TEMP/trial-bin/fail-ready" fail_ready.go)
+          "$RUNNER_TEMP/trial-bin/vikunja-agent-mcp" check-config --help >/dev/null
+          "$RUNNER_TEMP/trial-bin/vikunja-agent-mcp-updater" --help >/dev/null
+      - name: Install Podman, netavark, and jq
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq --no-install-recommends podman netavark jq >/dev/null
+      - name: Run updater trial on disposable runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sudo --preserve-env=GH_TOKEN scripts/updater_trial.sh --this-host-is-disposable --bin-dir "$RUNNER_TEMP/trial-bin"
+      - name: Show diagnostics after failure
+        if: failure()
+        run: |
+          sudo journalctl --no-pager --lines 200 \
+            --unit vikunja-agent-mcp.service \
+            --unit vikunja-agent-mcp-trial-stub.service \
+            --unit vikunja-agent-mcp-trial-registry.service || true
+          sudo podman ps --all || true
+          sudo podman images || true
+          sudo podman network inspect podman || true
+          ip -4 addr || true
