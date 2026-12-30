@@ -76,7 +76,7 @@ func ListReady(ctx context.Context, s *board.Session, opts ReadyOptions) (ReadyR
 		query = url.Values{"sort_by": {listTasks.defaults.SortBy}, "filter": {"done = false"}}
 	}
 
-	route, kanban, err := readyScope(ctx, s, project, query)
+	route, kanban, err := readyScope(ctx, s, project, query, true)
 	if err != nil {
 		return incomplete(err)
 	}
