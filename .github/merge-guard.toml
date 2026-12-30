@@ -7,7 +7,7 @@ forge = "github"
 reviewer_id = 351676210
 reviewer_login = "ecomwizards-gandalf[bot]"
 reviewer_type = "Bot"
-required_checks = ["checks", "public-content", "dependency-review"]
+required_checks = ["checks", "public-content", "dependency-review", "real Vikunja"]
 gate_context = "review"
 review_workflow = "merge-guard-review.yml"
 merge_workflow = "merge-guard-merge.yml"
@@ -16,5 +16,5 @@ require_reviewed_head = true
 allow_clean_refresh = true
 
 [paths]
-ordinary = ["cmd/**", "internal/**", "tests/**", "README.md", "CHANGELOG.md", "docs/**", "openspec/**"]
+ordinary = ["cmd/**", "internal/**", "tests/**", "README.md", "CHANGELOG.md", "docs/**"]
 dependency_update_exemption = false
