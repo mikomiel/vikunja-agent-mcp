@@ -113,3 +113,16 @@ func TestClientsSeeThisProgramAndVersion(t *testing.T) {
 		t.Errorf("server reports %s %s", info.Name, info.Version)
 	}
 }
+
+func TestAClearTextAddressIsWarnedAboutAtTheStart(t *testing.T) {
+	for address, lines := range map[string]int{"http://vikunja.example.com": 1, "http://vikunja:3456": 0} {
+		var log strings.Builder
+		environment := from(map[string]string{"VIKUNJA_URL": address, "VIKUNJA_TOKEN": "synthetic-token-value"})
+		if _, _, err := newServer(environment, slog.New(slog.NewTextHandler(&log, nil))); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Count(log.String(), "VIKUNJA_URL uses http") != lines || strings.Contains(log.String(), "synthetic-token-value") {
+			t.Errorf("%s logged %q, want %d warnings", address, log.String(), lines)
+		}
+	}
+}

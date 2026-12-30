@@ -32,6 +32,22 @@ const (
 	maxPause     = 5 // Seconds of a Retry-After that a read waits.
 )
 
+// The oldest Vikunja that this server supports.
+const (
+	MinMajor = 2
+	MinMinor = 8
+	MinPatch = 0
+)
+
+// DoctorHint ends the message of needsVikunja. doctor leaves it out of its own report.
+const DoctorHint = `, and running "vikunja-agent-mcp doctor" checks it`
+
+// needsVikunja ends a message about an answer that an older Vikunja or a wrong address gives.
+func needsVikunja() string {
+	return fmt.Sprintf(". This server needs Vikunja %d.%d.%d or later at VIKUNJA_URL", MinMajor, MinMinor, MinPatch) +
+		DoctorHint
+}
+
 // Client is what the calls of one server share.
 type Client struct {
 	base    string
@@ -205,10 +221,12 @@ func (c *Call) Write(ctx context.Context, route Route, body, out any) error {
 
 func decode(route Route, content []byte, out any) error {
 	if err := json.Unmarshal(content, out); err != nil {
-		return &Error{
-			Kind:    Unreadable,
-			Message: fmt.Sprintf("Vikunja answered %s with something that this server cannot read: %v", route, err),
+		message := fmt.Sprintf("Vikunja answered %s with something that this server cannot read: %v", route, err)
+		page := bytes.TrimSpace(bytes.TrimPrefix(content, []byte("\ufeff"))) // Without a byte order mark.
+		if bytes.HasPrefix(page, []byte("<")) {                              // A web page: no JSON starts so.
+			message += needsVikunja()
 		}
+		return &Error{Kind: Unreadable, Message: message}
 	}
 	return nil
 }
@@ -323,6 +341,13 @@ func refusal(route Route, response *http.Response, content []byte) *Error {
 	number, text := problem(content)
 	failed := &Error{Kind: Refused, Status: status, Number: number, Route: route, Message: fmt.Sprintf(
 		"Vikunja %s failed (HTTP %d): %s", route, status, text)}
+	// A read of these paths names no object, and every supported Vikunja has them. A write can name a
+	// missing one in its body, and a Vikunja error number shows that Vikunja handled the request.
+	if status == http.StatusNotFound && number == 0 && route.Method == http.MethodGet &&
+		slices.Contains([]string{ReadUser.Path, ListProjects.Path, ListTasks.Path, ListLabels.Path, ListTeams.Path,
+			testToken.Path, infoRoute.Path}, route.Path) {
+		failed.Message += needsVikunja()
+	}
 	if status == http.StatusTooManyRequests {
 		// The header can also hold a date, or nothing.
 		if seconds, err := strconv.Atoi(response.Header.Get("Retry-After")); err == nil && seconds > 0 {
