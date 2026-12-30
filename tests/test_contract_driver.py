@@ -59,7 +59,7 @@ def test_normal_single_and_two_page_reads():
     got = board.comments(7)
     assert got == all_rows
     assert len(calls) == 2
-    assert all("order_by" not in c for c in calls)
+    assert all(c["order_by"] == "asc" for c in calls)
 
 
 def test_empty_comments():
@@ -124,7 +124,7 @@ def test_permanently_missing_comment_raises_failure():
         return _page(ordered[start : start + per_page], 55, per_page)
 
     board, _ = _make_board(handler)
-    with pytest.raises(contract_run.Failure, match="incomplete comments"):
+    with pytest.raises(contract_run.Failure, match="found 54 of 55 comments"):
         board.comments(7)
 
 
@@ -137,5 +137,5 @@ def test_total_change_mid_read_raises_failure():
         return _page(all_rows[50:], 56, 50)
 
     board, _ = _make_board(handler)
-    with pytest.raises(contract_run.Failure, match="changed mid-read"):
+    with pytest.raises(contract_run.Failure, match="changed during the read: 55 to 56"):
         board.comments(7)

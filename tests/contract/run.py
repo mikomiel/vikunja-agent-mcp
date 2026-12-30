@@ -23,6 +23,7 @@ README.md describes the format of the cases.
 
 import argparse
 import contextlib
+import itertools
 import json
 import os
 import random
@@ -143,60 +144,27 @@ class Vikunja:
                 return rows
             page += 1
 
-    def _comment_pass(self, path: str, per_page: int, **query: Any) -> tuple[list[Any], int]:
-        rows: list[Any] = []
-        total: int | None = None
-        page = 1
-        while True:
-            reply = self.api("GET", path, page=page, per_page=per_page, **query)
-            reply_total = reply["total"]
-            if total is None:
-                total = reply_total
-            elif reply_total != total:
-                raise Failure(
-                    f"comments on {path} changed mid-read: total {total} -> {reply_total}"
-                )
-            rows += reply["items"] or []
-            if page >= reply["total_pages"]:
-                return rows, total
-            page += 1
-
     def comments(self, task_id: int) -> list[Any]:
-        """Read every comment on task_id, recovering from timestamp-tie page drift."""
+        """Every comment of a task, by id.
+
+        Vikunja orders comments only by their time in seconds. With several in one second, a page
+        can repeat one of them and leave out another. Then the other order or size finds it.
+        """
         path = f"/tasks/{task_id}/comments"
-        rows, total = self._comment_pass(path, 50)
-        seen = {one["id"]: one for one in rows}
-        if len(seen) < total:
-            extra, desc_total = self._comment_pass(path, 50, order_by="desc")
-            if desc_total != total:
-                raise Failure(
-                    f"comments on {path} changed mid-read: total {total} -> {desc_total}"
-                )
-            for one in extra:
-                seen[one["id"]] = one
-        if len(seen) < total:
-            tried = {50}
-            for size in (min(49, max(1, (total + 3) // 4)), 37, 29):
-                if size <= 0 or size >= 50 or size in tried:
-                    continue
-                tried.add(size)
-                for query in ({}, {"order_by": "desc"}):
-                    extra, pass_total = self._comment_pass(path, size, **query)
-                    if pass_total != total:
-                        raise Failure(
-                            f"comments on {path} changed mid-read: total {total} -> {pass_total}"
-                        )
-                    for one in extra:
-                        seen[one["id"]] = one
-                    if len(seen) >= total:
-                        break
-                if len(seen) >= total:
-                    break
-        if len(seen) != total:
-            raise Failure(
-                f"incomplete comments on {path}: saw {len(seen)} unique of {total}"
-            )
-        return sorted(seen.values(), key=itemgetter("id"))
+        found: dict[int, Any] = {}
+        total = None
+        for size, order in itertools.product((50, 37, 29, 23), ("asc", "desc")):
+            pages = page = 1
+            while page <= pages:
+                reply = self.api("GET", path, page=page, per_page=size, order_by=order)
+                if total not in (None, reply["total"]):
+                    raise Failure(f"{path} changed during the read: {total} to {reply['total']}")
+                total, pages = reply["total"], reply["total_pages"]
+                found |= {one["id"]: one for one in reply["items"] or []}
+                page += 1
+            if len(found) == total:
+                return sorted(found.values(), key=itemgetter("id"))
+        raise Failure(f"{path}: found {len(found)} of {total} comments")
 
     def projects(self, inbox: bool = False) -> list[Any]:
         """Every project but the Inbox, or only the Inbox: the oldest one with that title."""
@@ -346,7 +314,7 @@ class Vikunja:
                 "lane": next((one["title"] for one in row.get("buckets") or []), None),
                 "labels": sorted(one["title"] for one in row["labels"] or []),
                 "assignees": sorted(one["username"] for one in row["assignees"] or []),
-                "comments": [one["comment"] for one in sorted(comments, key=itemgetter("id"))],
+                "comments": [one["comment"] for one in comments],
                 "relations": {
                     kind: sorted(identifiers.get(one["id"], "elsewhere") for one in others)
                     for kind, others in (row["related_tasks"] or {}).items()
