@@ -70,6 +70,22 @@ func Decode(raw []byte, in any) error {
 	return fmt.Errorf("argument %s: must be a string, not a %s", name[1], wrong.JSONKind)
 }
 
+// Given lists the arguments of in that raw holds, by name and in the order of the schema. Another name
+// can be any text of the caller, so it is left out, and so are all values.
+func Given(raw []byte, in any) []string {
+	var given map[string]jsontext.Value
+	if json.Unmarshal(raw, &given) != nil {
+		return nil
+	}
+	var names []string
+	for _, one := range arguments(reflect.ValueOf(in).Elem()) {
+		if _, ok := given[one.name]; ok {
+			names = append(names, one.name)
+		}
+	}
+	return names
+}
+
 // Int is a whole number. "5" and 5.0 are 5.
 type Int int
 

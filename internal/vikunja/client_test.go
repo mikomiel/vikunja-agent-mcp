@@ -225,6 +225,22 @@ func TestCancelledWriteWaitsForTheAnswer(t *testing.T) {
 	}
 }
 
+func TestSentCountsWhatStarts(t *testing.T) {
+	call := served(t, time.Second, func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, http.StatusBadGateway, `{}`)
+	})
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, one := range []struct {
+		ctx  context.Context
+		want int64
+	}{{ended, 0}, {t.Context(), 2}} { // A read is repeated once.
+		if err := call.Get(one.ctx, vikunja.ReadUser, nil, new(vikunja.User)); err == nil || call.Sent() != one.want {
+			t.Errorf("got %v and %d requests, want an error and %d", err, call.Sent(), one.want)
+		}
+	}
+}
+
 func TestDeadlineEndsTheRetry(t *testing.T) {
 	call := served(t, 10*time.Second, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)

@@ -171,18 +171,20 @@ func add[A, R any](server *mcp.Server, backend Backend, tool tool[A, R]) error {
 	definition := &mcp.Tool{Name: tool.name, Description: tool.description, InputSchema: schema, Annotations: hints}
 	server.AddTool(definition, func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		started := time.Now()
-		result, write, err := call(ctx, backend, tool, request.Params.Arguments)
+		result, sent, write, err := call(ctx, backend, tool, request.Params.Arguments)
+		answer, size, unencoded := reply(result, false)
+		if err != nil {
+			answer, size, unencoded = failure(err, write)
+		}
 		// Names and numbers only: what a task says stays out of the log.
 		code := codeOf(err)
-		fields := []any{"tool", tool.name, "actor", result.Actor, "code", code, "ms", time.Since(started).Milliseconds()}
+		fields := []any{"tool", tool.name, "actor", result.Actor, "code", code, "ms", time.Since(started).Milliseconds(),
+			"requests", sent, "bytes", size, "args", strings.Join(args.Given(request.Params.Arguments, &input[A]{}), ",")}
 		if refused, ok := errors.AsType[*vikunja.Error](err); ok && refused.Reason != "" {
 			fields = append(fields, "reason", refused.Reason)
 		}
 		backend.Log.Log(ctx, Level(code), "call", fields...)
-		if err != nil {
-			return failure(err, write)
-		}
-		return reply(result, false)
+		return answer, unencoded
 	})
 	return nil
 }
@@ -195,7 +197,7 @@ func addTool[A, R any](server *mcp.Server, backend Backend, tool tool[A, R]) err
 }
 
 func call[A, R any](ctx context.Context, backend Backend, tool tool[A, R], raw []byte,
-) (result output[R], write vikunja.Outcome, err error) {
+) (result output[R], sent int64, write vikunja.Outcome, err error) {
 	requests := &vikunja.Call{}
 	// A mistake in one tool must not end the server, which holds the session of the client.
 	defer func() {
@@ -203,13 +205,14 @@ func call[A, R any](ctx context.Context, backend Backend, tool tool[A, R], raw [
 			backend.Log.Error("tool failed", "tool", tool.name, "cause", cause, "stack", string(debug.Stack()))
 			err = board.Fail("internal", "internal error in %s; the log of the server has the details", tool.name)
 		}
+		sent = requests.Sent()
 		if err != nil && !tool.readOnly {
 			write = outcome(requests, err)
 		}
 	}()
 	in := input[A]{Own: tool.defaults}
 	if err := args.Decode(raw, &in); err != nil {
-		return result, "", fmt.Errorf("%s: %w", tool.name, err)
+		return result, 0, "", fmt.Errorf("%s: %w", tool.name, err)
 	}
 	requested := ""
 	if in.Actor != nil {
@@ -217,11 +220,11 @@ func call[A, R any](ctx context.Context, backend Backend, tool tool[A, R], raw [
 	}
 	actor, err := backend.Actors.Choose(requested)
 	if err != nil {
-		return result, "", err
+		return result, 0, "", err
 	}
 	token, err := backend.Actors.Token(actor)
 	if err != nil {
-		return result, "", err
+		return result, 0, "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, backend.Settings.Deadline)
 	defer cancel()
@@ -236,7 +239,7 @@ func call[A, R any](ctx context.Context, backend Backend, tool tool[A, R], raw [
 		Turns:    backend.turns,
 		Log:      backend.Log.With("tool", tool.name),
 	}, in.Own)
-	return result, "", err
+	return result, 0, "", err
 }
 
 // outcome says what the failed step of a call did. An error that does not name what was written before
@@ -298,7 +301,7 @@ func codeOf(err error) string {
 }
 
 // failure is the answer to a call that failed. A tool that only reads has no outcome of a write.
-func failure(err error, write vikunja.Outcome) (*mcp.CallToolResult, error) {
+func failure(err error, write vikunja.Outcome) (*mcp.CallToolResult, int, error) {
 	fields := map[string]any{}
 	if write != "" {
 		fields["write"] = write
@@ -310,14 +313,15 @@ func failure(err error, write vikunja.Outcome) (*mcp.CallToolResult, error) {
 	return reply(fields, true)
 }
 
-func reply(fields any, failed bool) (*mcp.CallToolResult, error) {
+// reply is an answer and the size of its JSON.
+func reply(fields any, failed bool) (*mcp.CallToolResult, int, error) {
 	content, err := json.Marshal(fields, json.Deterministic(true))
 	if err != nil {
-		return nil, fmt.Errorf("encode the result: %w", err)
+		return nil, 0, fmt.Errorf("encode the result: %w", err)
 	}
 	return &mcp.CallToolResult{
 		Content:           []mcp.Content{&mcp.TextContent{Text: string(content)}},
 		StructuredContent: jsontext.Value(content),
 		IsError:           failed,
-	}, nil
+	}, len(content), nil
 }
