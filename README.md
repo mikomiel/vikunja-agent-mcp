@@ -133,7 +133,7 @@ Show me the open tasks in project Demo that are ready to work on.
 
 ### Other ways to install
 
-- **Claude Code plugin:** installs the server together with a skill that explains the workflow. See [Claude Code plugin](docs/claude-code-plugin.md).
+- **Claude Code plugin:** installs the server together with a skill that explains how to report bugs and work on issues. See [Claude Code plugin](docs/claude-code-plugin.md).
 - **Container:** `ghcr.io/mikomiel/vikunja-agent-mcp`, for Linux on x86-64 and arm64. See [Container image](docs/container.md).
 
 To stay on one version, name it: `uv tool install vikunja-agent-mcp==X.Y.Z`. The [GitHub releases](https://github.com/mikomiel/vikunja-agent-mcp/releases) hold the same files as PyPI, with their checksums. The package holds the program and needs no Python at run time.
