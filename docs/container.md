@@ -68,10 +68,14 @@ docker run -d --name vikunja-agent-mcp --read-only --cap-drop=ALL \
 
 ## Check where an image comes from
 
-Each image has an attestation that names the workflow and the commit that built it. With the [GitHub CLI](https://cli.github.com/):
+Each image has an attestation that names the workflow and the commit that built it. Each GitHub release includes the immutable `ghcr.io/mikomiel/vikunja-agent-mcp:X.Y.Z@sha256:<digest>` reference and the exact command to verify it. With the [GitHub CLI](https://cli.github.com/):
 
 ```sh
-gh attestation verify oci://ghcr.io/mikomiel/vikunja-agent-mcp:X.Y.Z --repo mikomiel/vikunja-agent-mcp
+gh attestation verify oci://ghcr.io/mikomiel/vikunja-agent-mcp:X.Y.Z@sha256:<digest> \
+  --repo mikomiel/vikunja-agent-mcp \
+  --bundle-from-oci \
+  --signer-workflow mikomiel/vikunja-agent-mcp/.github/workflows/release.yml \
+  --source-ref refs/tags/vX.Y.Z
 ```
 
 ## Run as a systemd service with Podman Quadlet

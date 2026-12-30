@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"html"
 	"regexp"
 	"slices"
 	"strings"
@@ -38,21 +39,20 @@ var completeTask = tool[completeTaskArgs, completeTaskResult]{
 
 func runCompleteTask(ctx context.Context, s *board.Session, in completeTaskArgs) (completeTaskResult, error) {
 	var result completeTaskResult
-	var evidence []string
-	if note := strings.TrimSpace(text(in.Comment)); note != "" {
+	var note, pr string
+	if note = strings.TrimSpace(text(in.Comment)); note != "" {
 		if err := notARecord(note); err != nil {
 			return result, err
 		}
-		evidence = append(evidence, note)
 	}
 	if in.PR != nil {
-		pr, err := pullRequest(*in.PR, s.Policy.PullRequests.Repositories)
-		if err != nil {
+		var err error
+		if pr, err = pullRequest(*in.PR, s.Policy.PullRequests.Repositories); err != nil {
 			return result, err
 		}
-		result.PR, evidence = pr, append(evidence, "PR: "+pr)
+		result.PR = pr
 	}
-	if bool(in.Done) && s.Policy.Closing.RequireEvidence && len(evidence) == 0 {
+	if bool(in.Done) && s.Policy.Closing.RequireEvidence && note == "" && pr == "" {
 		return result, board.Fail(board.Refused, "CLOSING_EVIDENCE_REQUIRED: cannot close task because closing.require_evidence is enabled. "+
 			"Provide a non-blank comment or pr")
 	}
@@ -79,20 +79,20 @@ func runCompleteTask(ctx context.Context, s *board.Session, in completeTaskArgs)
 			return result, err
 		}
 	}
-	result.CommentID, result.Task, result.Note, err = setDoneOrReview(ctx, s, current, bool(in.Done), reviewLane, strings.Join(evidence, "\n\n"))
+	result.CommentID, result.Task, result.Note, err = setDoneOrReview(ctx, s, current, bool(in.Done), reviewLane, commentWithPRHTML(note, pr, false))
 	return result, err
 }
 
 // setDoneOrReview closes a task, opens it again, or moves it to reviewLane instead of setting done,
-// after it wrote the reason as a comment. The caller has the turn of the task. An error also names
-// what the call has made before.
-func setDoneOrReview(ctx context.Context, s *board.Session, current vikunja.Task, done bool, reviewLane *board.Lane, reason string, made ...string,
+// after writing commentHTML as a comment when non-empty. The caller has the turn of the task. An
+// error also names what the call has made before.
+func setDoneOrReview(ctx context.Context, s *board.Session, current vikunja.Task, done bool, reviewLane *board.Lane, commentHTML string, made ...string,
 ) (commentID int64, shown taskRow, note string, err error) {
 	step := "comment"
 	s.Step() // The caller can have made a relation.
 	defer func() { err = withComment(commentID, stopped(current, step, made, err)) }()
-	if reason != "" {
-		if commentID, err = s.Comment(ctx, current.ID, reason); err != nil {
+	if commentHTML != "" {
+		if commentID, err = s.CommentHTML(ctx, current.ID, commentHTML); err != nil {
 			return 0, taskRow{}, "", err
 		}
 		made = append(made, step)
@@ -212,6 +212,25 @@ var (
 	pullRequestRef = regexp.MustCompile(`^([\w.-]+/[\w.-]+)#(\d+)$`)
 	pullRequestURL = regexp.MustCompile(`^https?://[^/\s]+/([\w.-]+/[\w.-]+)/pulls?/(\d+)/?$`)
 )
+
+// commentWithPRHTML renders body as Markdown to HTML and appends the normalized PR reference
+// literally so Markdown context (such as unclosed code fences or plain-text fallback) cannot
+// corrupt or escape it. When inline is true and the rendered HTML ends with </p>, the PR line
+// follows <br> inside that paragraph; otherwise it is appended as its own <p> element.
+func commentWithPRHTML(body, pr string, inline bool) string {
+	bodyHTML := ""
+	if body != "" {
+		bodyHTML = richtext.ToHTML(body)
+	}
+	if pr == "" {
+		return bodyHTML
+	}
+	line := "PR: " + html.EscapeString(pr)
+	if inline && strings.HasSuffix(bodyHTML, "</p>") {
+		return strings.TrimSuffix(bodyHTML, "</p>") + "<br>" + line + "</p>"
+	}
+	return bodyHTML + "<p>" + line + "</p>"
+}
 
 // pullRequest reads a reference to a pull request and returns it as owner/repository#7.
 func pullRequest(given string, repositories []string) (string, error) {
