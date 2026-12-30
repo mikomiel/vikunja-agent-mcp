@@ -49,6 +49,99 @@ func TestEmptyNestedItemKeepsTheParagraph(t *testing.T) {
 	}
 }
 
+func TestNestedEmptyListsRoundTrip(t *testing.T) {
+	cases := []struct {
+		name     string
+		stored   string
+		wantMD   string
+		wantHTML string
+	}{
+		{
+			name:   "three levels with text",
+			stored: "<ul><li><ul><li><ul><li></li></ul>text</li></ul></li></ul>",
+			wantMD: "- * - \n    text",
+		},
+		{
+			name:   "three levels empty",
+			stored: "<ul><li><ul><li><ul><li></li></ul></li></ul></li></ul>",
+			wantMD: "- * - ",
+		},
+		{
+			name:   "fuzz input with bang text",
+			stored: richtext.ToHTML("*  *\n\t\t*\n\t !0000"),
+			wantMD: "- * - \n    !0000",
+		},
+		{
+			name:   "four levels with text at third",
+			stored: "<ul><li><ul><li><ul><li><ul><li></li></ul>text</li></ul></li></ul></li></ul>",
+		},
+		{
+			name:   "nine levels at maxIndent with text at eighth",
+			stored: strings.Repeat("<ul><li>", 9) + "</li></ul>text" + strings.Repeat("</li></ul>", 8),
+		},
+		{
+			name:   "mixed ul and ol",
+			stored: "<ul><li><ol><li><ul><li><ul><li></li></ul></li></ul></li></ol></li></ul>",
+		},
+		{
+			name:   "three ordered levels with text",
+			stored: "<ol><li><ol><li><ol><li></li></ol>text</li></ol></li></ol>",
+		},
+		{
+			name:   "sibling nested empty lists",
+			stored: "<ul><li><ul><li><ul><li></li></ul></li></ul><ul><li><ul><li></li></ul></li></ul></li></ul>",
+		},
+		{
+			name:     "empty paragraph before nested empty lists",
+			stored:   "<ul><li><p></p><ul><li><ul><li></li></ul>text</li></ul></li></ul>",
+			wantMD:   "- * - \n    text",
+			wantHTML: "<ul><li><ul><li><ul><li></li></ul>text</li></ul></li></ul>",
+		},
+		{
+			name:     "div wrapper before nested empty lists",
+			stored:   "<ul><li><div><ul><li><ul><li></li></ul>text</li></ul></div></li></ul>",
+			wantMD:   "- * - \n    text",
+			wantHTML: "<ul><li><ul><li><ul><li></li></ul>text</li></ul></li></ul>",
+		},
+		{
+			name:   "preceding sibling list",
+			stored: "<ul><li>a</li></ul><ul><li><ul><li><ul><li></li></ul>text</li></ul></li></ul>",
+		},
+		{
+			name:   "normal nested list stays compact",
+			stored: "<ul><li>one<ul><li>two</li></ul></li></ul>",
+			wantMD: "- one\n  - two",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			md := richtext.ToMarkdown(c.stored)
+			if c.wantMD != "" && md != c.wantMD {
+				t.Errorf("markdown\n got %q\nwant %q", md, c.wantMD)
+			}
+			again := richtext.ToHTML(md)
+			if strings.Contains(again, "<hr>") || strings.Contains(again, "<pre>") {
+				t.Errorf("corrupted HTML for %q: markdown=%q html=%q", c.stored, md, again)
+			}
+			want := c.stored
+			if c.wantHTML != "" {
+				want = c.wantHTML
+			}
+			if canon(t, again) != canon(t, want) {
+				t.Errorf("round trip mismatch for %q\n  markdown %q\n  got      %q", c.stored, md, again)
+			}
+		})
+	}
+
+	// Deeper than maxIndent: tidy flattens inner lists to div; words stay intact without <hr> or <pre>.
+	deep := strings.Repeat("<ul><li>", 12) + "</li></ul>text" + strings.Repeat("</li></ul>", 11)
+	md := richtext.ToMarkdown(deep)
+	again := richtext.ToHTML(md)
+	if strings.Contains(again, "<hr>") || strings.Contains(again, "<pre>") || words(t, again) != "text" {
+		t.Errorf("deep nested empty lists corrupted: markdown=%q html=%q", md, again)
+	}
+}
+
 // Any stored HTML reads without a panic and writes back safely.
 func FuzzReadAnyHTML(f *testing.F) {
 	for _, s := range seeds {

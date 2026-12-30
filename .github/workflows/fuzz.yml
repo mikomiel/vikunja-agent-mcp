@@ -1,0 +1,47 @@
+name: fuzz
+
+on:
+  schedule:
+    - cron: '41 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Keep each scheduled or manual run intact.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+      GOFLAGS: -mod=readonly
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Fuzz the rich-text parser and writer
+        run: |
+          set -euo pipefail
+          status=0
+          go test -run '^$' -fuzz '^FuzzWriteIsSafe$' -fuzztime 30s ./internal/richtext || status=1
+          go test -run '^$' -fuzz '^FuzzReadAnyHTML$' -fuzztime 30s ./internal/richtext || status=1
+          go test -run '^$' -fuzz '^FuzzReadThenWriteKeepsWords$' -fuzztime 30s ./internal/richtext || status=1
+          exit "$status"
+      - name: Upload failing fuzz inputs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: fuzz-failures
+          path: internal/richtext/testdata/fuzz/
+          if-no-files-found: warn
+          retention-days: 14
