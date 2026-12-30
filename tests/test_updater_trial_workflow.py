@@ -146,6 +146,7 @@ def test_workflow_triggers_and_explicit_paths() -> None:
         "cmd/vikunja-agent-mcp/checkconfig.go",
         "cmd/vikunja-agent-mcp/main.go",
         "internal/config/**",
+        "internal/vikunja/**",
         "Dockerfile",
         "go.mod",
         "go.sum",
@@ -270,6 +271,27 @@ def test_validate_args_accepts_three_args_and_rejects_invalid(tmp_path: Path) ->
     missing = run_validate("--this-host-is-disposable", "--bin-dir", str(missing_dir))
     assert missing.returncode != 0
     assert "fail-ready" in missing.stderr
+
+
+def test_script_has_no_same_line_local_self_references() -> None:
+    import shlex
+
+    script_text = SCRIPT.read_text(encoding="utf-8")
+    for lineno, line in enumerate(script_text.splitlines(), start=1):
+        match = re.match(r"^\s*local\s+(.+)$", line)
+        if not match:
+            continue
+        assigned: list[str] = []
+        for token in shlex.split(match.group(1), comments=True):
+            if "=" not in token:
+                continue
+            name, value = token.split("=", 1)
+            if assigned:
+                names = "|".join(re.escape(prev) for prev in assigned)
+                assert not re.search(rf"\$(?:\{{(?:{names})\b|(?:{names})\b)", value), (
+                    f"{SCRIPT}:{lineno}: local {name} references earlier same-line variable"
+                )
+            assigned.append(name)
 
 
 def test_fake_gh_exact_12_arg_allowlist(tmp_path: Path) -> None:

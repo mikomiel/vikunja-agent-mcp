@@ -585,7 +585,8 @@ PY
 }
 
 build_candidate() { # VERSION MODE (ok|fail-ready)
-    local ver="$1" mode="$2" dir="$TRIAL/build/$ver"
+    local ver="$1" mode="$2"
+    local dir="$TRIAL/build/$ver"
     install -d -m 0700 "$dir"
     cp "$BIN_DIR/vikunja-agent-mcp" "$dir/vikunja-agent-mcp"
     if [ "$mode" = "ok" ]; then
