@@ -291,6 +291,12 @@ func runClaimTask(ctx context.Context, s *board.Session, in claimTaskArgs) (clai
 		mine = mine.first.now
 		c.id, c.ref = mine.first.ref, mine.ref
 	}
+	if in.Release && mine != nil && mine.ended == "" && mine.account().ID == c.me.ID {
+		// Before the first write, and also for a task that shows no lane: with filters that proves nothing.
+		if _, err := c.TaskLanes(ctx, current.ProjectID); err != nil && codeOf(err) != board.NotFound {
+			return none, err
+		}
+	}
 	switch {
 	case mine == nil:
 		return none, board.Fail(board.NotFound, "%s has no claim with this claim_id. To claim it, leave claim_id out", current.Identifier)
@@ -877,10 +883,6 @@ func (c *claiming) undo(ctx context.Context, task vikunja.Task) error {
 
 // release puts a task back, and ends the claim last, so that a call that fails here can be repeated.
 func (c *claiming) release(ctx context.Context, task vikunja.Task) (vikunja.Task, error) {
-	// Before the first write, and also for a task that shows no lane: with filters that proves nothing.
-	if _, err := c.TaskLanes(ctx, task.ProjectID); err != nil && codeOf(err) != board.NotFound {
-		return task, err
-	}
 	c.advice = "Repeat the call with this claim_id and release=true"
 	if err := c.putBack(ctx, task, true, true); err != nil {
 		return task, err

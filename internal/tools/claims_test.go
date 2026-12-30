@@ -194,10 +194,15 @@ func TestFoldClaimsContinuationRollbackAllowsRelease(t *testing.T) {
 func TestReleaseRefusedBeforeAnyWriteWhenFiltersFillTheLanes(t *testing.T) {
 	claim := fmt.Sprintf(`{"id":1,"comment":"<h3>Claim</h3><p>a takes this task. Reference: abcdefgh234a</p>","created":%q,"author":{"id":1,"username":"alex"}}`,
 		time.Now().UTC().Format(time.RFC3339))
-	for name, buckets := range map[string]string{
-		"no lane":     `[]`,
-		"ready lane":  `[{"id":1,"title":"To-Do","project_view_id":9}]`,
-		"in progress": `[{"id":2,"title":"Doing","project_view_id":9}]`,
+	// The takeover came too early, and its call stopped before it could give the claim up.
+	takeover := fmt.Sprintf(`{"id":1,"comment":"<h3>Claim</h3><p>b takes this task. Reference: abcdefgh2345</p>","created":%q,"author":{"id":2,"username":"sam"}},`+
+		`{"id":2,"comment":"<h3>Claim</h3><p>a takes this task. Reference: abcdefgh234a</p><p>It takes over from b. Reference: abcdefgh2345. Assignees: 2</p>","created":%q,"author":{"id":1,"username":"alex"}}`,
+		time.Now().Add(-time.Minute).UTC().Format(time.RFC3339), time.Now().UTC().Format(time.RFC3339))
+	for name, task := range map[string]struct{ buckets, comments string }{
+		"no lane":          {`[]`, claim},
+		"ready lane":       {`[{"id":1,"title":"To-Do","project_view_id":9}]`, claim},
+		"in progress":      {`[{"id":2,"title":"Doing","project_view_id":9}]`, claim},
+		"stopped takeover": {`[{"id":2,"title":"Doing","project_view_id":9}]`, takeover},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var writes atomic.Int32
@@ -211,8 +216,8 @@ func TestReleaseRefusedBeforeAnyWriteWhenFiltersFillTheLanes(t *testing.T) {
 				case strings.HasSuffix(r.URL.Path, "/views"):
 					fmt.Fprint(w, `{"items":[{"id":9,"title":"Kanban","view_kind":"kanban","bucket_configuration_mode":"filter"}],"total":1,"page":1,"per_page":50,"total_pages":1}`)
 				default:
-					fmt.Fprintf(w, `{"id":7,"identifier":"DEMO-1","project_id":3,"buckets":%s,"assignees":[{"id":1,"username":"alex"},{"id":2,"username":"sam"}],"comment_count":1,"comments":[%s]}`,
-						buckets, claim)
+					fmt.Fprintf(w, `{"id":7,"identifier":"DEMO-1","project_id":3,"buckets":%s,"assignees":[{"id":1,"username":"alex"},{"id":2,"username":"sam"}],"comment_count":%d,"comments":[%s]}`,
+						task.buckets, strings.Count(task.comments, `"comment":`), task.comments)
 				}
 			})
 			for range 2 { // A repeat must not find a half released task either.
