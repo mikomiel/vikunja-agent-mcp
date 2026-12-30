@@ -9,20 +9,32 @@ import (
 	"github.com/mikomiel/vikunja-agent-mcp/internal/plugin"
 )
 
-const skillURI = "skill://vikunja-issues/SKILL.md"
+const (
+	skillRoot = "skill://vikunja-issues/"
+	skillURI  = skillRoot + "SKILL.md"
+)
 
-// skillHead reads the frontmatter of the skill. A test keeps both values plain, so that YAML reads
-// them as they stand here.
-var skillHead = regexp.MustCompile(`^---\nname: (.+)\ndescription: (.+)\n---\n`)
+// skillHead reads the frontmatter of SKILL.md, and referenceHead the heading and the first line of
+// every other file. Tests keep the values plain, so that YAML reads those of SKILL.md as they stand.
+var (
+	skillHead     = regexp.MustCompile(`^---\nname: (.+)\ndescription: (.+)\n---\n`)
+	referenceHead = regexp.MustCompile(`^# .+\n\n(.+)\n`)
+)
 
-// addSkill serves the skill as a resource, which needs no token and nothing from Vikunja.
+// addSkill serves each file of the skill as a resource, which needs no token and nothing from Vikunja.
 func addSkill(server *mcp.Server) {
-	head := skillHead.FindStringSubmatch(plugin.Skill)
-	server.AddResource(&mcp.Resource{
-		URI: skillURI, Name: head[1], Description: head[2], MIMEType: "text/markdown", Size: int64(len(plugin.Skill)),
-	}, func(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{
-			{URI: skillURI, MIMEType: "text/markdown", Text: plugin.Skill},
-		}}, nil
-	})
+	for path, text := range plugin.Skill {
+		one := mcp.Resource{URI: skillRoot + path, Name: path, MIMEType: "text/markdown", Size: int64(len(text))}
+		if one.URI == skillURI {
+			head := skillHead.FindStringSubmatch(text)
+			one.Name, one.Description = head[1], head[2]
+		} else {
+			one.Description = referenceHead.FindStringSubmatch(text)[1]
+		}
+		server.AddResource(&one, func(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+			return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{
+				{URI: one.URI, MIMEType: one.MIMEType, Text: text},
+			}}, nil
+		})
+	}
 }
