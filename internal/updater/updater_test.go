@@ -897,6 +897,70 @@ func TestRollback(t *testing.T) {
 		}
 	})
 
+	t.Run("post-restart container inspect failure returns error", func(t *testing.T) {
+		var hCode, rCode atomic.Int32
+		hCode.Store(http.StatusOK)
+		rCode.Store(http.StatusUnauthorized)
+		var rBody atomic.Value
+		s := startHealthServer(t, demoAuthTok, &hCode, &rCode, &rBody)
+
+		var restarted atomic.Bool
+		r := &fakeRunner{handler: func(spec updater.CommandSpec) (updater.CommandResult, error) {
+			switch spec.Name {
+			case "podman":
+				switch spec.Args[0] {
+				case "image":
+					ref := spec.Args[len(spec.Args)-1]
+					switch ref {
+					case updater.PreviousTag:
+						return updater.CommandResult{Stdout: imageInspectJSON(oldImageID, "1.2.3")}, nil
+					case updater.CurrentTag:
+						return updater.CommandResult{Stdout: imageInspectJSON(newImageID, "1.3.0")}, nil
+					case oldImageID:
+						return updater.CommandResult{Stdout: imageInspectJSON(oldImageID, "1.2.3")}, nil
+					}
+				case "container":
+					if !restarted.Load() {
+						return updater.CommandResult{Stderr: []byte("no such container")}, errors.New("exit status 125")
+					}
+					return updater.CommandResult{Stderr: []byte("inspect denied after restart")}, errors.New("exit status 125")
+				case "tag":
+					return updater.CommandResult{}, nil
+				}
+			case "systemctl":
+				restarted.Store(true)
+				return updater.CommandResult{}, nil
+			}
+			return updater.CommandResult{}, fmt.Errorf("unexpected call: %s %v", spec.Name, spec.Args)
+		}}
+
+		var out, errBuf bytes.Buffer
+		err := updater.Run(context.Background(), []string{
+			"rollback",
+			"--health-url", s.URL,
+			"--health-timeout", "200ms",
+		}, updater.Config{
+			Stdout:       &out,
+			Stderr:       &errBuf,
+			Runner:       r,
+			PollInterval: 5 * time.Millisecond,
+		})
+		s.Close()
+
+		if err == nil {
+			t.Fatal("expected post-restart inspect error, got nil")
+		}
+		errText := err.Error()
+		for _, want := range []string{"could not inspect container", "inspect denied after restart"} {
+			if !strings.Contains(errText, want) {
+				t.Errorf("error missing %q: %s", want, errText)
+			}
+		}
+		if strings.Contains(errText, "readiness check failed") || strings.Contains(errText, "401") {
+			t.Errorf("error should fail at inspect, not proceed to /readyz 401: %s", errText)
+		}
+	})
+
 	t.Run("unreadable auth token file fails instead of being swallowed", func(t *testing.T) {
 		missingFile := filepath.Join(t.TempDir(), "missing_auth_token")
 		r := &fakeRunner{handler: func(spec updater.CommandSpec) (updater.CommandResult, error) {

@@ -124,13 +124,15 @@ The sample unit is [`examples/systemd/vikunja-agent-mcp.container`](../examples/
 
 ### Migrate from `podman run` to Quadlet
 
-1. Record the current container's settings (URL, username, optional board config, CA file, allowed hosts, and published port):
+1. Record the current container's mounts, published ports, and configured env keys (URL, username, optional board config, CA file, and allowed hosts):
 
    ```sh
    sudo podman inspect vikunja-agent-mcp --format '{{json .Mounts}}'
+   sudo podman inspect vikunja-agent-mcp --format '{{json .NetworkSettings.Ports}}'
+   sudo podman inspect vikunja-agent-mcp --format '{{json .Config.Env}}' | jq -r '(. // [])[] | split("=")[0]'
    ```
 
-   Do not paste token values into logs or shell history. Move `VIKUNJA_TOKEN` and `VIKUNJA_MCP_AUTH_TOKEN` into `/etc/vikunja-agent-mcp/vikunja_token` and `/etc/vikunja-agent-mcp/auth_token` owned by `65532:65532` with mode `0600`.
+   This prints environment variable names without values; if you inspect raw `Config.Env` to copy non-secret settings (such as `VIKUNJA_URL` or `VIKUNJA_USERNAME`), do it in a private terminal and do not paste token values into logs or shell history. Move `VIKUNJA_TOKEN` and `VIKUNJA_MCP_AUTH_TOKEN` into `/etc/vikunja-agent-mcp/vikunja_token` and `/etc/vikunja-agent-mcp/auth_token` owned by `65532:65532` with mode `0600`.
 2. Write the remaining settings into `/etc/vikunja-agent-mcp/env` (mode `0600`, owned by `root:root`).
 3. Verify, pull, and tag the release image you are migrating to as `localhost/vikunja-agent-mcp:current` (step 2 of [First setup](#first-setup)). If you want an immediate fallback tag, also tag the currently running image ID as `localhost/vikunja-agent-mcp:previous`.
 4. Stop and remove the old container, then install and start the Quadlet unit:
