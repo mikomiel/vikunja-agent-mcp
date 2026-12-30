@@ -145,8 +145,9 @@ def measure(events: list[dict], late: bool, seconds: float) -> dict:
                 searches.add(part["id"])
             elif part["type"] == "tool_use":
                 calls[part["id"]] = part["name"]
-                if part["name"] == RESOURCE:
-                    resources.append(str(part["input"].get("uri")))
+                # Claude Code refuses a call without an address.
+                if part["name"] == RESOURCE and part["input"].get("uri"):
+                    resources.append(str(part["input"]["uri"]))
             elif (part["type"] == "tool_result" and part["tool_use_id"] not in searches
                   and calls.get(part["tool_use_id"]) != "Read"):
                 text = part.get("content") or ""
