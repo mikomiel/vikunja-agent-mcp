@@ -223,13 +223,13 @@ func writeCloseReport(stdout io.Writer, report tools.CloseReport, jsonOut bool) 
 		var err error
 		switch {
 		case task.Status == "error":
-			_, err = fmt.Fprintf(stdout, "%s: error: %s\n", id, task.Error)
+			_, err = fprintClean(stdout, "%s: error: %s\n", id, task.Error)
 		case task.Message != "":
-			_, err = fmt.Fprintf(stdout, "%s: %s (%s)\n", id, task.Status, task.Message)
+			_, err = fprintClean(stdout, "%s: %s (%s)\n", id, task.Status, task.Message)
 		case task.Note != "":
-			_, err = fmt.Fprintf(stdout, "%s: %s (%s)\n", id, task.Status, task.Note)
+			_, err = fprintClean(stdout, "%s: %s (%s)\n", id, task.Status, task.Note)
 		default:
-			_, err = fmt.Fprintf(stdout, "%s: %s\n", id, task.Status)
+			_, err = fprintClean(stdout, "%s: %s\n", id, task.Status)
 		}
 		if err != nil {
 			return err

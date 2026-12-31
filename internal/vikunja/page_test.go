@@ -37,6 +37,16 @@ func listPage(page, size, total int) string {
 		strings.Join(rows, ","), page, size, total, (total+size-1)/size)
 }
 
+func TestAnUnreadableRowDoesNotShowTheToken(t *testing.T) {
+	call := served(t, 5*time.Second, func(w http.ResponseWriter, r *http.Request) {
+		answer(w, 200, fmt.Sprintf(`{"items":[{"id":1,"related_tasks":{%q:5}}]}`, r.Header.Get("Authorization")))
+	})
+	_, err := vikunja.ReadPage[vikunja.Task](t.Context(), call, vikunja.ListTasks, nil, 1, 50)
+	if err == nil || !strings.Contains(err.Error(), "/Bearer [token]") || strings.Contains(err.Error(), "secret-value") {
+		t.Errorf("got %v", err)
+	}
+}
+
 // A row holds a copy of every related task, so a page can be too large although each row can be read.
 func TestSmallerPagesWhenOneIsTooLarge(t *testing.T) {
 	always := func(most int) func(int) int { return func(int) int { return most } }

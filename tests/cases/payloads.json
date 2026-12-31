@@ -34,7 +34,8 @@
       "op": "comment_summary",
       "about": "A comment with its author.",
       "cases": [
-        {"name": "full comment", "in": {"comment": {"id": 5, "comment": "Done.", "author": {"id": 1, "username": "alex", "name": "", "email": "alex@example.com"}, "created": "2026-08-01T09:00:00Z", "updated": "2026-08-01T09:00:00Z"}}, "out": {"id": 5, "comment": "Done.", "author": {"id": 1, "username": "alex"}, "created": "2026-08-01T09:00:00Z", "updated": "2026-08-01T09:00:00Z"}},
+        {"name": "full comment", "in": {"comment": {"id": 5, "comment": "Done.", "author": {"id": 1, "username": "alex", "name": "", "email": "alex@example.com"}, "created": "2026-08-01T09:00:00Z", "updated": "2026-08-01T09:00:00Z"}}, "out": {"id": 5, "comment": "Done.", "author": {"id": 1, "username": "alex"}, "created": "2026-08-01T09:00:00Z"}},
+        {"name": "edited comment", "in": {"comment": {"id": 5, "comment": "Done.", "author": null, "created": "2026-08-01T09:00:00Z", "updated": "2026-08-01T09:05:00Z"}}, "out": {"id": 5, "comment": "Done.", "created": "2026-08-01T09:00:00Z", "updated": "2026-08-01T09:05:00Z"}},
         {"name": "author with a name", "in": {"comment": {"id": 7, "comment": "x", "author": {"id": 1, "username": "alex", "name": "Alex Example"}}}, "out": {"id": 7, "comment": "x", "author": {"id": 1, "username": "alex", "name": "Alex Example"}}},
         {"name": "zero dates and no author", "in": {"comment": {"id": 6, "comment": "x", "author": null, "created": "0001-01-01T00:00:00Z", "updated": "0001-01-01T00:00:00Z"}}, "out": {"id": 6, "comment": "x"}}
       ]

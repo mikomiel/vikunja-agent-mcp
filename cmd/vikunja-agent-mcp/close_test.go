@@ -357,6 +357,21 @@ func TestCloseSourcesOutputsAndIdempotency(t *testing.T) {
 		}
 	})
 
+	t.Run("text_of_vikunja_keeps_the_terminal_safe", func(t *testing.T) {
+		fake := newCLICloseServer(&cliCloseTask{id: 1, index: 12, identifier: "DEMO-12"})
+		fake.echoSecret = `\u001b[2J\nDEMO-12: closed`
+		srv := httptest.NewServer(fake)
+		defer srv.Close()
+		var stdout, stderr strings.Builder
+		code := runClose(t.Context(), []string{"--pr", "example/repo#13", "--task", "1"}, from(map[string]string{
+			"VIKUNJA_URL":   srv.URL,
+			"VIKUNJA_TOKEN": "ci-demo-token",
+		}), &stdout, &stderr)
+		if code != 1 || !strings.Contains(stdout.String(), "upstream leaked ?[2J?DEMO-12: closed") {
+			t.Errorf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		}
+	})
+
 	t.Run("token_never_leaks_stdout_or_stderr", func(t *testing.T) {
 		const secret = "ci-demo-redacted-token"
 		fake := newCLICloseServer(&cliCloseTask{id: 1, index: 12, identifier: "DEMO-12"})

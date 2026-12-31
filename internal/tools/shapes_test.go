@@ -1,10 +1,12 @@
 package tools
 
 import (
+	"context"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/mikomiel/vikunja-agent-mcp/internal/board"
@@ -121,5 +123,19 @@ func TestPullRequest(t *testing.T) {
 				t.Errorf("got %q and %v, want %q", got, err, one.want)
 			}
 		})
+	}
+}
+
+// The time that many long comments take must not go past the end of the call.
+func TestCommentsAreNotConvertedAfterTheCall(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	rows := []vikunja.Comment{{ID: 1, Comment: "<p>First</p>"}}
+	if shown, err := listed(ctx, vikunja.Task{ID: 7}, rows, vikunja.Meta{}, false, "", false); err != nil || len(shown.Comments) != 1 {
+		t.Errorf("got %+v and %v, want one comment", shown, err)
+	}
+	cancel()
+	_, err := listed(ctx, vikunja.Task{ID: 7}, rows, vikunja.Meta{}, false, "", false)
+	if err == nil || codeOf(err) != "timeout" || !strings.Contains(err.Error(), "ask for fewer") {
+		t.Errorf("got %v, want a timeout", err)
 	}
 }

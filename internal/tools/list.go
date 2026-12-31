@@ -423,11 +423,12 @@ var listComments = tool[listCommentsArgs, listCommentsResult]{
 				meta = vikunja.Meta{Page: page, PerPage: pageSize, Total: got.total, TotalPages: pages, Truncated: page < pages}
 			}
 		}
-		return listed(task, rows, meta, partial, note, bool(in.Compact)), nil
+		return listed(ctx, task, rows, meta, partial, note, bool(in.Compact))
 	},
 }
 
-func listed(task vikunja.Task, rows []vikunja.Comment, meta vikunja.Meta, partial bool, note string, compact bool) listCommentsResult {
+func listed(ctx context.Context, task vikunja.Task, rows []vikunja.Comment, meta vikunja.Meta, partial bool, note string,
+	compact bool) (listCommentsResult, error) {
 	result := listCommentsResult{
 		TaskID:   task.ID,
 		Count:    len(rows),
@@ -441,13 +442,17 @@ func listed(task vikunja.Task, rows []vikunja.Comment, meta vikunja.Meta, partia
 		result.Task = &ref
 	}
 	for _, one := range rows {
+		if ctx.Err() != nil { // A long comment takes a while, and a page can have many of them.
+			return listCommentsResult{}, &vikunja.Error{Kind: vikunja.Timeout,
+				Message: "the call ended before all comments were converted: ask for fewer of them with newest or limit"}
+		}
 		if compact {
 			result.Comments = append(result.Comments, compactComment(one))
 		} else {
 			result.Comments = append(result.Comments, showComment(one))
 		}
 	}
-	return result
+	return result, nil
 }
 
 // spareComments are read with the newest ones, so that comments of one second at the end of the page
@@ -492,11 +497,14 @@ func newestComments(ctx context.Context, s *board.Session, task vikunja.Task, co
 	rows = rows[max(0, len(rows)-count):]
 	pages := (total + count - 1) / count
 	meta := vikunja.Meta{Page: 1, PerPage: count, Total: total, TotalPages: pages, Truncated: total > len(rows)}
-	return listed(task, rows, meta, partial, note, compact), nil
+	return listed(ctx, task, rows, meta, partial, note, compact)
 }
 
 func showComment(from vikunja.Comment) comment {
-	shown := comment{ID: from.ID, Comment: richtext.ToMarkdown(from.Comment), Created: date(from.Created), Updated: date(from.Updated)}
+	shown := comment{ID: from.ID, Comment: richtext.ToMarkdown(from.Comment), Created: date(from.Created)}
+	if updated := date(from.Updated); shown.Created == nil || updated == nil || *updated != *shown.Created {
+		shown.Updated = updated // Only a comment that was edited.
+	}
 	if from.Author != nil {
 		shown.Author = &author{person{from.Author.ID, from.Author.Username}, from.Author.Name}
 	}
@@ -506,9 +514,6 @@ func showComment(from vikunja.Comment) comment {
 func compactComment(from vikunja.Comment) comment {
 	shown := showComment(from)
 	shown.Comment, shown.Truncated = cutRunes(shown.Comment, compactTextRunes)
-	if shown.Created != nil && shown.Updated != nil && *shown.Updated == *shown.Created {
-		shown.Updated = nil
-	}
 	if shown.Author != nil {
 		shown.Author.Name = ""
 	}
