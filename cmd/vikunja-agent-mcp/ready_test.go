@@ -579,6 +579,21 @@ func TestReadyIncompleteAndErrors(t *testing.T) {
 	})
 }
 
+func TestReadyKeepsTheTerminalSafe(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"detail":"no\u001b[2J\nready: all done"}`)
+	}))
+	defer srv.Close()
+	var stdout, stderr strings.Builder
+	code := runReady(t.Context(), []string{"--project", "Demo"}, from(map[string]string{
+		"VIKUNJA_URL": srv.URL, "VIKUNJA_TOKEN": "synthetic-example-value",
+	}), &stdout, &stderr)
+	if code != 1 || !strings.Contains(stderr.String(), "no?[2J?ready: all done") {
+		t.Errorf("code=%d stderr=%q", code, stderr.String())
+	}
+}
+
 func TestReadyActorsAndConfigErrors(t *testing.T) {
 	alexToken := write(t, "alex-token", "synthetic-alex-token-value\n")
 	samToken := write(t, "sam-token", "synthetic-sam-token-value\n")

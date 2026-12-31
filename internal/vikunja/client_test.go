@@ -31,6 +31,21 @@ func answer(w http.ResponseWriter, status int, body string) {
 	_, _ = io.WriteString(w, body) // A test that misses the body fails on its own.
 }
 
+// broken sends these bytes instead of an answer that net/http would write.
+func broken(t *testing.T, w http.ResponseWriter, raw string) {
+	conn, _, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	if _, err := io.WriteString(conn, raw); err != nil {
+		t.Error(err)
+	}
+	if err := conn.Close(); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestFailures(t *testing.T) {
 	for _, one := range []struct {
 		name     string
@@ -80,6 +95,9 @@ func TestFailures(t *testing.T) {
 		{"a write without an answer", true, func(http.ResponseWriter, *http.Request) {
 			panic(http.ErrAbortHandler)
 		}, "network", "The change may have been made", 1},
+		{"an answer that repeats the token in a broken header", false, func(w http.ResponseWriter, r *http.Request) {
+			broken(t, w, "HTTP/1.1 200 OK\r\nAuthorization "+r.Header.Get("Authorization")+"\r\n\r\n")
+		}, "network", "Bearer [token]", 2},
 		{"a slow read", false, func(_ http.ResponseWriter, r *http.Request) {
 			<-r.Context().Done()
 		}, "timeout", "no answer in time", 2},
@@ -93,6 +111,20 @@ func TestFailures(t *testing.T) {
 		{"a reply that is no JSON", false, func(w http.ResponseWriter, _ *http.Request) {
 			answer(w, 200, "<html>")
 		}, "decode", "cannot read", 1},
+		{"a reply that repeats the token as a name", false, func(w http.ResponseWriter, r *http.Request) {
+			name := r.Header.Get("Authorization")
+			answer(w, 200, fmt.Sprintf(`{%q:1,%q:2}`, name, name))
+		}, "decode", `duplicate object member name "Bearer [token]"`, 1},
+		{"a reply to a write that repeats the token as a name", true, func(w http.ResponseWriter, r *http.Request) {
+			name := r.Header.Get("Authorization")
+			answer(w, 200, fmt.Sprintf(`{%q:1,%q:2}`, name, name))
+		}, "decode", `duplicate object member name "Bearer [token]"`, 1},
+		{"a reply that is cut off and repeats the token with escapes", false, func(w http.ResponseWriter, _ *http.Request) {
+			answer(w, 200, `{"\u0073ecret-value":{"x":`)
+		}, "decode", "cannot read: it is not valid JSON", 1},
+		{"a reply that repeats the token and is no UTF-8", false, func(w http.ResponseWriter, _ *http.Request) {
+			answer(w, 200, "{\"secret-value\":\"\xff\"}")
+		}, "decode", "cannot read: it is not valid JSON", 1},
 	} {
 		t.Run(one.name, func(t *testing.T) {
 			requests := make(chan struct{}, 10)
@@ -519,6 +551,17 @@ func TestTokenPermissions(t *testing.T) {
 		}
 		if len(perms) != 2 || len(perms["other"]) != 1 || perms["other"][0] != "user" || len(perms["tasks"]) != 2 {
 			t.Errorf("got permissions %v", perms)
+		}
+	})
+
+	t.Run("unreadable_permissions_do_not_show_the_token", func(t *testing.T) {
+		call := served(t, 5*time.Second, func(w http.ResponseWriter, r *http.Request) {
+			answer(w, http.StatusOK, fmt.Sprintf(`{"permissions":{%q:5}}`, r.Header.Get("Authorization")))
+		})
+
+		_, err := call.TokenPermissions(t.Context())
+		if err == nil || !strings.Contains(err.Error(), "/Bearer [token]") || strings.Contains(err.Error(), "secret-value") {
+			t.Errorf("got %v", err)
 		}
 	})
 

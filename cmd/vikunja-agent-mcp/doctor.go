@@ -119,9 +119,9 @@ func writeDoctorText(w io.Writer, report tools.DoctorReport) error {
 	if report.Server.Reachable {
 		reachability = "reachable"
 	}
-	fmt.Fprintf(&b, "server: %s (%s", report.URL, reachability)
+	fprintClean(&b, "server: %s (%s", report.URL, reachability)
 	if report.Server.Version != "" {
-		fmt.Fprintf(&b, ", version=%s", report.Server.Version)
+		fprintClean(&b, ", version=%s", report.Server.Version)
 	}
 	switch {
 	case report.Server.Supported == nil:
@@ -135,55 +135,55 @@ func writeDoctorText(w io.Writer, report tools.DoctorReport) error {
 	}
 	b.WriteString(")\n")
 	if report.Server.Error != "" {
-		fmt.Fprintf(&b, "server error: %s\n", report.Server.Error)
+		fprintClean(&b, "server error: %s\n", report.Server.Error)
 	}
 	if report.Server.Note != "" {
-		fmt.Fprintf(&b, "server note: %s\n", report.Server.Note)
+		fprintClean(&b, "server note: %s\n", report.Server.Note)
 	}
-	fmt.Fprintf(&b, "mode: %s\n", report.Mode)
+	fprintClean(&b, "mode: %s\n", report.Mode)
 
 	for _, actor := range report.Actors {
-		fmt.Fprintf(&b, "\nactor: %s", actor.Name)
+		fprintClean(&b, "\nactor: %s", actor.Name)
 		if actor.Username != "" {
-			fmt.Fprintf(&b, " (username=%s)", actor.Username)
+			fprintClean(&b, " (username=%s)", actor.Username)
 		}
 		b.WriteByte('\n')
-		fmt.Fprintf(&b, "  token: setting=%s source=%s present=%t valid=%t\n",
+		fprintClean(&b, "  token: setting=%s source=%s present=%t valid=%t\n",
 			actor.TokenSetting, actor.TokenSource, actor.TokenPresent, actor.TokenValid)
 
-		fmt.Fprintf(&b, "  account: kind=%s", actor.Account.Kind)
+		fprintClean(&b, "  account: kind=%s", actor.Account.Kind)
 		if actor.Account.ID != nil {
-			fmt.Fprintf(&b, " id=%d", *actor.Account.ID)
+			fprintClean(&b, " id=%d", *actor.Account.ID)
 		}
 		if actor.Account.Username != "" {
-			fmt.Fprintf(&b, " username=%s", actor.Account.Username)
+			fprintClean(&b, " username=%s", actor.Account.Username)
 		}
 		if actor.Account.OwnerID != nil {
-			fmt.Fprintf(&b, " owner_id=%d", *actor.Account.OwnerID)
+			fprintClean(&b, " owner_id=%d", *actor.Account.OwnerID)
 		}
 		b.WriteByte('\n')
 
 		if len(actor.MissingPermissions) > 0 {
-			fmt.Fprintf(&b, "  missing permissions: %s\n", strings.Join(actor.MissingPermissions, ", "))
+			fprintClean(&b, "  missing permissions: %s\n", strings.Join(actor.MissingPermissions, ", "))
 		}
 		if len(actor.UnnecessaryPermissions) > 0 {
-			fmt.Fprintf(&b, "  unnecessary permissions: %s\n", strings.Join(actor.UnnecessaryPermissions, ", "))
+			fprintClean(&b, "  unnecessary permissions: %s\n", strings.Join(actor.UnnecessaryPermissions, ", "))
 		}
 		if len(actor.OptionalPermissions) > 0 {
-			fmt.Fprintf(&b, "  optional permissions: %s\n", strings.Join(actor.OptionalPermissions, ", "))
+			fprintClean(&b, "  optional permissions: %s\n", strings.Join(actor.OptionalPermissions, ", "))
 		}
 
 		switch {
 		case actor.ProjectsTruncated && actor.ProjectsVisible != nil:
-			fmt.Fprintf(&b, "  projects: %d (truncated)\n", *actor.ProjectsVisible)
+			fprintClean(&b, "  projects: %d (truncated)\n", *actor.ProjectsVisible)
 		case actor.ProjectsTruncated:
 			b.WriteString("  projects: truncated\n")
 		case actor.ProjectsVisible != nil:
-			fmt.Fprintf(&b, "  projects: %d\n", *actor.ProjectsVisible)
+			fprintClean(&b, "  projects: %d\n", *actor.ProjectsVisible)
 			for _, p := range actor.Projects {
-				fmt.Fprintf(&b, "    - %s (id %d", p.Title, p.ID)
+				fprintClean(&b, "    - %s (id %d", p.Title, p.ID)
 				if p.Identifier != "" {
-					fmt.Fprintf(&b, ", identifier %s", p.Identifier)
+					fprintClean(&b, ", identifier %s", p.Identifier)
 				}
 				if p.IsArchived {
 					b.WriteString(", archived")
@@ -193,29 +193,29 @@ func writeDoctorText(w io.Writer, report tools.DoctorReport) error {
 		}
 
 		if actor.PinnedProject != "" {
-			fmt.Fprintf(&b, "  pinned project: %s\n", actor.PinnedProject)
+			fprintClean(&b, "  pinned project: %s\n", actor.PinnedProject)
 		}
 		if actor.Board != nil {
 			vis := "unknown"
 			if actor.Board.Visible != nil {
 				vis = fmt.Sprintf("%t", *actor.Board.Visible)
 			}
-			fmt.Fprintf(&b, "  board: %s (visible=%s)\n", actor.Board.Name, vis)
+			fprintClean(&b, "  board: %s (visible=%s)\n", actor.Board.Name, vis)
 			if actor.Board.Problem != "" {
-				fmt.Fprintf(&b, "    problem: %s\n", actor.Board.Problem)
+				fprintClean(&b, "    problem: %s\n", actor.Board.Problem)
 			}
 		}
 		if len(actor.Problems) > 0 {
 			b.WriteString("  problems:\n")
 			for _, problem := range actor.Problems {
-				fmt.Fprintf(&b, "    - %s\n", problem)
+				fprintClean(&b, "    - %s\n", problem)
 			}
 		}
 	}
 
 	b.WriteString("\nnot checked (read-only):\n")
 	for _, item := range report.NotChecked {
-		fmt.Fprintf(&b, "  - %s\n", item)
+		fprintClean(&b, "  - %s\n", item)
 	}
 
 	if report.OK {

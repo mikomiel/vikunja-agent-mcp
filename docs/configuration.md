@@ -203,7 +203,7 @@ When the certificate of Vikunja comes from an authority of your own, such as the
 
 ## Tokens from files
 
-Each token can also come from a file, such as a Docker or Kubernetes secret or a systemd credential. On a host that you share with other people or services, use a file: a process with enough rights can read the environment of another process.
+Each token can also come from a file, such as a Docker or Kubernetes secret or a systemd credential. On a host that you share with other people or services, use a file: a process with enough rights can read the environment of another process. Only the user that runs the server may read the file, for example after `chmod 600`.
 
 | Token | Environment variable | File |
 |---|---|---|
