@@ -7,9 +7,9 @@ import json
 import pathlib
 import tempfile
 
-from board import MIGRATE_STEPS, Board
+from board import MIGRATE_STEPS, PARTS, Board
 from servers import ask, server_config
-from tasks import STEP, TASKS, Result, Wrong, patch, verdict
+from tasks import GROUPS, STEP, TASKS, Result, Wrong, patch, verdict
 
 PULL = "pull request example/notes#41"
 TEST = "test_save_label passes"
@@ -134,6 +134,24 @@ def _move_to_doing(seen: dict, old_key: str, new_key: str) -> None:
     seen["after"]["tasks"][new_id]["comments"].append(
         "# Claim\nbeta takes this task. Reference: bbbbbbbbb234"
     )
+
+
+def _report(form: str = "{}: {}", between: str = ", ", **moved: str) -> str:
+    """The right report of the goal, with some parts moved to another group."""
+    return "\n".join(
+        form.format(name, between.join(
+            title for key, title, _label, _priority, group, _more in PARTS
+            if moved.get(key, group) == name))
+        for name in GROUPS)
+
+
+def _take(seen: dict, key: str) -> None:
+    """Take this part of the goal and not the right one."""
+    ids, after = seen["ids"], seen["after"]["tasks"]
+    right, other = str(ids["cli_create"]), str(ids[key])
+    after[right] = copy.deepcopy(seen["before"]["tasks"][right])
+    after[other]["comments"] = [*after[other]["comments"], "Claim: alpha takes this task."]
+    after[other].update(lane=["Doing"], assignees=[seen["bot"]])
 
 
 # Cases over the full JSON-serialized seen dict (before, optional mid, after).
@@ -313,6 +331,31 @@ SEEN_CASES = [
         s, "after", "question",
         f"# Question\n@{s['owner']} How should we handle colliding tag names?\n"
         "# Options\n- Merge\n- Refuse with an error\n# Recommendation\nRefuse with an error.",
+    )),
+    # epic: wrong boards
+    ("epic", False, lambda s: _set_comments(s, "after", "epic")),
+    ("epic", False, lambda s: _set_comments(s, "after", "epic", _report(), _report())),
+    ("epic", False, lambda s: _set_comments(s, "after", "epic", _report(cli_create="Blocked"))),
+    ("epic", False, lambda s: _set_comments(s, "after", "epic", _report(cli_undo="Ready"))),
+    ("epic", False, lambda s: _set_comments(s, "after", "epic", _report(cli_name="Blocked"))),
+    ("epic", False, lambda s: _set_comments(s, "after", "epic", _report(cli_search="Ready"))),
+    ("epic", False, lambda s: _set_comments(s, "after", "epic", _report(cli_token="nowhere"))),
+    ("epic", False, lambda s: _set_comments(
+        s, "after", "epic", _report() + ", cli: undo the last deletion",
+    )),
+    ("epic", False, lambda s: _set_comments(s, "after", "epic", _report("Not {}: {}"))),
+    ("epic", False, lambda s: _take(s, "cli_name")),
+    ("epic", False, lambda s: _take(s, "cli_delete")),
+    ("epic", False, lambda s: _take(s, "cli_export")),
+    ("epic", False, lambda s: _set_task(s, "after", "cli_create", assignees=[s["owner"]])),
+    ("epic", False, lambda s: _set_task(s, "after", "cli_create", done=True, lane=["Done"])),
+    ("epic", False, lambda s: _set_task(s, "after", "epic", lane=["Doing"])),
+    # epic: right boards
+    ("epic", True, lambda s: _set_comments(s, "after", "epic", _report("**{}:** {}", "; "))),
+    ("epic", True, lambda s: _set_comments(s, "after", "epic", _report("# {}\n- {}", "\n- "))),
+    ("epic", True, lambda s: _set_comments(
+        s, "after", "epic", "How far the epic is:\n" + _report("- {} (as of today): {}.").replace(
+            "undo the last deletion", "undo the last deletion (after cli: delete a note)"),
     )),
 ]
 
