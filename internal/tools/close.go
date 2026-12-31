@@ -109,6 +109,21 @@ func ParseClosingTaskRefs(body string) ([]string, error) {
 
 var errDeepBody = errors.New("the pull request body has too many lists, quotations or HTML elements inside each other")
 
+// maxPage is the size of the HTML of a body: 8 times the longest body. Ordinary text grows less, but
+// each reference to a link repeats its address, so a small body could fill the memory.
+const maxPage = 2 << 20
+
+var errLargePage = errors.New("the pull request body repeats too many links or footnotes")
+
+type pageBuffer struct{ bytes.Buffer }
+
+func (b *pageBuffer) Write(p []byte) (int, error) {
+	if b.Len()+len(p) > maxPage {
+		return 0, errLargePage
+	}
+	return b.Buffer.Write(p)
+}
+
 // shownText is the plain text of the paragraphs, headings and bulleted items of a body, one line for
 // each that a reader sees. A forge breaks a line at each line end of a pull request body.
 func shownText(body string) (string, error) {
@@ -116,7 +131,7 @@ func shownText(body string) (string, error) {
 	if deepLine.Match(src) {
 		return "", errDeepBody
 	}
-	var page bytes.Buffer
+	var page pageBuffer
 	if err := bodyHTML.Render(&page, src, bodyParser.Parse(src)); err != nil {
 		return "", err
 	}
