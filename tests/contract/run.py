@@ -764,7 +764,10 @@ class Runner:
         elif "http" in step:
             given = fill(step["http"], names)
             headers = {k: v for k, v in (MCP_HEADERS | server.headers | given).items() if v}
-            status = request("POST", server.url, headers, HELLO)[0]
+            try:
+                status = request("POST", server.url, headers, HELLO)[0]
+            except OSError as error:
+                raise Failure(f"{at}: got no answer: {error}") from error
             if status not in step["status"]:
                 raise Failure(f"{at}: answered {status}, expected one of {step['status']}")
         elif "doctor" in step:
