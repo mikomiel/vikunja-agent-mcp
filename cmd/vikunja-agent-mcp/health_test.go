@@ -127,8 +127,6 @@ func TestProbesNameALoopbackHost(t *testing.T) {
 }
 
 func TestReadinessNamesWhatIsWrong(t *testing.T) {
-	closed := httptest.NewServer(http.NotFoundHandler())
-	closed.Close()
 	answers := func(status int, body string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodGet || r.URL.Path != "/api/v2/token/test" {
@@ -139,30 +137,27 @@ func TestReadinessNamesWhatIsWrong(t *testing.T) {
 		}
 	}
 	for _, one := range []struct {
-		name, token, url string
-		vikunja          http.HandlerFunc
-		status           int
-		body, logged     string
+		name, token  string
+		vikunja      http.HandlerFunc
+		status       int
+		body, logged string
 	}{
-		{"a valid token", "synthetic-token", "", takes, 200, "ok", ""},
-		{"no token", "", "", takes, 503, "token", "level=ERROR msg=\"not ready\" setting=VIKUNJA_TOKEN code=token"},
-		{"a refused token", "synthetic-token", "", answers(401, `{"code":11,"message":"private words"}`), 503, "http_401",
+		{"a valid token", "synthetic-token", takes, 200, "ok", ""},
+		{"no token", "", takes, 503, "token", "level=ERROR msg=\"not ready\" setting=VIKUNJA_TOKEN code=token"},
+		{"a refused token", "synthetic-token", answers(401, `{"code":11,"message":"private words"}`), 503, "http_401",
 			"level=ERROR msg=\"not ready\" setting=VIKUNJA_TOKEN code=http_401 reason=token_invalid"},
-		{"a 401 of a proxy", "synthetic-token", "", answers(401, "{}"), 503, "http_401",
+		{"a 401 of a proxy", "synthetic-token", answers(401, "{}"), 503, "http_401",
 			"level=ERROR msg=\"not ready\" setting=VIKUNJA_TOKEN code=http_401 reason=unknown"},
-		{"a wrong path", "synthetic-token", "", answers(404, ""), 503, "http_404", "level=WARN"},
-		{"a page of a proxy", "synthetic-token", "", answers(200, "<html>private words"), 503, "decode", "level=WARN"},
-		{"another service", "synthetic-token", "", answers(200, `{"status":"private words"}`), 503, "decode", "level=WARN"},
-		{"a null answer", "synthetic-token", "", answers(200, "null"), 503, "decode", "level=WARN"},
-		{"no permissions", "synthetic-token", "", answers(200, `{"permissions":{}}`), 200, "ok", ""},
-		{"null permissions", "synthetic-token", "", answers(200, `{"permissions":null}`), 200, "ok", ""},
-		{"no Vikunja", "synthetic-token", closed.URL, takes, 503, "network", "level=WARN"},
+		{"a wrong path", "synthetic-token", answers(404, ""), 503, "http_404", "level=WARN"},
+		{"a page of a proxy", "synthetic-token", answers(200, "<html>private words"), 503, "decode", "level=WARN"},
+		{"another service", "synthetic-token", answers(200, `{"status":"private words"}`), 503, "decode", "level=WARN"},
+		{"a null answer", "synthetic-token", answers(200, "null"), 503, "decode", "level=WARN"},
+		{"no permissions", "synthetic-token", answers(200, `{"permissions":{}}`), 200, "ok", ""},
+		{"null permissions", "synthetic-token", answers(200, `{"permissions":null}`), 200, "ok", ""},
+		{"no Vikunja", "synthetic-token", func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }, 503, "network", "level=WARN"},
 	} {
 		t.Run(one.name, func(t *testing.T) {
 			environment := map[string]string{"VIKUNJA_TOKEN": one.token}
-			if one.url != "" {
-				environment["VIKUNJA_URL"] = one.url
-			}
 			serving, _, log := probed(t, environment, one.vikunja)
 			status, body := probe(t, serving, "/readyz")
 			if status != one.status || body != one.body { // So no address, name or upstream text.
