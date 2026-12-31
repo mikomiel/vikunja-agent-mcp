@@ -39,17 +39,20 @@ def kit(tmp_path: Path) -> Path:
     """A copy of the driver with its own small tables, so that it needs no other file."""
     for name in ("run.py", "fake_vikunja.py"):
         shutil.copy(HERE / name, tmp_path)
-    (tmp_path / "tools.json").write_text('{"tools": {}, "shapes": {}}')
-    (tmp_path / "permissions.json").write_text('{"workflow": {"labels": ["create"]}, "admin": {}}')
+    (tmp_path / "tools.json").write_text('{"tools": {}, "shapes": {}}', encoding="utf-8")
+    (tmp_path / "permissions.json").write_text(
+        '{"workflow": {"labels": ["create"]}, "admin": {}}', encoding="utf-8"
+    )
     (tmp_path / "cases").mkdir()
     return tmp_path
 
 
 def drive(kit: Path, case: dict[str, Any], *options: str, env: dict[str, str] | None = None):
-    (kit / "cases" / "one.json").write_text(json.dumps({"cases": [case]}))
+    (kit / "cases" / "one.json").write_text(json.dumps({"cases": [case]}), encoding="utf-8")
     command = [sys.executable, str(kit / "run.py"), *options]
+    env = os.environ | (env or {})  # Windows needs more than the variables of a test.
     return subprocess.run(
-        command, env=env or os.environ, capture_output=True, text=True, timeout=60, check=False
+        command, env=env, capture_output=True, encoding="utf-8", timeout=60, check=False
     )
 
 

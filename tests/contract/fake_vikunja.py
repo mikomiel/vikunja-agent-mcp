@@ -28,6 +28,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 PREFIX = "/api/v2"
+VERSION = "v2.9.1"  # The Vikunja whose shapes these are.
 USERS = ("alex", "sam", "kim")
 BOT = "bot-example"  # It belongs to alex.
 MAX_PER_PAGE = 50
@@ -1135,12 +1136,16 @@ class Handler(BaseHTTPRequestHandler):
         try:
             with self.vikunja.lock:
                 token = self.vikunja.tokens.get(self.headers.get("Authorization", "")[7:])
-                if not target.path.startswith(PREFIX):
+                public = self.command == "GET" and target.path == "/api/v1/info"
+                if not public and not target.path.startswith(PREFIX):
                     raise Refusal(404, "Not Found")
                 query, body = parse_qs(target.query), json.loads(raw) if raw else {}
                 self.vikunja.active_fault = fault
                 try:
-                    result = self.dispatch(token, self.command, path, query, body)
+                    if public:  # It needs no token.
+                        result = {"version": VERSION}
+                    else:
+                        result = self.dispatch(token, self.command, path, query, body)
                 finally:
                     self.vikunja.active_fault = None
                 content = json.loads(json.dumps(result, default=sorted))
@@ -1231,11 +1236,15 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_: object) -> None: ...
 
 
+class FakeServer(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 128  # Windows refuses, and macOS delays, what does not fit.
+
+
 def main() -> None:
     vikunja = Vikunja()
     handler = type("BoundHandler", (Handler,), {"vikunja": vikunja})
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    server.daemon_threads = True
+    server = FakeServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
     tokens = {one.user["username"]: token for token, one in vikunja.tokens.items()}
     address = f"http://127.0.0.1:{server.server_port}"
