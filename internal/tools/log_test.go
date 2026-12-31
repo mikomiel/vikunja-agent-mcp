@@ -38,6 +38,10 @@ func TestTheLevelOfACallShowsWhoHasToAct(t *testing.T) {
 			refuse(http.StatusUnauthorized)(w, r)
 		}
 	}
+	invalid := func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		fmt.Fprint(w, `{"code":11,"message":"private words"}`)
+	}
 	list := &mcp.CallToolParams{Name: "vikunja_list_projects"}
 	for _, one := range []struct {
 		name                          string
@@ -46,7 +50,8 @@ func TestTheLevelOfACallShowsWhoHasToAct(t *testing.T) {
 		level, code, reason, requests string
 		args                          string
 	}{
-		{"an expired token", list, refuse(401), "ERROR", "http_401", "token_invalid", "2", `""`},
+		{"an expired token", list, invalid, "ERROR", "http_401", "token_invalid", "2", `""`},
+		{"a 401 of a proxy", list, refuse(401), "ERROR", "http_401", "unknown", "2", `""`},
 		{"a missing permission", list, tested(200, `{"permissions":{}}`), "ERROR", "http_401", "permission_missing", "2", `""`},
 		{"a token that cannot be tested", list, tested(500, ""), "ERROR", "http_401", "unknown", "2", `""`},
 		{"no answer", list, func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }, "WARN", "network", "", "2", `""`},

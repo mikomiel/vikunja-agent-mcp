@@ -14,11 +14,14 @@ import (
 	"strings"
 	"time"
 	_ "time/tzdata" // The binary must know the time zones on a host that has no database of them.
+
+	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
 )
 
 // Settings is how this process reaches Vikunja and its clients, and the limits it keeps.
 type Settings struct {
 	URL      string
+	Headers  []vikunja.Header // For a proxy in front of Vikunja. The values are secrets.
 	Timezone *time.Location
 	Timeout  time.Duration // For one request.
 	Deadline time.Duration // For one tool call, over all of its requests.
@@ -59,6 +62,10 @@ func Load(environment Environment) (Settings, error) {
 	}
 	var err error
 	if settings.URL, err = baseURL(text("VIKUNJA_URL", "http://localhost:3456")); err != nil {
+		return Settings{}, err
+	}
+	// Headers that cannot be used stop the start: without them the proxy refuses every request.
+	if settings.Headers, err = loadHeaders(environment.Get); err != nil {
 		return Settings{}, err
 	}
 	if settings.Timezone, err = time.LoadLocation(text("VIKUNJA_TZ", "UTC")); err != nil {

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -9,12 +10,19 @@ import (
 	"strings"
 )
 
+// maxTokenFileBytes also limits a file with headers.
 const maxTokenFileBytes = 4096
 
-// readToken reads the token of a file. It reads once and asks for no size, so a pipe works. An
+// readToken reads the token of a file.
+func readToken(path string) (string, error) {
+	content, err := readSecret(path, "token")
+	return strings.TrimSpace(content), err
+}
+
+// readSecret reads a file that holds what. It reads once and asks for no size, so a pipe works. An
 // error says neither the path nor the content: a token that was put where the path belongs must not
 // reach a log. The caller adds the name of the setting.
-func readToken(path string) (string, error) {
+func readSecret(path, what string) (string, error) {
 	content, err := readLimited(path, maxTokenFileBytes+1)
 	if failed, ok := errors.AsType[*fs.PathError](err); ok {
 		err = failed.Err // Without the path.
@@ -23,13 +31,12 @@ func readToken(path string) (string, error) {
 		return "", fmt.Errorf("cannot read the file: %w", err)
 	}
 	if len(content) > maxTokenFileBytes {
-		return "", fmt.Errorf("the file is larger than %d bytes, so it holds no token", maxTokenFileBytes)
+		return "", fmt.Errorf("the file is larger than %d bytes, so it holds no %s", maxTokenFileBytes, what)
 	}
-	token := strings.TrimSpace(string(content))
-	if token == "" {
+	if len(bytes.TrimSpace(content)) == 0 {
 		return "", errors.New("the file is empty")
 	}
-	return token, nil
+	return string(content), nil
 }
 
 func readLimited(path string, limit int64) ([]byte, error) {
@@ -49,4 +56,14 @@ func tokenFile(getenv func(string) string, variable, fileVariable string) (strin
 		return "", fmt.Errorf("%s and %s are both set: keep one of them", variable, fileVariable)
 	}
 	return path, nil
+}
+
+// besideFile reads a placeholder in variable as nothing, so that it is no second source beside a file.
+func besideFile(getenv func(string) string, variable string) func(string) string {
+	return func(name string) string {
+		if name == variable && placeholder(getenv(name)) {
+			return ""
+		}
+		return getenv(name)
+	}
 }
