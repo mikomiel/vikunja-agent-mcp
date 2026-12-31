@@ -12,7 +12,8 @@ language passes when `run.py` passes.
 | `run.py` | The driver: seeds the board, starts the server, calls the tools, compares |
 | `measure.py` | What a tool call costs on a large board; no case and no check |
 
-The programs need Python 3.12 or later and nothing else; `measure.py` also needs Linux.
+The programs need Python 3.12 or later and nothing else. They run on Linux, macOS and Windows;
+`measure.py` needs Linux. On Windows, write `python` for `python3`.
 
 ```bash
 python3 tests/contract/run.py -- vikunja-agent-mcp                    # stdio, on the fake
@@ -109,6 +110,8 @@ Its tasks are `DEMO-1`, `DEMO-2` and so on, in the order of the list. Descriptio
   looks at the other fields of the error, such as `code`. The texts are codes, identifiers and names from the call,
   so that a server can choose its own wording.
 - `within` limits the seconds that the call may take.
+- `doctor` runs the server command with `doctor --json` and the same settings. It must exit with 0, and `expect` looks at
+  the report.
 - `mcp` with a method and `params` sends another MCP request, which must succeed; `expect` looks at its result.
 - `api` with a method, a path and a body changes the board directly, as another client would. `times` repeats the request that many times.
 - `wait` with a number of seconds only waits, so that what comes next has a later time. `later` moves the clock of the fake on instead.
