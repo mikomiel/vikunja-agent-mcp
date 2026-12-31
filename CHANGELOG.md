@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.9.0](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.8.1...v0.9.0) (2026-12-31)
+
+
+### Features
+
+* leave actor out of the tool definitions when there is nobody to choose ([#214](https://github.com/mikomiel/vikunja-agent-mcp/issues/214)) ([2a6ac07](https://github.com/mikomiel/vikunja-agent-mcp/commit/2a6ac072a06ae6cf2114d8915ae0823dcb94df67))
+* read only the newest comments of a task ([#209](https://github.com/mikomiel/vikunja-agent-mcp/issues/209)) ([cf333e6](https://github.com/mikomiel/vikunja-agent-mcp/commit/cf333e6590762643b537b14b4df34979e3c21e4c))
+
+
+### Bug Fixes
+
+* count only closing lines that a reader of the pull request sees ([#218](https://github.com/mikomiel/vikunja-agent-mcp/issues/218)) ([c3ae97d](https://github.com/mikomiel/vikunja-agent-mcp/commit/c3ae97d815d7ed2ac784b9f3f5555b257d30a0b5))
+* end a list of long comments when the call ends ([#219](https://github.com/mikomiel/vikunja-agent-mcp/issues/219)) ([9360e6c](https://github.com/mikomiel/vikunja-agent-mcp/commit/9360e6c2365b0dc05eacf981b92eb60d062e6026))
+* keep control characters and tokens out of printed text ([#216](https://github.com/mikomiel/vikunja-agent-mcp/issues/216)) ([f4c50c4](https://github.com/mikomiel/vikunja-agent-mcp/commit/f4c50c4dbc02d2e40d07e7929d20df7522da1f13))
+* read a number in the project settings only as an id ([#215](https://github.com/mikomiel/vikunja-agent-mcp/issues/215)) ([5136d6c](https://github.com/mikomiel/vikunja-agent-mcp/commit/5136d6cbd1b09ac5a3aef98d1bca01ab7d07adff))
+* say the limits of a bug report before the call ([#210](https://github.com/mikomiel/vikunja-agent-mcp/issues/210)) ([ad4c10c](https://github.com/mikomiel/vikunja-agent-mcp/commit/ad4c10c8bef20782a436742779694f9c43a4de19))
+
 ## [0.8.1](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.8.0...v0.8.1) (2026-12-30)
 
 
