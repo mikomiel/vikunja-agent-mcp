@@ -91,7 +91,7 @@ vikunja-agent-mcp --version
 ```json
 {
   "mcpServers": {
-    "vikunja": {
+    "vikunja-ticket": {
       "command": "vikunja-agent-mcp",
       "env": {
         "VIKUNJA_URL": "https://vikunja.example.com",
@@ -111,7 +111,7 @@ read -rs VIKUNJA_TOKEN; export VIKUNJA_TOKEN
 
 In PowerShell 7.1 or later, use `$env:VIKUNJA_TOKEN = Read-Host -MaskInput`.
 
-For Claude Desktop, Cursor, VS Code, Codex CLI and others, see [Client configuration](docs/clients.md).
+For Codex CLI, OpenCode, Claude Desktop, Cursor, VS Code and others, see [Client configuration](docs/clients.md).
 
 **4. Check the connection.** In the same shell, run `doctor` with your address:
 
@@ -208,7 +208,7 @@ Set `VIKUNJA_MCP_READ_ONLY=true` to expose only the board-reading tools to a rev
 
 ## Documentation
 
-- [Client configuration](docs/clients.md): Claude Code, Claude Desktop, Cursor, VS Code, Codex CLI, other stdio clients, and the skill for agents
+- [Client configuration](docs/clients.md): the entry for each client, subagents, use next to Vikunja's own MCP server, and the skill for agents
 - [Configuration](docs/configuration.md): environment variables, config file, accounts, token permissions, log
 - [Claude Code plugin](docs/claude-code-plugin.md) and [container image](docs/container.md)
 - [CLI subcommands](docs/cli.md): `doctor`, `check-config`, `check-update`, `ready`, and `close` for CI
