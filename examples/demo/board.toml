@@ -7,7 +7,7 @@ bug = "bug"
 epic = "epic"
 deferred = "backlog"
 assessment = "assessment"
-allowed = ["bug", "epic", "backlog", "assessment", "docs", "feature"]
+allowed = ["bug", "epic", "backlog", "assessment", "needs-answer", "docs", "feature"]
 
 [lanes]
 in_progress = "Doing"

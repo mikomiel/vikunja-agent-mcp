@@ -6,6 +6,8 @@ A version tag has no `v`, as in `ghcr.io/mikomiel/vikunja-agent-mcp:X.Y.Z`. It d
 
 The image has no shell. The program runs as the user with the id 65532. It writes no files and needs no Linux capabilities, so run it with `--read-only --cap-drop=ALL`.
 
+With Podman, write `podman` instead of `docker`. To use Podman as an ordinary user, read [Without root](#without-root) first: your token file needs one more option there.
+
 ## Run it from an MCP client
 
 The client starts the container and talks to it over stdin and stdout. In Claude Code, for example, `.mcp.json`:
@@ -83,6 +85,8 @@ gh attestation verify oci://ghcr.io/mikomiel/vikunja-agent-mcp:X.Y.Z@sha256:<dig
 For a long-running HTTP deployment on Linux, run the image through a Podman Quadlet unit that points at the local tag `localhost/vikunja-agent-mcp:current` with `Pull=never`. That keeps the unit file unchanged across upgrades and retains `localhost/vikunja-agent-mcp:previous` for rollback.
 
 The sample unit is [`examples/systemd/vikunja-agent-mcp.container`](../examples/systemd/vikunja-agent-mcp.container). It runs with `--read-only`, `--cap-drop=ALL`, `NoNewPrivileges=true`, token files instead of token environment variables, and port `8000` bound to `127.0.0.1` for a TLS reverse proxy (see [HTTP transport](http.md)).
+
+This unit and the steps below need root. For a service of your own user, see [Without root](#without-root).
 
 ### First setup
 
@@ -225,3 +229,50 @@ vikunja-agent-mcp-updater rollback
 ```
 
 There is no flag to skip attestation verification, candidate `check-config`, or interactive confirmation on `upgrade`.
+
+## Without root
+
+Rootless Podman runs the same image as an ordinary user. The user 65532 of the container is then not you, so it cannot read your token file with mode 600. `--userns=keep-id:uid=65532,gid=65532` makes your user the user 65532 inside the container. The file stays yours and needs no `chown`. In return, the program runs with your user id on the host. With the token in `VIKUNJA_TOKEN` instead of a file, you do not need this option.
+
+```sh
+podman run -i --rm --read-only --cap-drop=ALL \
+  --userns=keep-id:uid=65532,gid=65532 \
+  -e VIKUNJA_URL -e VIKUNJA_USERNAME \
+  -v ~/.config/vikunja-agent-mcp/vikunja_token:/run/secrets/vikunja_token:ro \
+  -e VIKUNJA_TOKEN_FILE=/run/secrets/vikunja_token \
+  ghcr.io/mikomiel/vikunja-agent-mcp:latest
+```
+
+In the config of an MCP client, write the full path instead of `~`.
+
+For a service over HTTP, use the sample unit [`examples/systemd/vikunja-agent-mcp-user.container`](../examples/systemd/vikunja-agent-mcp-user.container):
+
+1. Create the files. Put `VIKUNJA_URL` and `VIKUNJA_USERNAME` in `env`, and one token on a single line in each token file:
+
+   ```sh
+   install -d -m 0700 ~/.config/vikunja-agent-mcp
+   install -m 0600 /dev/null ~/.config/vikunja-agent-mcp/env
+   install -m 0600 /dev/null ~/.config/vikunja-agent-mcp/vikunja_token
+   install -m 0600 /dev/null ~/.config/vikunja-agent-mcp/auth_token
+   ```
+
+2. Verify, pull and tag the image as in step 2 of [First setup](#first-setup), but without `sudo`. Your user has its own images, so an image that root pulled is not there.
+3. Install and start the unit. `enable-linger` starts it at boot and keeps it running after you log out:
+
+   ```sh
+   install -D -m 0644 examples/systemd/vikunja-agent-mcp-user.container \
+     ~/.config/containers/systemd/vikunja-agent-mcp.container
+   systemctl --user daemon-reload
+   systemctl --user start vikunja-agent-mcp.service
+   loginctl enable-linger
+   curl -fsS http://127.0.0.1:8000/healthz
+   sed 's/^/header = "Authorization: Bearer /; s/$/"/' ~/.config/vikunja-agent-mcp/auth_token | \
+     curl -fsS -K - http://127.0.0.1:8000/readyz
+   ```
+
+- **Vikunja on the same machine:** use `http://169.254.1.2:3456` as `VIKUNJA_URL`. Inside the container, Podman gives the machine this address. If that Vikunja listens only on `127.0.0.1`, also add `--network=pasta:--map-host-loopback,169.254.1.2`, or remove the `#` from the `Network=` line in the unit. The container can then reach every service on the loopback address of the machine.
+- **SELinux (Fedora, RHEL):** write `:ro,z` instead of `:ro` for each mounted file. `:ro,Z` allows only one container, and the `check-config` command of an update mounts the same files while the service runs.
+- **Slow start:** if the unit always needs about 90 seconds to start, see the `[Quadlet]` lines in the sample unit.
+- **Updates:** `vikunja-agent-mcp-updater` works only with the service of root. Follow [Manual update](#manual-update-without-the-updater) without `sudo`, with `systemctl --user` and with your paths. Add `--userns=keep-id:uid=65532,gid=65532` to the `check-config` command. The [manual rollback](#manual-rollback-without-the-updater) changes in the same way.
+
+The command and the unit were run with version 0.9.0 on Podman 5.4.2 and 6.2.1, in test containers with a simulated Vikunja. There, root ran `enable-linger` for the user, and the image came from a local file. Not run: SELinux, a complete update or rollback, and rootless Docker, which has no `keep-id` according to its documentation.
