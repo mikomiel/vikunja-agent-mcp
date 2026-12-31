@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -12,6 +13,12 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/yuin/goldmark/v2/extension"
+	"github.com/yuin/goldmark/v2/parser"
+	gohtml "github.com/yuin/goldmark/v2/renderer/html"
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 
 	"github.com/mikomiel/vikunja-agent-mcp/internal/args"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/board"
@@ -62,181 +69,109 @@ type CloseTaskOutcome struct {
 }
 
 var (
-	closingKeywordPattern = regexp.MustCompile(`^[ \t]*(?:[-*][ \t]+)?(?i:closes|close|closed|fixes|fix|fixed)(?::[ \t]*|[ \t]+)`)
+	closingKeywordPattern = regexp.MustCompile(`^[ \t]*(?i:closes|close|closed|fixes|fix|fixed)(?::[ \t]*|[ \t]+)`)
 	closingTaskRefPattern = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9]*-[0-9]{1,18})`)
 )
 
+// MaxClosingRefs is how many tasks one pull request body may close. A stranger may have written it.
+const MaxClosingRefs = 20
+
+// deepLine is a line that opens more than 100 lists or quotations. The parser goes through all of them
+// again for each line that follows.
+var deepLine = regexp.MustCompile(`(?m)^(?:[ \t]*(?:>|\[\^[^\]\n]+\]:|(?:[-*+]|[0-9]{1,9}[.)])[ \t])){101}`)
+
+// The Markdown of a forge, without tables: the parser fills short rows with cells, so a small body
+// could take gigabytes of memory. Raw HTML stays HTML, because a browser decides what it hides.
+var (
+	bodyParser = parser.New(parser.WithExtensions(
+		extension.NewStrikethroughParser(), extension.NewTaskListItemParser(), extension.NewFootnoteParser(),
+	))
+	bodyHTML = gohtml.New(gohtml.WithUnsafe(), gohtml.WithHardWraps(), gohtml.WithExtensions(
+		extension.NewStrikethroughHTMLRenderer(), extension.NewTaskListItemHTMLRenderer(), extension.NewFootnoteHTMLRenderer(),
+	))
+)
+
 // ParseClosingTaskRefs extracts deduplicated prefixed Vikunja task references (such as DEMO-12)
-// from closing lines in a pull request body. It ignores fenced code blocks, HTML comments, bare
-// issue numbers such as #12, and multi-hyphen identifiers such as CVE-2026-1234 or foo-bar-12.
-func ParseClosingTaskRefs(body string) []string {
-	normalized := strings.ReplaceAll(body, "\r\n", "\n")
-	normalized = strings.ReplaceAll(normalized, "\r", "\n")
-	var (
-		refs      []string
-		seen      = map[string]bool{}
-		inFence   bool
-		fenceChar byte
-		fenceLen  int
-		inComment bool
-	)
-	for line := range strings.SplitSeq(normalized, "\n") {
-		if inFence {
-			if closesFence(line, fenceChar, fenceLen) {
-				inFence = false
-			}
-			continue
-		}
-		if !inComment {
-			if ch, n, ok := opensFence(line); ok {
-				inFence, fenceChar, fenceLen = true, ch, n
-				continue
-			}
-		}
-		cleaned := stripHTMLComments(line, &inComment)
-		for _, ref := range parseClosingLine(cleaned) {
-			key := strings.ToLower(ref)
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-			refs = append(refs, ref)
-		}
+// from the closing lines that a reader of a pull request body sees. It ignores bare issue numbers
+// such as #12, and multi-hyphen identifiers such as CVE-2026-1234 or foo-bar-12.
+// The error is for a body that is nested too deeply to read.
+func ParseClosingTaskRefs(body string) ([]string, error) {
+	text, err := shownText(body)
+	if err != nil {
+		return nil, err
 	}
-	return refs
+	var refs []string
+	for line := range strings.SplitSeq(text, "\n") {
+		refs = append(refs, parseClosingLine(line)...)
+	}
+	return dedupeTaskRefs(refs), nil
 }
 
-func opensFence(line string) (byte, int, bool) {
-	spaces := 0
-	for spaces < len(line) && line[spaces] == ' ' {
-		spaces++
+var errDeepBody = errors.New("the pull request body has too many lists, quotations or HTML elements inside each other")
+
+// maxPage is the size of the HTML of a body: 8 times the longest body. Ordinary text grows less, but
+// each reference to a link repeats its address, so a small body could fill the memory.
+const maxPage = 2 << 20
+
+var errLargePage = errors.New("the pull request body repeats too many links or footnotes")
+
+type pageBuffer struct{ bytes.Buffer }
+
+func (b *pageBuffer) Write(p []byte) (int, error) {
+	if b.Len()+len(p) > maxPage {
+		return 0, errLargePage
 	}
-	if spaces > 3 || spaces >= len(line) {
-		return 0, 0, false
-	}
-	ch := line[spaces]
-	if ch != '`' && ch != '~' {
-		return 0, 0, false
-	}
-	end := spaces
-	for end < len(line) && line[end] == ch {
-		end++
-	}
-	n := end - spaces
-	if n < 3 {
-		return 0, 0, false
-	}
-	// Per CommonMark, a backtick code fence info string cannot contain backticks.
-	if ch == '`' && strings.IndexByte(line[end:], '`') >= 0 {
-		return 0, 0, false
-	}
-	return ch, n, true
+	return b.Buffer.Write(p)
 }
 
-func closesFence(line string, ch byte, minLen int) bool {
-	spaces := 0
-	for spaces < len(line) && line[spaces] == ' ' {
-		spaces++
+// shownText is the plain text of the paragraphs, headings and bulleted items of a body, one line for
+// each that a reader sees. A forge breaks a line at each line end of a pull request body.
+func shownText(body string) (string, error) {
+	src := []byte(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(body))
+	if deepLine.Match(src) {
+		return "", errDeepBody
 	}
-	if spaces > 3 || spaces >= len(line) {
-		return false
+	var page pageBuffer
+	if err := bodyHTML.Render(&page, src, bodyParser.Parse(src)); err != nil {
+		return "", err
 	}
-	end := spaces
-	for end < len(line) && line[end] == ch {
-		end++
+	nodes, err := html.ParseFragment(&page, &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body})
+	if err != nil {
+		return "", errDeepBody // html has no other error for a text in memory
 	}
-	if end-spaces < minLen {
-		return false
+	var b strings.Builder
+	for _, n := range nodes {
+		writeShown(&b, n)
 	}
-	return strings.Trim(line[end:], " \t") == ""
+	// A comment without an end is text, but its author did not mean to show the rest.
+	shown, _, _ := strings.Cut(b.String(), "<!--")
+	return shown, nil
 }
 
-func stripHTMLComments(line string, inComment *bool) string {
-	if !*inComment && !strings.Contains(line, "<!--") {
-		return line
+func writeShown(b *strings.Builder, n *html.Node) {
+	switch {
+	case n.Type == html.TextNode:
+		b.WriteString(strings.ReplaceAll(n.Data, "\n", " ")) // HTML breaks a line with a tag only
+	case n.Type != html.ElementNode:
+	case n.DataAtom == atom.Br:
+		b.WriteByte('\n')
+	case len(n.Attr) == 0 && slices.Contains(shownBlocks, n.DataAtom):
+		b.WriteByte('\n')
+		for c := range n.ChildNodes() {
+			writeShown(b, c)
+		}
+		b.WriteByte('\n')
+	case slices.Contains(otherBlocks, n.DataAtom):
+		b.WriteString("\n\uFFFD\n") // What stands in it does not count, and the text after it is a new line.
+	default:
+		b.WriteRune(utf8.RuneError) // no closing line goes on across code, a link or a quotation
 	}
-	var (
-		b               strings.Builder
-		pos             int
-		nextComment     int
-		commentSearched bool
-		runsByLen       map[int][]int
-		runCursor       map[int]int
-	)
-	indexBackticks := func() {
-		if runsByLen != nil {
-			return
-		}
-		runsByLen = map[int][]int{}
-		runCursor = map[int]int{}
-		for i := 0; i < len(line); {
-			if line[i] != '`' {
-				i++
-				continue
-			}
-			run := 0
-			for i+run < len(line) && line[i+run] == '`' {
-				run++
-			}
-			runsByLen[run] = append(runsByLen[run], i)
-			i += run
-		}
-	}
-	for pos < len(line) {
-		if *inComment {
-			idx := strings.Index(line[pos:], "-->")
-			if idx < 0 {
-				return b.String()
-			}
-			*inComment = false
-			pos += idx + len("-->")
-			continue
-		}
-		if !commentSearched || (nextComment >= 0 && nextComment < pos) {
-			if rel := strings.Index(line[pos:], "<!--"); rel >= 0 {
-				nextComment = pos + rel
-			} else {
-				nextComment = -1
-			}
-			commentSearched = true
-		}
-		if nextComment < 0 {
-			b.WriteString(line[pos:])
-			return b.String()
-		}
-		tickRel := strings.IndexByte(line[pos:nextComment], '`')
-		if tickRel < 0 {
-			b.WriteString(line[pos:nextComment])
-			*inComment = true
-			pos = nextComment + len("<!--")
-			continue
-		}
-		indexBackticks()
-		tickIdx := pos + tickRel
-		b.WriteString(line[pos:tickIdx])
-		tickLen := 0
-		for tickIdx+tickLen < len(line) && line[tickIdx+tickLen] == '`' {
-			tickLen++
-		}
-		afterOpen := tickIdx + tickLen
-		runs := runsByLen[tickLen]
-		cur := runCursor[tickLen]
-		for cur < len(runs) && runs[cur] < afterOpen {
-			cur++
-		}
-		if cur < len(runs) {
-			closeEnd := runs[cur] + tickLen
-			b.WriteString(line[tickIdx:closeEnd])
-			pos = closeEnd
-			cur++
-		} else {
-			b.WriteString(line[tickIdx:afterOpen])
-			pos = afterOpen
-		}
-		runCursor[tickLen] = cur
-	}
-	return b.String()
 }
+
+var shownBlocks = []atom.Atom{atom.P, atom.Ul, atom.Li, atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6}
+
+// otherBlocks are the elements that a browser also puts on lines of their own.
+var otherBlocks = slices.Concat(shownBlocks, []atom.Atom{atom.Div, atom.Details, atom.Blockquote, atom.Pre, atom.Table, atom.Hr, atom.Ol})
 
 func parseClosingLine(line string) []string {
 	loc := closingKeywordPattern.FindStringIndex(line)
