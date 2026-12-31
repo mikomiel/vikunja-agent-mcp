@@ -181,6 +181,17 @@ func TestBool(t *testing.T) {
 	}
 }
 
+func TestAnUnlistedArgument(t *testing.T) {
+	got := example{}
+	if err := args.Decode([]byte(`{"mode": "set"}`), &got, "mode"); err != nil || got.Mode != "set" {
+		t.Errorf("it is still accepted: got %+v and %v", got, err)
+	}
+	err := args.Decode([]byte(`{"name": "x"}`), &got, "mode")
+	if want := `unknown argument "name" (this tool has: task_id, limit, done, note)`; err == nil || err.Error() != want {
+		t.Errorf("got the error %v, want %q", err, want)
+	}
+}
+
 func TestRequiredArguments(t *testing.T) {
 	for _, in := range []string{"", "null", "{}", `{"mode": "set"}`, `{"names": null}`} {
 		var out struct {

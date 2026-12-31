@@ -335,14 +335,35 @@ func (s *Session) People(ctx context.Context, projectID int64, names []string) (
 			return nil, err
 		}
 		if one.ID == 0 {
-			return nil, Fail(NotFound, "nobody with the username %q can see project %d. Share the project with them first",
-				one.Username, projectID)
+			return nil, Fail(NotFound, "nobody with the username %q can see project %d. %s",
+				one.Username, projectID, s.remedy(name, one.Username))
 		}
 		if !slices.ContainsFunc(people, func(other vikunja.User) bool { return other.ID == one.ID }) {
 			people = append(people, one)
 		}
 	}
 	return people, nil
+}
+
+// remedy says what to do about somebody who cannot see a project. For a name that this server knows,
+// only the share is missing. An actor without a username does not resolve, so it is no name to give.
+func (s *Session) remedy(name, username string) string {
+	resolved := !strings.EqualFold(name, username)
+	var known []string
+	for _, one := range s.Actors.Active() {
+		resolved = resolved || strings.EqualFold(one.Username, username)
+		if one.Username != "" {
+			known = append(known, one.Name)
+		}
+	}
+	if resolved {
+		return "Share the project with them first"
+	}
+	hint := "Give a username; vikunja_whoami shows that of the token's account in account.username, if the token may read it"
+	if len(known) > 0 {
+		hint = fmt.Sprintf("Give a username or the name of an actor (known actors: %s)", strings.Join(known, ", "))
+	}
+	return hint + ". If the person exists, share the project with them first"
 }
 
 // Assigned returns those of the people on a task that a caller means by these names. Somebody who can
