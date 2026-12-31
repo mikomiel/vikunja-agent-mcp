@@ -1,16 +1,20 @@
 package main
 
 import (
+	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -135,5 +139,79 @@ func TestAWrongTokenFileStopsItsActorOnly(t *testing.T) {
 		if strings.Contains(text, secret) || strings.Contains(text, none) {
 			t.Errorf("the token or the path is shown: %s", text)
 		}
+	}
+}
+
+// program is this server or one of its subcommands, run as a program.
+func program(t *testing.T, environment []string, args ...string) *exec.Cmd {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	t.Cleanup(cancel)
+	cmd := exec.CommandContext(ctx, os.Args[0], args...)
+	cmd.WaitDelay = 5 * time.Second
+	cmd.Env = append([]string{"SERVE_FOR_A_TEST=1"}, environment...)
+	return cmd
+}
+
+// A client that has no value for ${VIKUNJA_TOKEN} passes this text on. It is a missing token, not a
+// wrong one, and it can hold a default with a secret.
+func TestATokenThatTheClientDidNotFillIn(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/info" {
+			t.Errorf("Vikunja got %s", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"version":"2.8.0"}`)
+	}))
+	t.Cleanup(upstream.Close)
+	const reason = "VIKUNJA_TOKEN holds a ${...} placeholder that was not filled in"
+
+	for _, value := range []string{"${VIKUNJA_TOKEN}", "${env:VIKUNJA_TOKEN}", "${VIKUNJA_TOKEN:-synthetic-default}"} {
+		t.Run(value, func(t *testing.T) {
+			environment := []string{"VIKUNJA_URL=" + upstream.URL, "VIKUNJA_TOKEN=" + value}
+			hidden := func(text string) {
+				if strings.Contains(text, value) || strings.Contains(text, "synthetic") {
+					t.Errorf("the value is shown: %s", text)
+				}
+			}
+
+			var log strings.Builder
+			serving := program(t, environment)
+			serving.Stderr = &log
+			client, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(),
+				&mcp.CommandTransport{Command: serving}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			failed, shown := whoami(t, client, nil)
+			if !failed || !strings.Contains(shown, reason) {
+				t.Errorf("whoami: %s", shown)
+			}
+			if err := client.Close(); err != nil {
+				t.Error(err)
+			}
+			hidden(shown + log.String())
+
+			out, err := program(t, environment, "doctor", "--json").Output()
+			if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 1 {
+				t.Errorf("doctor ended with %v", err)
+			}
+			for _, want := range []string{`"token_present":false`, `"token_setting":"VIKUNJA_TOKEN"`, reason} {
+				if !strings.Contains(string(out), want) {
+					t.Errorf("doctor: no %s in %s", want, out)
+				}
+			}
+			hidden(string(out))
+
+			var stdout, stderr strings.Builder
+			checking := program(t, environment, "check-config")
+			checking.Stdout, checking.Stderr = &stdout, &stderr
+			if err := checking.Run(); err != nil || stdout.String() != "config ok (transport=stdio)\n" {
+				t.Errorf("check-config printed %q and ended with %v", stdout.String(), err)
+			}
+			if !strings.HasPrefix(stderr.String(), "check-config: warning: ") || !strings.Contains(stderr.String(), reason) {
+				t.Errorf("check-config warned %q", stderr.String())
+			}
+			hidden(stderr.String())
+		})
 	}
 }

@@ -161,6 +161,7 @@ When something does not work, run [`doctor`](docs/cli.md#doctor---actor-name---j
 
 - **The client does not find the program:** give the full path as `command`. `command -v vikunja-agent-mcp` prints it; in PowerShell, `(Get-Command vikunja-agent-mcp).Source`. See [Client configuration](docs/clients.md).
 - **401:** the token is wrong, expired or disabled, or it lacks a permission. The error usually says which. The permissions of a token are fixed, so make a new one, then restart the client.
+- **A `${...}` placeholder that was not filled in:** what it names is not set where the server is started. Set it there, then restart the client.
 - **`projects_visible` is 0:** share the projects with the bot, with write permission.
 - **`supported=no`:** Vikunja is older than 2.8.0. Update Vikunja.
 

@@ -61,6 +61,14 @@ func runCheckConfig(args []string, environment config.Environment, stdout, stder
 		return 2
 	}
 
+	// Only a warning: CI and image builds check a config without a secret.
+	warned := map[string]bool{}
+	for _, actor := range cfg.actors.Active() {
+		if _, err := cfg.actors.Token(actor); err != nil && !warned[actor.TokenEnv] {
+			warned[actor.TokenEnv] = true
+			_, _ = fmt.Fprintf(stderr, "check-config: warning: %v\n", err)
+		}
+	}
 	if warning := cfg.policy.LabelVocabularyWarning(cfg.settings); warning != "" {
 		_, _ = fmt.Fprintf(stderr, "check-config: warning: %s\n", warning)
 	}
