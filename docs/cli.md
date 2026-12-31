@@ -29,7 +29,9 @@ On-demand only: it is never called during MCP server startup or tool calls. It q
 
 Non-semver or `dev` builds report `status: "dev_build"` with `update_available: false`. With `--json`, stdout receives a single deterministic JSON line containing `current_version`, `latest_version`, `status`, `update_available`, `release_url`, `install_method`, and `update_command`.
 
-`install_method` is inferred read-only from the executable path (and container marker files `/.dockerenv` or `/run/.containerenv` when no package-manager path matches): `container`, `uv_tool`, `pipx`, `claude_plugin` (`/.claude/plugins/` or `uv` cache `archive-v0` paths; `uv_tool` is checked first so persistent installs are not misclassified), `homebrew`, `nix`, or `standalone`.
+`install_method` is inferred read-only from the executable path (and container marker files `/.dockerenv` or `/run/.containerenv` when no package-manager path matches): `container`, `uv_tool`, `pipx`, `claude_plugin` (`/.claude/plugins/` or `uv` cache `archive-v0` paths; `uv_tool` is checked first so persistent installs are not misclassified), `homebrew`, `nix`, or `standalone`. On Windows, uv and pipx copy the program to a directory such as `%USERPROFILE%\.local\bin`. A program there counts as `uv_tool` or `pipx` when that tool has an environment for `vikunja-agent-mcp`. When both have one, the method is `standalone` and `update_command` names both commands.
+
+On Windows, close every client that uses the server before you run the update: Windows does not replace a program that is running.
 
 | Exit code | Meaning |
 |---|---|
@@ -52,7 +54,7 @@ Closes (or moves to `closing.review_lane`) Vikunja tasks referenced by a merged 
 | `--pr` | Required merged pull request reference (`owner/repo#7` or pull request URL), validated against `[pull_requests].repositories` when set |
 | `--task` | Task reference such as `DEMO-12` or numeric ID (repeatable; may be combined with one body source) |
 | `--from-body-env` | Name of an environment variable holding the pull request body (must be set; may be empty; mutually exclusive with `--from-body-file`) |
-| `--from-body-file` | Path to a file holding the pull request body, capped at 256 KiB (mutually exclusive with `--from-body-env`) |
+| `--from-body-file` | Path to a file holding the pull request body, UTF-8, capped at 256 KiB (mutually exclusive with `--from-body-env`) |
 | `--comment` | Optional closing comment or bug resolution summary (claim/release record formats are refused) |
 | `--actor` | Actor name from `[actors]` when more than one actor is configured (must not be blank when passed) |
 | `--force` | Close non-bug tasks even when open subtasks remain; does not bypass `closing.require_checklist`, `closing.review_lane`, or open subtasks on bugs |
@@ -109,7 +111,7 @@ When `closing.review_lane` is configured, add:
 |---|---|
 | `0` | All referenced tasks succeeded (`closed`, `moved_to_review`, `already_closed`, `already_recorded`, or `not_visible`), no closing references were found, or `-h`/`--help` was requested |
 | `1` | One or more tasks failed (including `[closing]` refusals or API/comment-read errors), or writing stdout failed |
-| `2` | Invalid flags, unexpected arguments, missing `--pr` or task source, blank `--actor`, unset `--from-body-env` variable, unreadable or oversized `--from-body-file`, a body with more than 20 references, too many levels or repeated links, or one that takes too much time or memory to read, `VIKUNJA_MCP_READ_ONLY=true`, or invalid config/actor/token setup |
+| `2` | Invalid flags, unexpected arguments, missing `--pr` or task source, blank `--actor`, unset `--from-body-env` variable, unreadable, oversized or non-UTF-8 `--from-body-file`, a body with more than 20 references, too many levels or repeated links, or one that takes too much time or memory to read, `VIKUNJA_MCP_READ_ONLY=true`, or invalid config/actor/token setup |
 
 With `--json`, stdout receives one deterministic JSON line with top-level keys `ok` (boolean), `pr` (normalized `owner/repo#N`), `tasks` (array of per-task outcomes with `ref`, `identifier`, `task_id`, `kind`, `status`, `changed`, `done`, `comment_id`, `message`, `note`, `error`), and optional `note`. Loaded token values are redacted as `[token]` from messages, notes, errors, and stderr diagnostics.
 
