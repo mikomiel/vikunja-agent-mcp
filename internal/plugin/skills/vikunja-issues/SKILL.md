@@ -1,6 +1,6 @@
 ---
 name: vikunja-issues
-description: Report bugs on a shared Vikunja board with the vikunja_* tools, and triage, link, pick up and close its issues. Use when you find a defect that you do not fix now, when somebody asks what to work on next, when a backlog needs sorting, or when work on an issue is finished.
+description: Report bugs on a shared Vikunja board with the vikunja_* tools, and triage, link, pick up and close its issues. Use when you find a defect that you do not fix now, when somebody asks what to work on next, when a backlog needs sorting, when a large goal has to be split or continued, or when work on an issue is finished.
 ---
 
 # Issues on a Vikunja board
@@ -31,7 +31,8 @@ The steps below are enough for a plain bug. For the rest, read the file before y
 | Report a bug that is hard to describe, to rate or to split, or whose cause you only guess | [references/bug-reporting.md](references/bug-reporting.md) |
 | Pick up a task, claim it, hand it over, ask a person, or close it | [references/working.md](references/working.md) |
 | Sort a backlog | [references/triage.md](references/triage.md) |
-| Link tasks, say what waits for what, or split a large task | [references/linking.md](references/linking.md) |
+| Link tasks, or say what waits for what | [references/linking.md](references/linking.md) |
+| Split a large goal into tasks, take over an epic, say how far it is, or close it | [references/epics.md](references/epics.md) |
 
 ## File a defect
 
