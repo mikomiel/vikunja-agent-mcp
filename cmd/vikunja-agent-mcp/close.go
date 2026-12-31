@@ -11,7 +11,9 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"runtime/metrics"
 	"strings"
+	"time"
 
 	"github.com/mikomiel/vikunja-agent-mcp/internal/config"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/tools"
@@ -19,6 +21,14 @@ import (
 )
 
 const maxCloseBodyBytes = 256 << 10
+
+// maxCloseBodyTime limits the read of a body. An ordinary body takes some milliseconds, but the
+// Markdown parser needs quadratic time for some bodies, such as one with many open brackets.
+const maxCloseBodyTime = 3 * time.Second
+
+// maxCloseBodyMemory limits the memory of the command during that read. An ordinary body needs less
+// than 64 MiB, but the HTML parser repeats each open <b title="..."> in every later paragraph.
+const maxCloseBodyMemory = 256 << 20
 
 type taskListFlag []string
 
@@ -124,9 +134,40 @@ func readCloseBodyFile(path string) (string, error) {
 	return string(data), nil
 }
 
+// closingRefs reads the references of a body, or stops the wait at maxCloseBodyTime or
+// maxCloseBodyMemory. The parser cannot be stopped: after an error it goes on until the command ends,
+// and that is the next step.
+func closingRefs(body string) ([]string, error) {
+	type result struct {
+		refs []string
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		refs, err := tools.ParseClosingTaskRefs(body)
+		done <- result{refs, err}
+	}()
+	timeout := time.After(maxCloseBodyTime)
+	look := time.NewTicker(5 * time.Millisecond)
+	defer look.Stop()
+	heap := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+	for {
+		select {
+		case r := <-done:
+			return r.refs, r.err
+		case <-timeout:
+			return nil, fmt.Errorf("the pull request body takes more than %s to read", maxCloseBodyTime)
+		case <-look.C:
+			if metrics.Read(heap); heap[0].Value.Uint64() > maxCloseBodyMemory {
+				return nil, fmt.Errorf("the pull request body takes more than %d MiB of memory to read", maxCloseBodyMemory>>20)
+			}
+		}
+	}
+}
+
 // runClose implements `vikunja-agent-mcp close`.
 // Exit codes: 0 when all referenced tasks succeeded or --help; 1 on task/runtime/write errors;
-// 2 on invalid flags, args, unset --from-body-env variable, body file, read-only mode, or configuration/actor/token errors.
+// 2 on invalid flags, args, unset --from-body-env variable, body file, a body with too many references, levels or repeated links or one that takes too much time or memory to read, read-only mode, or configuration/actor/token errors.
 func runClose(ctx context.Context, args []string, environment config.Environment, stdout, stderr io.Writer) int {
 	parsed, helpText, showHelp, err := parseCloseFlags(args)
 	if err != nil {
@@ -141,24 +182,31 @@ func runClose(ctx context.Context, args []string, environment config.Environment
 		return 0
 	}
 
-	tasks := make([]string, len(parsed.tasks))
-	copy(tasks, parsed.tasks)
+	var body string
 	if parsed.bodyEnvSet {
 		envName := strings.TrimSpace(parsed.fromBodyEnv)
-		body, set := environment(envName)
+		value, set := environment(envName)
 		if !set {
 			_, _ = fmt.Fprintf(stderr, "close: --from-body-env: %s is not set\n", envName)
 			return 2
 		}
-		tasks = append(tasks, tools.ParseClosingTaskRefs(body)...)
+		body = value
 	} else if parsed.bodyFileSet {
-		body, err := readCloseBodyFile(parsed.fromBodyFile)
-		if err != nil {
+		if body, err = readCloseBodyFile(parsed.fromBodyFile); err != nil {
 			_, _ = fmt.Fprintf(stderr, "close: %v\n", err)
 			return 2
 		}
-		tasks = append(tasks, tools.ParseClosingTaskRefs(body)...)
 	}
+	refs, err := closingRefs(body)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "close: %v; nothing changed. Name the tasks with --task instead\n", err)
+		return 2
+	}
+	if len(refs) > tools.MaxClosingRefs {
+		_, _ = fmt.Fprintf(stderr, "close: the pull request body names %d tasks to close, and the limit is %d; nothing changed. Name them with --task instead\n", len(refs), tools.MaxClosingRefs)
+		return 2
+	}
+	tasks := append([]string(parsed.tasks), refs...)
 
 	cfg, err := loadConfig(environment)
 	if err != nil {

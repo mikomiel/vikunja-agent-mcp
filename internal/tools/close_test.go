@@ -213,11 +213,60 @@ func TestParseClosingTaskRefs(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := tools.ParseClosingTaskRefs(tc.body)
-			if !slices.Equal(got, tc.want) {
-				t.Fatalf("got %v, want %v", got, tc.want)
+			got, err := tools.ParseClosingTaskRefs(tc.body)
+			if err != nil || !slices.Equal(got, tc.want) {
+				t.Fatalf("got %v (%v), want %v", got, err, tc.want)
 			}
 		})
+	}
+}
+
+// A stranger may write the body, so only a line that a reader sees closes a task.
+func TestParseClosingTaskRefsTakesOnlyShownLines(t *testing.T) {
+	deep := func(levels int) string { return strings.Repeat("- ", levels) + "a\n\nCloses DEMO-1\n" }
+	cases := []struct {
+		name string
+		body string
+		want []string
+	}{
+		{"definition_title", "[x]: https://example.com \"\nCloses DEMO-1\n\"\n\nCloses DEMO-2", []string{"DEMO-2"}},
+		{"link_title", "[x](https://example.com \"\nCloses DEMO-1\n\")\nCloses DEMO-2", []string{"DEMO-2"}},
+		{"image_alt", "![\nCloses DEMO-1\n](https://example.com/a.png)\nCloses DEMO-2", []string{"DEMO-2"}},
+		{"image_title", "![a](https://example.com/a.png '\nCloses DEMO-1\n')\nCloses DEMO-2", []string{"DEMO-2"}},
+		{"attribute", "<a title=\"\nCloses DEMO-1\n\"></a>\nCloses DEMO-2", []string{"DEMO-2"}},
+		{"attribute_over_paragraphs", "<div title=\"\n\nCloses DEMO-1\n\n<div>\"></div>\n\nCloses DEMO-2", []string{"DEMO-2"}},
+		{"script", "<script>\nCloses DEMO-1\n</script>\n\nCloses DEMO-2", []string{"DEMO-2"}},
+		{"collapsed", "<details>\n\nCloses DEMO-1\n\n</details>\n\nCloses DEMO-2", []string{"DEMO-2"}},
+		{"raw_html_has_no_line_breaks", "<p>a\nCloses DEMO-1\nb</p>\n\nCloses DEMO-2", []string{"DEMO-2"}},
+		{"unused_footnote", "[^1]: a\nCloses DEMO-1\n\n    Closes DEMO-3\n\nCloses DEMO-2", []string{"DEMO-2"}},
+		{"code_over_lines", "`a\nCloses DEMO-1\nb`\n\n    Closes DEMO-3\n\nCloses DEMO-2", []string{"DEMO-2"}},
+		{"quotation", "> a\nCloses DEMO-1\n\nCloses DEMO-2", []string{"DEMO-2"}},
+		{"struck", "~~a\nCloses DEMO-1\nb~~\nCloses DEMO-2", []string{"DEMO-2"}},
+		{"task_box", "- [ ] Closes DEMO-1\n- [x] Closes DEMO-2", nil},
+		{"line_goes_on_in_a_link", "Closes [DEMO-1](https://example.com)\nCloses DEMO-2 [x](https://example.com)", []string{"DEMO-2"}},
+		{"line_breaks", "a\nCloses DEMO-1  \nb\\\nCloses DEMO-2\\\nc<br>Closes DEMO-3", []string{"DEMO-1", "DEMO-2", "DEMO-3"}},
+		{"line_after_an_element", "<details>\n<summary>a</summary>\nCloses DEMO-1\n</details>\nCloses DEMO-2", []string{"DEMO-2"}},
+		{"line_after_an_aligned_image", "<p align=\"center\"><img src=\"a.png\"></p>\nCloses DEMO-1\n\n<hr>\nCloses DEMO-2", []string{"DEMO-1", "DEMO-2"}},
+		{"numbered_list", "1. a\n   Closes DEMO-1\n2. Closes DEMO-3\n\nCloses DEMO-2", []string{"DEMO-2"}},
+		{"headings", "# Closes DEMO-1\n\nCloses DEMO-2\n---\na", []string{"DEMO-1", "DEMO-2"}},
+		{"items", "- a\n\n  Closes DEMO-1\n  * Closes DEMO-2", []string{"DEMO-1", "DEMO-2"}},
+		{"table_row", "Closes DEMO-2 | b\n--|--\nCloses DEMO-1 | c", []string{"DEMO-2", "DEMO-1"}},
+		{"many_levels", deep(100), []string{"DEMO-1"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, err := tools.ParseClosingTaskRefs(tc.body); err != nil || !slices.Equal(got, tc.want) {
+				t.Errorf("got %v (%v), want %v", got, err, tc.want)
+			}
+		})
+	}
+	for name, body := range map[string]string{
+		"lists":         deep(101),
+		"html_elements": strings.Repeat("<ul><li>", 300) + "\n\nCloses DEMO-1\n",
+	} {
+		if got, err := tools.ParseClosingTaskRefs(body); err == nil || got != nil {
+			t.Errorf("%s: got %v (%v), want an error", name, got, err)
+		}
 	}
 }
 
@@ -235,7 +284,7 @@ func FuzzParseClosingTaskRefs(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, body string) {
-		refs := tools.ParseClosingTaskRefs(body)
+		refs, _ := tools.ParseClosingTaskRefs(body)
 		seen := make(map[string]bool, len(refs))
 		for _, ref := range refs {
 			if !validClosingRefRe.MatchString(ref) {
@@ -248,8 +297,8 @@ func FuzzParseClosingTaskRefs(f *testing.F) {
 			seen[key] = true
 		}
 		if len(refs) > 0 {
-			again := tools.ParseClosingTaskRefs("Closes " + strings.Join(refs, ", "))
-			if !slices.Equal(again, refs) {
+			again, err := tools.ParseClosingTaskRefs("Closes " + strings.Join(refs, ", "))
+			if err != nil || !slices.Equal(again, refs) {
 				t.Fatalf("round-trip mismatch: got %v, want %v", again, refs)
 			}
 		}
