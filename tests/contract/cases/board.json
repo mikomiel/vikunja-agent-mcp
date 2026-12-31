@@ -14,7 +14,6 @@
     },
     {
       "name": "move changes the lane, and the done lane completes the task",
-      "difference": 55,
       "board": {"tasks": [{"title": "Work"}]},
       "steps": [
         {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "doing", "project": "Demo", "comment": "Started"}, "expect": {"lane": "Doing", "comment_id": {"$any": true}, "priority": 0, "task": {"identifier": "DEMO-1", "done": false, "due_date": {"$absent": true}, "percent_done": {"$absent": true}}}},
@@ -25,7 +24,6 @@
     },
     {
       "name": "a lane that closes the task waits for its open subtasks",
-      "difference": 44,
       "board": {"tasks": [{"title": "Epic", "lane": "Doing", "relations": {"subtask": ["Part"]}}, {"title": "Part"}], "lanes": ["Doing"]},
       "steps": [
         {"tool": "vikunja_move_task", "args": {"task_id": "DEMO-1", "lane": "Done", "project": "Demo"}, "error": ["EPIC_OPEN_SUBTASKS", "DEMO-2"], "expect": {"code": "refused"}},
@@ -41,7 +39,6 @@
     },
     {
       "name": "an empty reference of a lane or a label call is the same as none",
-      "difference": 35,
       "config": ["project = 'Demo'"],
       "board": {"tasks": [{"title": "Work"}]},
       "steps": [
@@ -53,7 +50,6 @@
     },
     {
       "name": "move_task takes the board of the config file only by its whole name",
-      "difference": 23,
       "config": ["project = 'Gard'"],
       "board": {"projects": [{"title": "Garden", "identifier": "GRD", "tasks": [{"title": "Elsewhere"}]}]},
       "steps": [
@@ -64,7 +60,6 @@
     },
     {
       "name": "move_task refuses a task that belongs to another project than the lanes",
-      "difference": 15,
       "config": ["project = 'Demo'"],
       "board": {"projects": [{"title": "Garden", "identifier": "GRD", "tasks": [{"title": "Elsewhere"}]}]},
       "steps": [
@@ -182,7 +177,6 @@
     },
     {
       "name": "a label spelled exactly as given wins over a similar one",
-      "difference": 21,
       "account": "user",
       "board": {"labels": ["Docs", "docs"], "tasks": [{"title": "Work", "labels": ["Docs", "docs"]}]},
       "steps": [
@@ -193,7 +187,6 @@
     },
     {
       "name": "a delete takes a label only by its whole title",
-      "difference": 36,
       "account": "user",
       "board": {"labels": ["Docs", "docs"], "tasks": [{"title": "Work", "labels": ["Docs"]}]},
       "steps": [
@@ -204,7 +197,6 @@
     },
     {
       "name": "a delete takes a title with white space at an end as it is",
-      "difference": 36,
       "account": "user",
       "board": {"labels": ["old", "Docs", "keep", "keep "]},
       "steps": [
@@ -216,7 +208,6 @@
     },
     {
       "name": "a delete takes the titles only as a list",
-      "difference": 36,
       "account": "user",
       "board": {"labels": ["Design", "UX", "Design, UX"]},
       "steps": [
@@ -228,7 +219,6 @@
     },
     {
       "name": "detach answers with the title of the label that it took off",
-      "difference": 37,
       "board": {"tasks": [{"title": "Work", "labels": ["Backend"]}]},
       "steps": [
         {"tool": "vikunja_manage_labels", "args": {"action": "detach", "task_id": "DEMO-1", "labels": ["backend"]}, "expect": {"detached": {"$exact": ["Backend"]}}}

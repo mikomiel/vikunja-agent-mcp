@@ -41,6 +41,9 @@ func TestWrongConfigurationStopsTheStart(t *testing.T) {
 // The test program runs itself as the server to be sent a signal.
 func TestMain(m *testing.M) {
 	if os.Getenv("SERVE_FOR_A_TEST") != "" {
+		if limit, err := time.ParseDuration(os.Getenv("CLOSE_BODY_TIME_FOR_A_TEST")); err == nil {
+			maxCloseBodyTime = limit
+		}
 		main()
 		return
 	}

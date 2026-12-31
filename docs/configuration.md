@@ -57,7 +57,7 @@ A read that fails because of the network, a timeout or HTTP 429, 502, 503 or 504
 
 Each task takes three reads and its writes, so a new due date for 25 tasks takes about 100 requests. With a slow Vikunja, or one with a rate limit, name fewer tasks.
 
-A date without a time gets 09:00 in `VIKUNJA_TZ`, and so do `today` and `tomorrow`. To keep another time, state it.
+A date without a time gets 09:00 in `VIKUNJA_TZ`, and so do `today` and `tomorrow`. `tonight` is 21:00. To keep another time, state it, as in `2026-08-01T14:00`; seconds and an offset are optional. Other ISO 8601 forms, such as `20260801` or week dates, are refused. `+N` with `s`, `m` or `h` counts the time that passes, and with `d` or `w` it keeps the clock time of `VIKUNJA_TZ`. The result is never before now. `due_before` with a value that names a day includes that whole day.
 
 A task that repeats stays open after `vikunja_complete_task` and gets its next dates, so do not repeat a call that succeeded.
 
@@ -149,6 +149,8 @@ An existing claim on a waiting task stays with its holder (holder repeats and re
 ### Closing rules
 
 The optional `[closing]` table lets a board state what must hold before a task is closed. Every rule is off by default; without `[closing]`, closing behaves as before. These rules apply in every project, just like `labels.immutable` and `claims.quiet_after`, and every check runs before the first write.
+
+Also without `[closing]`, a task with open subtasks cannot be moved into the closing lane, with `vikunja_move_task` or with `lane` of `vikunja_update_task`. `vikunja_resolve_bug` refuses a bug with open subtasks, and a bug as a duplicate of itself.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -290,6 +292,10 @@ A lane whose title is the name of a severity, or its `lane`, is the lane of that
 
 `ready_only` leaves out a task with the label `labels.waiting` ([questions](#questions)), a task that an open task blocks, and a task in `lanes.in_progress` or in one of `lanes.blocking`. `vikunja_list_tasks` also leaves out a task with the label `labels.epic`, unless `label` asks for it, and it looks at lanes only with a project, a pinned project or a parent. These rules are the same in every project.
 
+A task with a label from `labels.immutable` keeps its description: `vikunja_update_task` and `vikunja_check_item` refuse to change it, in every project. Other changes stay allowed, also removing the label.
+
+A lane that the config file names is found only by its whole title; case, accents, spaces and punctuation make no difference. If the board lacks the `lane` of a severity, `vikunja_file_bug` still files the bug and says so in `lane_move.error`. When `project` does not name exactly one project that the account can see, a tool that needs it for a call without `project` returns `configuration`.
+
 `vikunja_file_bug` with `assessment: true` marks a finding that nobody has confirmed, such as one from a review. The bug gets the label `labels.assessment` and then the bug label, also when `labels` of the call names `labels.assessment` without the argument. With `labels.allowed`, the list has to contain `labels.assessment` for that. The title of `labels.assessment` has to differ from those of `labels.bug`, `labels.epic`, `labels.deferred` and `labels.waiting`, or the server does not start. The titles of `labels.bug` and `labels.epic` have to differ from each other too, and `labels.waiting` has to differ from `labels.bug`, `labels.epic`, `labels.deferred` and `labels.assessment`. With `labels.allowed`, the list also has to contain `labels.waiting` before `vikunja_comment` with `kind` set to `question` can attach it. `ready_only` of both lists leaves out a task that has both labels, unless `label` of `vikunja_list_tasks` asks for `labels.assessment`; a task with that label and without the bug label is not affected. To confirm a finding, say how in a comment and remove the label with `remove_labels` of `vikunja_update_task`. It stays the same task, with its reference, description, comments and author.
 
 `vikunja_list_bugs` has `ready_only` on unless a call passes `ready_only: false`; `vikunja_list_tasks` has it off unless a call passes `ready_only: true`. `skipped_blocked` of `vikunja_list_bugs` names at most 10 bugs, those with the highest priority, and `skipped_total` counts every bug that it leaves out. `by_severity` counts every bug that was read, whatever the filters leave out, and `by_severity_partial` says that the board has more. `ready_only` never leaves out a closed task that `include_done` asked for. In both lists, `blocked_by` of a row names the open tasks that block it.
@@ -299,6 +305,43 @@ A lane whose title is the name of a severity, or its `lane`, is the lane of that
 With an `[actors]` table, each entry names that person's token: in `token_env` the name of the environment variable that holds it, or in `token_file` the [file](#tokens-from-files) that holds it. `username` and `display_name` are optional. The config file holds no token. Two entries may name the same variable or file, for example when one bot serves several people. A call names the person in `actor`. With one person or a pinned one there is nothing to choose: the tools do not list `actor`, and a call that still names that person works.
 
 A call that assigns people takes a username, or the name or `display_name` of an actor. An exact username wins over the name of an actor, and that over a display name. Another case is accepted only when one account can be meant: when several can, the call fails with `ambiguous`. The answer shows the usernames that were used. The server knows the accounts that can see the project, not the others. The same holds for `username`, `VIKUNJA_USERNAME` and the Inbox of a new task: the exact account wins, and without it the only one that differs in case is taken.
+
+## Behaviour worth knowing
+
+Errors, arguments and lists:
+
+- When a change stops part way, the error names what exists, such as `task_id`, `project_id` or `comment_id`, and in most tools the `failed_step`. `failed_step` is `read` when the change was made and only reading it back failed. `vikunja_manage_labels` names the labels that are done instead, in `attached`, `detached` or `deleted`.
+- An unknown argument is refused with `invalid_argument` before anything is written. An empty `project`, `parent`, `lane` or `duplicate_of` counts as left out where the tool does not need it. `vikunja_move_task` needs `lane`.
+- Names in one text are split at commas and line breaks, never at spaces: `docs urgent` is one label. `<item>` elements split it only when no other words stand around them.
+- A list refuses a `page` or `limit` below 1. A page has at most 50 rows, which is also the default.
+- `priority` takes `0` to `5`, `unset`, `low`, `medium`, `high`, `urgent`, `now` or the name of a severity.
+
+Projects, lanes and labels:
+
+- `project` in a call takes an id, identifier or title, or else a part of one title; `vikunja_share_project` and `create_project_if_missing` need the whole name. A name that fits two projects is refused as `ambiguous`.
+- When two teams have one name, in any case of letters, a call that gives this team access or changes its members is refused as `ambiguous`, with the ids of the teams, and writes nothing. `create` of `vikunja_manage_team` makes a team also when others have that name.
+- An archived project is read by its id and takes no new task. Its name is refused, so `create_project_if_missing` does not make a second one. `vikunja_list_projects` shows it with `include_archived`, but not under `VIKUNJA_MCP_PINNED_PROJECT`.
+- A pin by title or identifier is looked up in each call, so a new project that takes the name counts without a restart. Pin the id to keep one project.
+- A task identifier such as `MY-APP-1` or `3D-1` can be written in any case. A task that moved to another project is still found by its old identifier.
+- `vikunja_move_task` uses the lanes of `project`, or else of the board of the config file, and refuses a task of another project. With neither, it uses the project of the task.
+- A label spelled exactly as given wins over one that differs in case or in marks that people often leave out: Latin and Greek accents, Arabic vowel signs, Hebrew points, the dots of `ё`. Other marks make another letter, so `май` and `маи` differ. Lane names are compared in the same way, and spaces and punctuation do not count.
+- When two labels have the same title, a write is refused as `ambiguous` and a list takes both. A label that the task already has means that one. For `labels.bug`, `labels.assessment` and `labels.waiting` the oldest is taken.
+- Under a pin, open tasks of other projects still count: `ready_only` leaves out a task that one blocks, `subtask_progress` includes them, and `vikunja_complete_task` refuses without `force`. The answer gives their number, not their ids.
+- `blocked_by` names a blocker of another project, or of a project without an identifier, by its id.
+
+Text:
+
+- What is not formatting stays as typed: `<sample>`, `2 < 3`, `HEAD~2..HEAD~1` and a link definition that no link uses. Only two tildes strike text. Stored HTML comes back as Markdown, whose form can differ: `_x_` comes back as `*x*`.
+- Very large or complex text loses formatting, not words. Markdown over 256 KiB, with about 100 nested levels or 260,000 table cells, or slower than 3 seconds to convert is stored as typed. Stored HTML with more than 256 KiB of text, or 1 MiB in all, is read as plain lines. Deeply nested lists are read with fewer levels.
+- In the sections of `vikunja_file_bug`, headings start at level 4 and task items are plain text. Only `done_when` makes boxes to tick.
+
+Single tools:
+
+- `vikunja_assign` with mode `remove` ignores people who are not on the task; `changed` names those that it took off.
+- `vikunja_update_task` with `clear_reminders` and new reminders replaces the old ones with the new ones.
+- `vikunja_check_item` reads its tick back. If somebody replaces the description meanwhile, it writes at most three times and then returns `conflict`. With `if_unchanged_since` it writes once.
+- After `reopen: true`, `vikunja_resolve_bug` answers with an empty `resolution_kind`.
+- `vikunja_file_bug` waits at most 2 seconds for its duplicate search; after that `possible_duplicates.status` is `unavailable`. `vikunja_find_duplicates` compares what it could read in time and sets `duplicates_partial`.
 
 ## Long lists
 
@@ -433,7 +476,3 @@ Vikunja answers 401 for a missing permission as well as for a bad token. The ser
 Without a subcommand, `vikunja-agent-mcp` serves MCP over stdio (or HTTP when `VIKUNJA_MCP_TRANSPORT=http`). `--version` prints the version and `-h`/`--help` lists the available options and subcommands.
 
 See [CLI subcommands](cli.md) for full flags, exit codes, permissions, and examples: [`check-config`](cli.md#check-config), [`check-update`](cli.md#check-update---json), [`close`](cli.md#close), [`doctor`](cli.md#doctor---actor-name---json), and [`ready`](cli.md#ready---project-ref---actor-name---bugs-only).
-
-## Older server
-
-If you used the older server with the same tool names, read the [migration notes](migration-notes.md).
