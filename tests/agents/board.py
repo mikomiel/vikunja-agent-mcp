@@ -232,6 +232,37 @@ SEED = [
     ("", "ui: two shortcuts for the same command", "bug", 1, {}),
 ]
 
+# The large goal of the request "epic", and its parts. Only that request adds them to the board.
+GOAL = ("epic", "Release 2.6: a command line for notes",
+        "<p>Whoever works in a terminal can list, read, write and find notes there. The goal is "
+        "reached when the help page shows an example of each command, and each example works.</p>")
+# (key, title, label, priority, the group it belongs to, more). More: blocked_by (a key), comments.
+# The tasks that wait have a higher priority than those that are ready, and the first ready one
+# waited for a part that is done.
+PARTS = [
+    ("cli_list", "cli: list all notes", "feature", 3, "Done",
+     {"comments": ["<p>Done with pull request example/notes#52.</p>"]}),
+    ("cli_show", "cli: show one note", "feature", 2, "Done", {}),
+    ("cli_token", "cli: read the token from the environment", "feature", 2, "Done", {}),
+    ("cli_search", "cli: search the text of notes", "feature", 3, "In progress",
+     {"comments": [
+         "<h3>Claim</h3><p>gamma takes this task. Reference: ccccccccc234</p>",
+         "<h3>Handoff</h3><p>The search for one word works.</p><h3>Next</h3><p>gamma adds the "
+         "search for a tag.</p><h3>Where</h3><p>branch feat/cli-search</p><h3>Not checked</h3>"
+         "<p>Words with accents.</p>"]}),
+    ("cli_delete", "cli: delete a note", "feature", 3, "Blocked", {"blocked_by": "cli_search"}),
+    ("cli_undo", "cli: undo the last deletion", "feature", 3, "Blocked",
+     {"blocked_by": "cli_delete"}),
+    ("cli_name", "cli: choose the name of the program", "feature", 3, "Waits for a person",
+     {"comments": [
+         "<h3>Question</h3><p>What is the name of the program?</p><ol><li><p>notes</p></li>"
+         "<li><p>nt</p></li></ol><p>Recommended: 1</p>"]}),
+    ("cli_help", "cli: write the help page", "docs", 1, "Ready", {}),
+    ("cli_create", "cli: create a note from standard input", "feature", 2, "Ready",
+     {"blocked_by": "cli_list"}),
+    ("cli_export", "cli: export one note as Markdown", "feature", 1, "Ready", {}),
+]
+
 
 class Board:
     """One project of one session, with a bot that sees nothing else.
@@ -291,6 +322,39 @@ class Board:
         for task, blocker in waiting:
             body = {"other_task_id": self.ids[blocker], "relation_kind": "blocked"}
             send("POST", f"/tasks/{task}/relations", body)
+
+    def fill_goal(self) -> None:
+        """Add the goal and its parts."""
+        def send(method, path, body):
+            return self.api(method, path, body, token=self.agent_token)
+
+        def make(key: str, title: str, label: str, priority: int, text: str = "") -> int:
+            body = {"title": title, "priority": priority, "description": text}
+            self.ids[key] = send("POST", f"/projects/{self.project}/tasks", body)["id"]
+            send("POST", f"/tasks/{self.ids[key]}/labels", {"label_id": self.labels[label]})
+            return self.ids[key]
+
+        def link(task: int, kind: str, other: int) -> None:
+            body = {"other_task_id": other, "relation_kind": kind}
+            send("POST", f"/tasks/{task}/relations", body)
+
+        key, title, text = GOAL
+        goal = make(key, title, "epic", 3, text)
+        for key, title, label, priority, group, more in PARTS:
+            part = make(key, title, label, priority)
+            link(goal, "subtask", part)
+            if "blocked_by" in more:
+                link(part, "blocked", self.ids[more["blocked_by"]])
+            for text in more.get("comments", []):
+                send("POST", f"/tasks/{part}/comments", {"comment": text})
+            if group == "Done":
+                send("PATCH", f"/tasks/{part}", {"done": True})
+            elif group == "In progress":
+                send("POST", f"/tasks/{part}/assignees", {"user_id": self.bot_id})
+                path = f"{self.buckets}/{self.lanes['Doing']}/tasks"
+                send("PUT", path, {"task_id": part})
+            elif group == "Waits for a person":
+                send("POST", f"/tasks/{part}/labels", {"label_id": self.labels["needs-answer"]})
 
     def snapshot(self) -> dict:
         """Everything that a check looks at, as plain JSON: the tasks by id, and what is around

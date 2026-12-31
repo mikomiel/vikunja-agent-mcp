@@ -222,8 +222,18 @@
         {"tool": "vikunja_list_tasks", "args": {"parent": "DEMO-1"}, "expect": {"count": 2}},
         {
           "tool": "vikunja_list_tasks",
+          "args": {"parent": "DEMO-1", "include_done": true, "limit": 1},
+          "expect": {"count": 1, "total": 2, "total_pages": 2, "truncated": true}
+        },
+        {
+          "tool": "vikunja_list_tasks",
+          "args": {"parent": "DEMO-1", "include_done": true, "limit": 1, "page": 2},
+          "expect": {"count": 1, "page": 2, "truncated": false}
+        },
+        {
+          "tool": "vikunja_list_tasks",
           "args": {"parent": "DEMO-1", "ready_only": true},
-          "expect": {"tasks": {"$exact": [{"identifier": "DEMO-2"}]}}
+          "expect": {"tasks": {"$exact": [{"identifier": "DEMO-2"}]}, "total": 1, "truncated": false}
         }
       ]
     },
