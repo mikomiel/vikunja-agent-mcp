@@ -78,6 +78,8 @@ Vikunja sends the oldest 50 comments with a task. For a longer history the serve
 
 `vikunja_list_comments` orders comments by creation time and then id (so imported comments stay in chronological order). For multi-page threads up to 2,000 comments, it recovers rows missed by unstable PostgreSQL timestamp-tie pagination across pages; when completeness cannot be verified (above 2,000 comments, persistent gaps, or a count that keeps changing), it returns `partial: true` with a `note`.
 
+With `newest` (1 to 40) it returns only that many of the last comments, still the oldest of them first, in most cases with one request. `total` counts all comments, and `truncated` says that there are older ones. `newest` does not go with `page` and `limit`.
+
 ### Claims
 
 A claim is a comment that says who works on a task, so that two agents do not work on the same one. The server counts only a comment in one of these whole forms, whoever wrote it: a heading, and then the paragraph. In a quotation, a list or a code block it does not count. A reference is 12 characters from `a` to `z` and `2` to `7`.
