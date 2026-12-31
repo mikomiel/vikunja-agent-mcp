@@ -16,6 +16,8 @@ export VIKUNJA_MCP_ALLOWED_HOSTS=mcp.example.com
 
 The clients then use `https://mcp.example.com/mcp`. In the examples for Caddy, Nginx, Traefik, HAProxy and Apache, the proxy runs on the same machine as the server, which stays on `127.0.0.1`. They also forward `/healthz`, which needs no token.
 
+A client that runs in a browser, on a page from another origin, is refused.
+
 ## Caddy
 
 Caddy forwards the `Host` header and gets a certificate itself:
@@ -253,6 +255,8 @@ tailscale serve 8000
 The clients then use `https://machine.tailnet-name.ts.net/mcp`. `tailscale serve --bg 8000` keeps it running after you close the terminal.
 
 Without `serve`, or with WireGuard, set `VIKUNJA_MCP_HOST` to the tunnel address of this machine. The server then requires its auth token, and the clients use `http://<name>:8000/mcp`. If you also set `VIKUNJA_MCP_ALLOWED_HOSTS`, list every name and IPv4 address that the clients use. Use names, not IPv6 addresses: an IPv6 address cannot be listed.
+
+The tunnel must be up before the server starts: otherwise the server ends with `cannot assign requested address`, so let the service manager restart it.
 
 Plain HTTP is acceptable when the address is reachable only through the tunnel, which encrypts the traffic between the two peers. It is not encrypted beyond a subnet router or a gateway. The server still logs its warning about plain HTTP.
 

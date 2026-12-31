@@ -13,7 +13,7 @@ The client starts the container and talks to it over stdin and stdout. In Claude
 ```json
 {
   "mcpServers": {
-    "vikunja": {
+    "vikunja-ticket": {
       "command": "docker",
       "args": [
         "run", "-i", "--rm", "--read-only", "--cap-drop=ALL",
