@@ -278,7 +278,7 @@ func TestValidateInputs(t *testing.T) {
 }
 
 func TestUpgradeHappyPath(t *testing.T) {
-	authFile := writeDemoAuthFile(t, demoAuthTok)
+	authFile := writeDemoAuthFile(t, "\ufeff"+demoAuthTok) // Some Windows editors start a file with this mark.
 	state := newMockState()
 
 	var healthCode, readyCode atomic.Int32
@@ -961,40 +961,44 @@ func TestRollback(t *testing.T) {
 		}
 	})
 
-	t.Run("unreadable auth token file fails instead of being swallowed", func(t *testing.T) {
-		missingFile := filepath.Join(t.TempDir(), "missing_auth_token")
-		r := &fakeRunner{handler: func(spec updater.CommandSpec) (updater.CommandResult, error) {
-			switch spec.Name {
-			case "podman":
-				switch spec.Args[0] {
-				case "image":
-					ref := spec.Args[len(spec.Args)-1]
-					if ref == updater.PreviousTag {
-						return updater.CommandResult{Stdout: imageInspectJSON(oldImageID, "1.2.3")}, nil
+	for name, one := range map[string]struct{ file, reason string }{
+		"missing": {filepath.Join(t.TempDir(), "missing_auth_token"), "cannot read token file"},
+		"UTF-16":  {writeDemoAuthFile(t, "\xff\xfed\x00e\x00m\x00o\x00"), "the file is not UTF-8 text"},
+	} {
+		t.Run("unusable auth token file fails instead of being swallowed: "+name, func(t *testing.T) {
+			r := &fakeRunner{handler: func(spec updater.CommandSpec) (updater.CommandResult, error) {
+				switch spec.Name {
+				case "podman":
+					switch spec.Args[0] {
+					case "image":
+						ref := spec.Args[len(spec.Args)-1]
+						if ref == updater.PreviousTag {
+							return updater.CommandResult{Stdout: imageInspectJSON(oldImageID, "1.2.3")}, nil
+						}
+						return updater.CommandResult{Stdout: imageInspectJSON(newImageID, "1.3.0")}, nil
+					case "container":
+						return updater.CommandResult{Stdout: containerInspectJSON(newImageID, one.file, []string{
+							"VIKUNJA_MCP_AUTH_TOKEN_FILE=/run/secrets/vikunja_mcp_auth_token",
+						})}, nil
 					}
-					return updater.CommandResult{Stdout: imageInspectJSON(newImageID, "1.3.0")}, nil
-				case "container":
-					return updater.CommandResult{Stdout: containerInspectJSON(newImageID, missingFile, []string{
-						"VIKUNJA_MCP_AUTH_TOKEN_FILE=/run/secrets/vikunja_mcp_auth_token",
-					})}, nil
 				}
-			}
-			return updater.CommandResult{}, fmt.Errorf("unexpected call: %s %v", spec.Name, spec.Args)
-		}}
+				return updater.CommandResult{}, fmt.Errorf("unexpected call: %s %v", spec.Name, spec.Args)
+			}}
 
-		var out, errBuf bytes.Buffer
-		err := updater.Run(context.Background(), []string{"rollback"}, updater.Config{
-			Stdout: &out,
-			Stderr: &errBuf,
-			Runner: r,
+			var out, errBuf bytes.Buffer
+			err := updater.Run(context.Background(), []string{"rollback"}, updater.Config{
+				Stdout: &out,
+				Stderr: &errBuf,
+				Runner: r,
+			})
+			if err == nil || !strings.Contains(err.Error(), "VIKUNJA_MCP_AUTH_TOKEN_FILE: "+one.reason) {
+				t.Fatalf("expected auth token file error, got %v", err)
+			}
+			if r.hasCallPrefix("podman", "tag") || r.hasCallPrefix("systemctl", "restart") {
+				t.Fatalf("expected abort before tag/restart on unusable auth token file: %v", r.snapshot())
+			}
 		})
-		if err == nil || !strings.Contains(err.Error(), "VIKUNJA_MCP_AUTH_TOKEN_FILE") {
-			t.Fatalf("expected auth token file error, got %v", err)
-		}
-		if r.hasCallPrefix("podman", "tag") || r.hasCallPrefix("systemctl", "restart") {
-			t.Fatalf("expected abort before tag/restart on unreadable auth token file: %v", r.snapshot())
-		}
-	})
+	}
 }
 
 func TestDefaultIsTTYUsesConfigStreams(t *testing.T) {

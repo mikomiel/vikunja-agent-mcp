@@ -155,7 +155,7 @@ Go puts it in `$(go env GOBIN)`, or in `$(go env GOPATH)/bin` when `GOBIN` is no
 | Update | `uv tool upgrade vikunja-agent-mcp` | `pipx upgrade vikunja-agent-mcp` |
 | Remove | `uv tool uninstall vikunja-agent-mcp` | `pipx uninstall vikunja-agent-mcp` |
 
-If you installed a fixed version with uv, `upgrade` stays on it: use `uv tool install vikunja-agent-mcp@latest`. Restart the client after an update. The [plugin](docs/claude-code-plugin.md#update) and the [container](docs/container.md) have their own steps. After removing the program, take the server out of the client configuration and delete its token in Vikunja. That is enough to stop the access. You can also delete the bot if nothing else uses it, but we have not tested what then happens to its tasks and comments.
+If you installed a fixed version with uv, `upgrade` stays on it: use `uv tool install vikunja-agent-mcp@latest`. Restart the client after an update. On Windows, close every client that uses the server before you update or remove it: Windows does not replace a program that is running. The [plugin](docs/claude-code-plugin.md#update) and the [container](docs/container.md) have their own steps. After removing the program, take the server out of the client configuration and delete its token in Vikunja. That is enough to stop the access. You can also delete the bot if nothing else uses it, but we have not tested what then happens to its tasks and comments.
 
 When something does not work, run [`doctor`](docs/cli.md#doctor---actor-name---json) first. The usual causes:
 

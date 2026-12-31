@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+
+	"github.com/mikomiel/vikunja-agent-mcp/internal/values"
 )
 
 const maxTokenFileBytes = 4096
@@ -25,7 +27,11 @@ func readToken(path string) (string, error) {
 	if len(content) > maxTokenFileBytes {
 		return "", fmt.Errorf("the file is larger than %d bytes, so it holds no token", maxTokenFileBytes)
 	}
-	token := strings.TrimSpace(string(content))
+	text, err := values.FileText(content)
+	if err != nil {
+		return "", err
+	}
+	token := strings.TrimSpace(text)
 	if token == "" {
 		return "", errors.New("the file is empty")
 	}
