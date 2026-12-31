@@ -100,7 +100,7 @@ func (s *Session) IsBoard(ctx context.Context, id int64) (bool, error) {
 	if _, numbered := args.Ref(s.Policy.Project).ID(); !numbered && s.Settings.PinnedProject == "" && id != 0 {
 		one, found, err := s.projectByID(ctx, id)
 		if err != nil || found {
-			return found && !one.IsArchived && len(named([]vikunja.Project{one}, s.Policy.Project)) > 0, err
+			return found && !one.IsArchived && len(configured([]vikunja.Project{one}, s.Policy.Project)) > 0, err
 		}
 		// A project that cannot be read can still be the board, which then only the list can tell.
 	}

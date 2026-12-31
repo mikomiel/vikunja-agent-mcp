@@ -104,7 +104,7 @@ func readBoard(ctx context.Context, s *board.Session) (*policyBoard, error) {
 		shown.Problem = "VIKUNJA_MCP_PINNED_PROJECT limits this server to another project, or the config file has a wrong name, " +
 			"so its labels.allowed and lanes.severity_needs_bug apply to no write."
 	case len(found) == 0:
-		shown.Problem = "This account can use no project with exactly this id, title or identifier, so labels.allowed and " +
+		shown.Problem = "This account can use no project with exactly this id, title or identifier (a number is only an id), so labels.allowed and " +
 			"lanes.severity_needs_bug apply to no write. Check the name and the access of the account."
 	case len(found) > 1:
 		shown.Problem = fmt.Sprintf("%d projects have this name. labels.allowed and lanes.severity_needs_bug apply to each of them, "+

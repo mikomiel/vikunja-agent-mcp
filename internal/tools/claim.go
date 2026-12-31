@@ -25,6 +25,12 @@ import (
 
 const maxWorker = 80
 
+// fitsWorker reports whether a claim can name this worker, also a claim that somebody else wrote: a new
+// claim repeats the name, and has to be read back.
+func fitsWorker(worker string) bool {
+	return utf8.RuneCountInString(worker) <= maxWorker && !strings.ContainsFunc(worker, unicode.IsControl)
+}
+
 func assigneeSuffix(assignees []vikunja.User) string {
 	ids := sortedIDs(assignees)
 	if len(ids) == 0 {
@@ -259,7 +265,7 @@ func runClaimTask(ctx context.Context, s *board.Session, in claimTaskArgs) (clai
 	case ref != "":
 	case worker == "":
 		return none, errors.New("worker is required for a new claim: name yourself in one short line, so that others see who has the task")
-	case utf8.RuneCountInString(worker) > maxWorker || strings.ContainsFunc(worker, unicode.IsControl):
+	case !fitsWorker(worker):
 		return none, fmt.Errorf("worker must be one line with at most %d characters", maxWorker)
 	}
 	current, leave, err := s.TaskInTurn(ctx, in.TaskID)

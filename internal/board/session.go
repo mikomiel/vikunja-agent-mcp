@@ -145,8 +145,7 @@ func (s *Session) Projects(ctx context.Context) ([]vikunja.Project, error) {
 	return all, nil
 }
 
-// named returns the project with this id, or else those with exactly this title or identifier. The
-// settings name projects, and a guess there would apply to every call.
+// named returns the project with this id, or else those with exactly this title or identifier.
 func named(all []vikunja.Project, name string) []vikunja.Project {
 	if name == "" { // Not the projects without an identifier.
 		return nil
@@ -160,6 +159,17 @@ func named(all []vikunja.Project, name string) []vikunja.Project {
 		if strings.EqualFold(one.Title, name) || strings.EqualFold(one.Identifier, name) {
 			found = append(found, one)
 		}
+	}
+	return found
+}
+
+// configured is named where a number is only an id, of any size. Anybody can share a project whose title
+// is that number, and it must not take the place of the one that is meant.
+func configured(all []vikunja.Project, name string) []vikunja.Project {
+	found, ref := named(all, name), args.Ref(name)
+	if ref.IsNumber() {
+		id, stated := ref.ID()
+		found = slices.DeleteFunc(found, func(one vikunja.Project) bool { return !stated || one.ID != id })
 	}
 	return found
 }
@@ -182,11 +192,7 @@ func (s *Session) ProjectByWholeName(ctx context.Context, ref args.Ref) (vikunja
 	for i, one := range trimmed {
 		trimmed[i].Title = strings.TrimSpace(one.Title)
 	}
-	found := named(trimmed, string(ref))
-	if ref.IsNumber() {
-		id, stated := ref.ID()
-		found = slices.DeleteFunc(found, func(one vikunja.Project) bool { return !stated || one.ID != id })
-	}
+	found := configured(trimmed, string(ref))
 	switch len(found) {
 	case 1:
 		return found[0], nil
@@ -211,15 +217,15 @@ func (s *Session) OfPolicy(ctx context.Context) ([]vikunja.Project, error) {
 		}
 	}
 	projects, err := s.Projects(ctx)
-	return named(projects, s.Policy.Project), err
+	return configured(projects, s.Policy.Project), err
 }
 
 // pin returns the only project that every call is limited to.
 func pin(all []vikunja.Project, name string) (vikunja.Project, error) {
-	found := named(all, name)
+	found := configured(all, name)
 	if len(found) != 1 {
 		return vikunja.Project{}, Fail(Misconfigured, "PROJECT_PIN_UNRESOLVED: VIKUNJA_MCP_PINNED_PROJECT %q names %d projects "+
-			"that this account can read, and has to name one", name, len(found))
+			"that this account can read, and has to name one; a number is only an id", name, len(found))
 	}
 	return found[0], nil
 }
