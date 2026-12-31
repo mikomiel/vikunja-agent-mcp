@@ -271,6 +271,47 @@ func TestDoctorProblemsAndRedaction(t *testing.T) {
 	})
 }
 
+func TestDoctorTextKeepsTheTerminalSafe(t *testing.T) {
+	srv := newDoctorTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/info":
+			fmt.Fprint(w, `{"version":"2.9.1\u001b[2J"}`)
+		case "/api/v2/token/test":
+			fmt.Fprint(w, doctorTestWorkflowPerms)
+		case "/api/v2/user":
+			fmt.Fprint(w, `{"id":1,"username":"alex\u0007\u009b1m"}`)
+		case "/api/v2/projects":
+			fmt.Fprint(w, `{"items":[{"id":1,"title":"Zażółć\r\nstatus: ok\u2028","identifier":"DE\u202eMO"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	env := from(map[string]string{"VIKUNJA_URL": srv.URL, "VIKUNJA_TOKEN": "synthetic-doctor-token-value"})
+
+	var stdout, stderr strings.Builder
+	runDoctor(t.Context(), nil, env, &stdout, &stderr)
+	for _, want := range []string{
+		"version=2.9.1?[2J", `version "2.9.1`, "username=alex??1m", "- Zażółć??status: ok? (id 1, identifier DE?MO)\n",
+	} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("text output misses %q: %q", want, stdout.String())
+		}
+	}
+	if strings.ContainsAny(stdout.String(), "\x1b\a\r\u009b\u2028\u202e") {
+		t.Errorf("text output can control a terminal: %q", stdout.String())
+	}
+
+	stdout.Reset()
+	runDoctor(t.Context(), []string{"--json"}, env, &stdout, &stderr)
+	var report tools.DoctorReport
+	if err := json.Unmarshal([]byte(stdout.String()), &report); err != nil {
+		t.Fatal(err)
+	}
+	if got := report.Actors[0].Projects[0].Title; got != "Zażółć\r\nstatus: ok\u2028" {
+		t.Errorf("the JSON output changed the title to %q", got)
+	}
+}
+
 func TestDoctorSubprocessExitCodes(t *testing.T) {
 	srv := newDoctorTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

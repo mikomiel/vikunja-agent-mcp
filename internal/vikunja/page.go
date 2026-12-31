@@ -46,7 +46,7 @@ func ReadPage[T Row](ctx context.Context, call *Call, route Route, query url.Val
 	if err != nil {
 		return Page[T]{}, err
 	}
-	return checkPage[T](route, content, page, perPage)
+	return checkPage[T](call.token, route, content, page, perPage)
 }
 
 func getPage(ctx context.Context, call *Call, route Route, query url.Values, page, perPage int) (content jsontext.Value, err error) {
@@ -56,7 +56,7 @@ func getPage(ctx context.Context, call *Call, route Route, query url.Values, pag
 	return content, err
 }
 
-func checkPage[T Row](route Route, content jsontext.Value, page, perPage int) (Page[T], error) {
+func checkPage[T Row](token Token, route Route, content jsontext.Value, page, perPage int) (Page[T], error) {
 	var reply struct {
 		Items      *[]T `json:"items"`
 		Page       *int `json:"page"`
@@ -64,7 +64,7 @@ func checkPage[T Row](route Route, content jsontext.Value, page, perPage int) (P
 		Total      *int `json:"total"`
 		TotalPages *int `json:"total_pages"`
 	}
-	if err := decode(route, content, &reply); err != nil {
+	if err := decode(token, route, content, &reply); err != nil {
 		return Page[T]{}, err
 	}
 	wrong := func(reason string, args ...any) (Page[T], error) {
@@ -189,7 +189,7 @@ func readEach[T Row](ctx context.Context, call *Call, route Route, query url.Val
 		if got.err != nil {
 			return 0, false, false, got.err
 		}
-		page, err := checkPage[T](route, got.content, number, size)
+		page, err := checkPage[T](call.token, route, got.content, number, size)
 		if err != nil {
 			return 0, false, false, err
 		}

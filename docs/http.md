@@ -32,7 +32,7 @@ A client entry, here for Claude Code (`.mcp.json`):
 - Over HTTP, everyone who can call the server acts with its Vikunja token. `VIKUNJA_MCP_AUTH_TOKEN` is one token for all callers: it does not tell them apart.
 - With `VIKUNJA_MCP_AUTH_TOKEN` set, every request but `GET` and `HEAD` of [`/healthz`](#health-and-readiness) needs `Authorization: Bearer <that token>`, on loopback too. Without it, every program on the machine can use the server.
 - Without `VIKUNJA_MCP_AUTH_TOKEN`, the server starts only when `VIKUNJA_MCP_HOST` is `localhost` or a loopback IP address and the address that it then listens on is loopback.
-- `VIKUNJA_MCP_AUTH_TOKEN_FILE` gives the same token [as a file](configuration.md#tokens-from-files). Prefer a file on a host that you share with other people or services.
+- `VIKUNJA_MCP_AUTH_TOKEN_FILE` gives the same token [as a file](configuration.md#tokens-from-files). Prefer a file on a host that you share with other people or services. Only the user that runs the server may read it, for example after `chmod 600`.
 - The server speaks plain HTTP. Outside loopback, put a proxy with TLS in front of it.
 - A request that arrives on a loopback address gets 403 when its `Host` header names neither loopback nor a host of `VIKUNJA_MCP_ALLOWED_HOSTS`. This stops DNS rebinding, where a web page makes a browser call the server under the name of that page.
 - With `VIKUNJA_MCP_ALLOWED_HOSTS` set, that rule holds on every address. Without it, a request that arrives on another address can name any host.
