@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/mikomiel/vikunja-agent-mcp/internal/config"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/tools"
@@ -19,6 +20,10 @@ import (
 )
 
 const maxCloseBodyBytes = 256 << 10
+
+// maxCloseBodyTime limits the read of a body. An ordinary body takes some milliseconds, but the
+// Markdown parser needs quadratic time for some bodies, such as one with many open brackets.
+const maxCloseBodyTime = 3 * time.Second
 
 type taskListFlag []string
 
@@ -124,9 +129,29 @@ func readCloseBodyFile(path string) (string, error) {
 	return string(data), nil
 }
 
+// closingRefs reads the references of a body, or stops the wait after maxCloseBodyTime. The parser
+// cannot be stopped: after an error it goes on until the command ends, and that is the next step.
+func closingRefs(body string) ([]string, error) {
+	type result struct {
+		refs []string
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		refs, err := tools.ParseClosingTaskRefs(body)
+		done <- result{refs, err}
+	}()
+	select {
+	case r := <-done:
+		return r.refs, r.err
+	case <-time.After(maxCloseBodyTime):
+		return nil, fmt.Errorf("the pull request body takes more than %s to read", maxCloseBodyTime)
+	}
+}
+
 // runClose implements `vikunja-agent-mcp close`.
 // Exit codes: 0 when all referenced tasks succeeded or --help; 1 on task/runtime/write errors;
-// 2 on invalid flags, args, unset --from-body-env variable, body file, a body with too many references or levels, read-only mode, or configuration/actor/token errors.
+// 2 on invalid flags, args, unset --from-body-env variable, body file, a body with too many references or levels or one that takes too long to read, read-only mode, or configuration/actor/token errors.
 func runClose(ctx context.Context, args []string, environment config.Environment, stdout, stderr io.Writer) int {
 	parsed, helpText, showHelp, err := parseCloseFlags(args)
 	if err != nil {
@@ -156,7 +181,7 @@ func runClose(ctx context.Context, args []string, environment config.Environment
 			return 2
 		}
 	}
-	refs, err := tools.ParseClosingTaskRefs(body)
+	refs, err := closingRefs(body)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "close: %v; nothing changed. Name the tasks with --task instead\n", err)
 		return 2

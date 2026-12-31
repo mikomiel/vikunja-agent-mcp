@@ -436,6 +436,25 @@ func TestCloseRefusesABodyThatIsNestedTooDeeply(t *testing.T) {
 	}
 }
 
+// The parser goes on after the time limit, so this test needs a process that ends.
+func TestCloseRefusesABodyThatTakesTooLong(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	body := "Closes DEMO-1\n\n" + strings.Repeat("[a\n", 43000) + strings.Repeat("b]\n", 43000)
+	cmd := exec.CommandContext(ctx, os.Args[0], "close", "--pr", "example/repo#1", "--from-body-file", write(t, "body.md", body))
+	cmd.WaitDelay = 5 * time.Second
+	cmd.Env = []string{"SERVE_FOR_A_TEST=1"}
+	var stdout, stderr strings.Builder
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	exitErr, ok := errors.AsType[*exec.ExitError](err)
+	if !ok || exitErr.ExitCode() != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "takes more than 3s to read; nothing changed. Name the tasks with --task") {
+		t.Errorf("err=%v stdout=%q stderr=%q", err, stdout.String(), stderr.String())
+	}
+}
+
 func TestCloseSubprocessExitCode(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
