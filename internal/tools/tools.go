@@ -212,7 +212,11 @@ func call[A, R any](ctx context.Context, backend Backend, tool tool[A, R], raw [
 		}
 	}()
 	in := input[A]{Own: tool.defaults}
-	if err := args.Decode(raw, &in); err != nil {
+	var unlisted []string
+	if !backend.Actors.Ambiguous() { // As in the schema, see add.
+		unlisted = []string{"actor"}
+	}
+	if err := args.Decode(raw, &in, unlisted...); err != nil {
 		return result, 0, "", fmt.Errorf("%s: %w", tool.name, err)
 	}
 	requested := ""

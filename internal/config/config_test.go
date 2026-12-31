@@ -292,9 +292,12 @@ func TestActors(t *testing.T) {
 		{"the only one", nil, "", "", "me", ""},
 		{"one of two", two, "", "second", "second", ""},
 		{"none of two", two, "", "", "", "actor is required (known actors: first, second)"},
-		{"an unknown one", two, "", "third", "", `unknown actor "third"`},
+		{"an unknown one", two, "", "third", "", `unknown actor "third" (known actors: first, second)`},
+		{"an unknown one and the only one", nil, "", "third", "",
+			`unknown actor "third" (known actors: me). Leave actor out`},
 		{"the pinned one", two, "first", "", "first", ""},
-		{"another than the pinned one", two, "first", "second", "", "pinned"},
+		{"another than the pinned one", two, "first", "second", "",
+			`pinned to actor "first"; it cannot act as "second". Leave actor out`},
 	} {
 		t.Run(one.name, func(t *testing.T) {
 			actors, err := config.NewActors(one.table, one.pinned, from(nil).Get)
@@ -303,7 +306,8 @@ func TestActors(t *testing.T) {
 			}
 			got, err := actors.Choose(one.requested)
 			if one.err != "" {
-				if err == nil || !strings.Contains(err.Error(), one.err) {
+				if err == nil || !strings.Contains(err.Error(), one.err) ||
+					strings.Contains(err.Error(), "Leave actor out") != strings.Contains(one.err, "Leave actor out") {
 					t.Errorf("got %v, want %q", err, one.err)
 				}
 				return
