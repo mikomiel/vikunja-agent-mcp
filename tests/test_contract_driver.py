@@ -1,9 +1,10 @@
-"""Unit tests for Vikunja.comments() pagination and tie recovery."""
+"""Unit tests for the driver of the contract cases."""
 
 from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -139,3 +140,14 @@ def test_total_change_mid_read_raises_failure():
     board, _ = _make_board(handler)
     with pytest.raises(contract_run.Failure, match="changed during the read: 55 to 56"):
         board.comments(7)
+
+
+def test_a_lost_connection_fails_only_its_case(monkeypatch: pytest.MonkeyPatch):
+    def lost(*_: Any) -> Any:
+        raise ConnectionResetError("reset")
+
+    monkeypatch.setattr(contract_run, "request", lost)
+    server = SimpleNamespace(url="http://127.0.0.1:1/mcp", headers={})
+    step = {"http": {}, "status": [403]}
+    with pytest.raises(contract_run.Failure, match="step 1: got no answer: reset"):
+        contract_run.Runner.step(None, server, step, {}, "step 1")
