@@ -163,6 +163,42 @@ func TestClearTextWarning(t *testing.T) {
 	}
 }
 
+func TestLabelVocabularyWarning(t *testing.T) {
+	board := config.Settings{PinnedProject: "Demo"}
+	for _, one := range []struct {
+		file     string
+		settings config.Settings
+		keys     string // The keys that the warning names.
+	}{
+		{"", board, ""}, // Any label is allowed.
+		{"[labels]\nallowed = ['Bug', 'ASSESSMENT', 'needs-answer']", board, ""}, // No epic or deferred label is needed.
+		{"[labels]\nallowed = ['docs']", board, "labels.bug labels.assessment labels.waiting"},
+		{"project = 'Demo'\n[labels]\nallowed = ['bug', 'assessment']", config.Settings{}, "labels.waiting"},
+		{"[labels]\nbug = 'defect'\nallowed = ['bug', 'assessment', 'needs-answer']", board, "labels.bug"},
+		{"[labels]\nallowed = ['docs']", config.Settings{}, ""}, // No board, so the list binds no write.
+		{"[labels]\nallowed = ['docs']", config.Settings{PinnedProject: "Demo", ReadOnlyTools: true}, ""},
+	} {
+		path := filepath.Join(t.TempDir(), "board.toml")
+		if err := os.WriteFile(path, []byte(one.file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		policy, err := config.LoadPolicy(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := policy.LabelVocabularyWarning(one.settings)
+		var keys []string
+		for _, key := range []string{"labels.bug", "labels.assessment", "labels.waiting"} {
+			if strings.Contains(got, key+" ") {
+				keys = append(keys, key)
+			}
+		}
+		if strings.Join(keys, " ") != one.keys || (got != "") != (one.keys != "") {
+			t.Errorf("%q with %+v: got %q, want the keys %q", one.file, one.settings, got, one.keys)
+		}
+	}
+}
+
 func TestPolicy(t *testing.T) {
 	for _, one := range []struct {
 		name, file, err string

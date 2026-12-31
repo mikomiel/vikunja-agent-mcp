@@ -857,3 +857,29 @@ func TestRunDoctorNoTokenOrEmailLeak(t *testing.T) {
 		t.Errorf("expected scrubbed placeholder in report: %s", raw)
 	}
 }
+
+func TestRunDoctorWarnsAboutAMissingAllowedLabelAndStaysOK(t *testing.T) {
+	backend, _ := newDoctorBackend(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/info":
+			fmt.Fprint(w, `{"version":"2.9.1"}`)
+		case "/api/v2/token/test":
+			fmt.Fprint(w, doctorWorkflowPerms)
+		case "/api/v2/user":
+			fmt.Fprint(w, `{"id":1,"username":"alex"}`)
+		case "/api/v2/projects":
+			fmt.Fprint(w, doctorProjectsJSON(`{"id":1,"title":"Demo","identifier":"DEMO"}`, 1))
+		default:
+			http.NotFound(w, r)
+		}
+	}, nil, "", map[string]string{"VIKUNJA_TOKEN": "synthetic-doctor-token-value"})
+	backend.Policy.Project, backend.Policy.Labels.Allowed = "Demo", []string{"bug", "assessment"}
+
+	report, err := tools.RunDoctor(t.Context(), backend, tools.DoctorOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !report.OK || len(report.Warnings) != 1 || !strings.Contains(report.Warnings[0], "labels.waiting") {
+		t.Errorf("ok=%t warnings=%q actors=%+v", report.OK, report.Warnings, report.Actors)
+	}
+}

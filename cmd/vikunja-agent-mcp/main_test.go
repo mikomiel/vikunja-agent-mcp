@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -127,5 +128,28 @@ func TestAClearTextAddressIsWarnedAboutAtTheStart(t *testing.T) {
 		if strings.Count(log.String(), "VIKUNJA_URL uses http") != lines || strings.Contains(log.String(), "synthetic-token-value") {
 			t.Errorf("%s logged %q, want %d warnings", address, log.String(), lines)
 		}
+	}
+}
+
+func TestAMissingAllowedLabelIsWarnedAboutAndNotRefused(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "board.toml")
+	if err := os.WriteFile(path, []byte("project = 'Demo'\n[labels]\nallowed = ['bug', 'assessment']"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	environment := from(map[string]string{"VIKUNJA_MCP_CONFIG": path, "VIKUNJA_TOKEN": "synthetic-token-value"})
+	var log, stdout, stderr strings.Builder
+	if _, _, err := newServer(environment, slog.New(slog.NewTextHandler(&log, nil))); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(t.Context(), []string{"check-config"}, environment, &stdout, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	for name, got := range map[string]string{"the start": log.String(), "check-config": stderr.String()} {
+		if strings.Count(got, "labels.waiting") != 1 {
+			t.Errorf("%s printed %q, want one warning about labels.waiting", name, got)
+		}
+	}
+	if stdout.String() != "config ok (transport=stdio)\n" {
+		t.Errorf("check-config printed %q", stdout.String())
 	}
 }

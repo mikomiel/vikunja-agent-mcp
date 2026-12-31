@@ -61,6 +61,10 @@ func runCheckConfig(args []string, environment config.Environment, stdout, stder
 		return 2
 	}
 
+	if warning := cfg.policy.LabelVocabularyWarning(cfg.settings); warning != "" {
+		_, _ = fmt.Fprintf(stderr, "check-config: warning: %s\n", warning)
+	}
+
 	transport := "stdio"
 	if cfg.settings.HTTP {
 		transport = "http"
