@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,8 @@ const (
 	defaultCheckUpdateURL     = "https://api.github.com/repos/mikomiel/vikunja-agent-mcp/releases/latest"
 	expectedReleasePrefix     = "https://github.com/mikomiel/vikunja-agent-mcp/releases/"
 	canonicalReleaseTagPrefix = "https://github.com/mikomiel/vikunja-agent-mcp/releases/tag/"
+	uvUpgradeCommand          = "uv tool upgrade vikunja-agent-mcp"
+	pipxUpgradeCommand        = "pipx upgrade vikunja-agent-mcp"
 	containerDocsURL          = "https://github.com/mikomiel/vikunja-agent-mcp/blob/main/docs/container.md"
 	checkUpdateTimeout        = 10 * time.Second
 	maxCheckUpdateBytes       = 1 << 20
@@ -249,15 +252,15 @@ func pathExists(path string) bool {
 // detectInstallMethod infers the installation method from the executable path and
 // container marker files without writing to disk. uv_tool is checked before
 // claude_plugin so persistent uv tool installs are never misclassified as uvx caches.
-func detectInstallMethod(exe string, fileExists func(string) bool, latest string) (string, string) {
+func detectInstallMethod(exe string, fileExists func(string) bool, getenv func(string) string, latest string) (string, string) {
 	normalized := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(exe)), "\\", "/")
 	switch {
 	case strings.Contains(normalized, "/uv/tools/"),
 		strings.Contains(normalized, "/uv-tools/"),
 		strings.Contains(normalized, "/uv/data/tools/"):
-		return "uv_tool", "uv tool upgrade vikunja-agent-mcp"
+		return "uv_tool", uvUpgradeCommand
 	case strings.Contains(normalized, "/pipx/venvs/"):
-		return "pipx", "pipx upgrade vikunja-agent-mcp"
+		return "pipx", pipxUpgradeCommand
 	case strings.Contains(normalized, "/.claude/plugins/"),
 		(strings.Contains(normalized, "/archive-v0/") &&
 			(strings.Contains(normalized, "/uv/cache/") ||
@@ -273,9 +276,61 @@ func detectInstallMethod(exe string, fileExists func(string) bool, latest string
 		return "nix", "Upgrade through your Nix package manager configuration"
 	case fileExists("/.dockerenv"), fileExists("/run/.containerenv"):
 		return "container", "Pull the new attested image digest (see " + containerDocsURL + ")"
+	}
+	switch byUV, byPipx := copiedByUV(exe, fileExists, getenv), copiedByPipx(exe, fileExists, getenv); {
+	case byUV && byPipx: // Both use the same directory for programs, so nothing tells whose copy this is.
+		return "standalone", uvUpgradeCommand + ", or " + pipxUpgradeCommand + ", whichever installed it"
+	case byUV:
+		return "uv_tool", uvUpgradeCommand
+	case byPipx:
+		return "pipx", pipxUpgradeCommand
 	default:
 		return "standalone", "Install via uv tool install vikunja-agent-mcp, go install github.com/mikomiel/vikunja-agent-mcp/cmd/vikunja-agent-mcp@v" + latest + ", or download from GitHub Releases"
 	}
+}
+
+// copiedByUV reports whether exe is the copy that uv tool made of a program. On Windows, uv puts a
+// copy in its directory for programs, not a link, so the path does not name the tool environment.
+func copiedByUV(exe string, fileExists func(string) bool, getenv func(string) string) bool {
+	tools := cmp.Or(getenv("UV_TOOL_DIR"), under(getenv("APPDATA"), "uv", "data", "tools"))
+	bin := cmp.Or(getenv("UV_TOOL_BIN_DIR"), getenv("XDG_BIN_HOME"), under(getenv("XDG_DATA_HOME"), "..", "bin"),
+		under(getenv("USERPROFILE"), ".local", "bin"))
+	return tools != "" && inDirectory(exe, bin) && fileExists(filepath.Join(tools, name, "uv-receipt.toml"))
+}
+
+// copiedByPipx is copiedByUV for pipx, which also copies where it cannot make a link. An older pipx
+// used other homes, and a newer one keeps them.
+func copiedByPipx(exe string, fileExists func(string) bool, getenv func(string) string) bool {
+	user := getenv("USERPROFILE")
+	homes := []string{getenv("PIPX_HOME")}
+	if homes[0] == "" {
+		homes = []string{under(user, ".local", "pipx"), under(user, "pipx"), under(getenv("LOCALAPPDATA"), "pipx", "pipx")}
+	}
+	return inDirectory(exe, cmp.Or(getenv("PIPX_BIN_DIR"), under(user, ".local", "bin"))) &&
+		slices.ContainsFunc(homes, func(home string) bool {
+			return home != "" && fileExists(filepath.Join(home, "venvs", name, "pipx_metadata.json"))
+		})
+}
+
+// under joins the parts to a base from the environment, or returns "" without the base.
+func under(base string, parts ...string) string {
+	if base == "" {
+		return ""
+	}
+	return filepath.Join(append([]string{base}, parts...)...)
+}
+
+// inDirectory compares the directories themselves: Windows spells one path in several ways.
+func inDirectory(exe, directory string) bool {
+	if directory == "" {
+		return false
+	}
+	of, err := os.Stat(filepath.Dir(exe))
+	if err != nil {
+		return false
+	}
+	want, err := os.Stat(directory)
+	return err == nil && os.SameFile(of, want)
 }
 
 // runCheckUpdate implements the on-demand `vikunja-agent-mcp check-update [--json]` subcommand.
@@ -405,7 +460,7 @@ func runCheckUpdate(ctx context.Context, opts checkUpdateOptions) int {
 	if exists == nil {
 		exists = pathExists
 	}
-	installMethod, updateCommand := detectInstallMethod(exe, exists, latest)
+	installMethod, updateCommand := detectInstallMethod(exe, exists, os.Getenv, latest)
 
 	status, updateAvailable := resolveCheckStatus(current, latest)
 	result := checkUpdateResult{

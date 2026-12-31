@@ -215,9 +215,20 @@ Each token can also come from a file, such as a Docker or Kubernetes secret or a
 | Vikunja, an actor of the config file | `token_env` | `token_file` |
 | HTTP clients | `VIKUNJA_MCP_AUTH_TOKEN` | `VIKUNJA_MCP_AUTH_TOKEN_FILE` |
 
-The file holds only the token, at most 4 KiB; white space around it is ignored. On Windows, save it as UTF-8 without a byte order mark. In the config file, put a Windows path in single quotes, such as `token_file = 'C:\Users\alex\vikunja-token'`. A relative path starts at the working directory of the server, as for `VIKUNJA_MCP_CONFIG`. A named pipe without a writer holds the start until somebody writes to it. Give one source for each token: with a variable and a file, or with `token_env` and `token_file` in one actor, the server does not start.
+The file holds only the token, at most 4 KiB; white space around it is ignored. Save it as UTF-8, with or without a byte order mark; the server refuses UTF-16. In the config file, put a Windows path in single quotes, such as `token_file = 'C:\Users\alex\vikunja-token'`. A relative path starts at the working directory of the server, as for `VIKUNJA_MCP_CONFIG`. On Linux and macOS, the file can also be a named pipe; one without a writer holds the start until somebody writes to it. Give one source for each token: with a variable and a file, or with `token_env` and `token_file` in one actor, the server does not start.
 
-When a file cannot be read, is empty or is too large:
+On Windows, this PowerShell makes a new file that only your user can read, and asks for the token. It works the same in PowerShell 5.1 and 7:
+
+```powershell
+$file = "$HOME\vikunja-token"
+New-Item -ItemType File $file
+icacls $file /inheritance:r /grant:r "$(whoami):F"
+Set-Content $file (Read-Host "Token") -Encoding ascii
+```
+
+The token is visible while you paste it; PowerShell 7.1 or later hides it with `Read-Host -MaskInput`. An administrator can still get access to the file. When the server runs as another user, give that user the right to read the file too. In PowerShell 5.1, do not write the file with `>` or `Out-File` alone: they write UTF-16.
+
+When a file cannot be read, is empty, is too large or is not UTF-8:
 
 - For `VIKUNJA_MCP_AUTH_TOKEN_FILE`, the server does not start, so it never runs without the token that you configured.
 - For a Vikunja token, the server starts, logs an error that names the setting and the reason, and every call for that actor fails until you repair the file and restart the server. The other actors work.
