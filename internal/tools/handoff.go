@@ -201,8 +201,14 @@ func wholeSeconds(page []vikunja.Comment) []vikunja.Comment {
 	if len(page) == 0 {
 		return page
 	}
-	first := slices.MinFunc(page, byAge).Created
-	return slices.DeleteFunc(slices.Clone(page), func(one vikunja.Comment) bool { return one.Created == first })
+	first := second(slices.MinFunc(page, byAge))
+	return slices.DeleteFunc(slices.Clone(page), func(one vikunja.Comment) bool { return second(one) == first })
+}
+
+// second compares by time and not by text: one second can be written with another offset or a fraction.
+func second(of vikunja.Comment) int64 {
+	at, _ := time.Parse(time.RFC3339, of.Created)
+	return at.Unix()
 }
 
 // byAge orders comments by their time, as Vikunja does, and by id within one time. The id alone is not
