@@ -167,6 +167,46 @@ func TestArgumentsMatchTheSnapshot(t *testing.T) {
 	}
 }
 
+// A client that learned the older definitions still names the actor.
+func TestActorIsAcceptedWhenThereIsNothingToChoose(t *testing.T) {
+	two := map[string]config.Actor{"alex": {TokenEnv: "A"}, "sam": {TokenEnv: "B"}}
+	for _, one := range []struct {
+		name     string
+		actors   map[string]config.Actor
+		listed   bool
+		actor    any
+		contains string
+	}{
+		{"the only actor", map[string]config.Actor{"alex": {TokenEnv: "A"}}, false, "alex", `"actor":"alex"`},
+		{"null", map[string]config.Actor{"alex": {TokenEnv: "A"}}, false, nil, `"actor":"alex"`},
+		{"another actor", map[string]config.Actor{"alex": {TokenEnv: "A"}}, false, "sam", `unknown actor`},
+		{"one of two", two, true, "sam", `"actor":"sam"`},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			session := connected(t, one.actors, func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprint(w, `{"items":[],"page":1,"per_page":50,"total":0,"total_pages":0}`)
+			})
+			listed, err := session.ListTools(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tool := range listed.Tools {
+				schema, err := json.Marshal(tool.InputSchema)
+				if err != nil || strings.Contains(string(schema), `"actor"`) != one.listed {
+					t.Errorf("%s: got %s and %v, want actor listed: %t", tool.Name, schema, err, one.listed)
+				}
+			}
+			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_list_projects", Arguments: map[string]any{"actor": one.actor}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if content, err := json.Marshal(result.StructuredContent); err != nil || !strings.Contains(string(content), one.contains) {
+				t.Errorf("got %s and %v, want %s", content, err, one.contains)
+			}
+		})
+	}
+}
+
 func TestCallsThatAreRefused(t *testing.T) {
 	two := map[string]config.Actor{"first": {Username: "alex", TokenEnv: "A"}, "second": {Username: "sam", TokenEnv: "B"}}
 	for _, one := range []struct {
@@ -336,7 +376,7 @@ func startInstructions(t *testing.T, own string) string {
 }
 
 // Every request of a client can carry all definitions, so they have a recorded limit. Raise a
-// limit only with the reason in the pull request. The goal of 15,000 is for the default set; with
+// limit only with the reason in the pull request. The goal of 14,400 is for the default set; with
 // two actors, every definition also states actor as required.
 func TestDefinitionsStaySmall(t *testing.T) {
 	two := map[string]config.Actor{"alex": {TokenEnv: "A"}, "sam": {TokenEnv: "B"}}
@@ -345,9 +385,9 @@ func TestDefinitionsStaySmall(t *testing.T) {
 		admin  bool
 		limit  int
 	}{
-		"default":    {limit: 15_000},
+		"default":    {limit: 14_400},
 		"two actors": {actors: two, limit: 15_250},
-		"with admin": {admin: true, limit: 17_000},
+		"with admin": {admin: true, limit: 16_300},
 	} {
 		session := logged(t, one.actors, slog.DiscardHandler, http.NotFound,
 			func(s *config.Settings) { s.AdminTools = one.admin })
