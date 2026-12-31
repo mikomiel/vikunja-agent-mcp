@@ -2,7 +2,7 @@
 
 The server uses stdio unless you set `VIKUNJA_MCP_TRANSPORT=http`. Then it serves MCP at `/mcp`, by default on `127.0.0.1:8000`. `VIKUNJA_MCP_HOST` and `VIKUNJA_MCP_PORT` change the address. All [environment variables](configuration.md#environment-variables) are in Configuration.
 
-Use HTTP to run one shared server for several agents. Calls that write one description wait for each other inside one server process, and with stdio each client starts its own process.
+Use HTTP to run one shared server for several agents. Calls that write one description wait for each other inside one server process, and with stdio each client starts its own process. Subagents do not count as clients: they normally use the process of their session, see [Subagents](clients.md#subagents).
 
 ## Start the server
 
@@ -18,7 +18,7 @@ A client entry, here for Claude Code (`.mcp.json`):
 ```json
 {
   "mcpServers": {
-    "vikunja": {
+    "vikunja-ticket": {
       "type": "http",
       "url": "http://127.0.0.1:8000/mcp",
       "headers": { "Authorization": "Bearer ${VIKUNJA_MCP_AUTH_TOKEN}" }
