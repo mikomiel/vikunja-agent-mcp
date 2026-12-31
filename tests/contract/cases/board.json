@@ -113,6 +113,38 @@
       ]
     },
     {
+      "name": "the newest comments are read alone, oldest of them first",
+      "board": {"tasks": [{"title": "Work", "comments": ["<p>First</p>", "<p>Second</p>", "<p>Third</p>"]}]},
+      "steps": [
+        {"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1", "newest": 2}, "expect": {
+          "count": 2, "total": 3, "truncated": true, "partial": {"$absent": true},
+          "comments": {"$exact": [{"comment": "Second"}, {"comment": "Third"}]}
+        }},
+        {"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1", "newest": 5}, "expect": {
+          "count": 3, "total": 3, "truncated": false,
+          "comments": {"$exact": [{"comment": "First"}, {"comment": "Second"}, {"comment": "Third"}]}
+        }},
+        {"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1", "newest": 0}, "error": ["newest must be from 1 to 40"]},
+        {"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1", "newest": 41}, "error": ["newest must be from 1 to 40"]},
+        {"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1", "newest": 2, "page": 2}, "error": ["does not go with page and limit"]},
+        {"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1", "newest": 2, "limit": 1}, "error": ["does not go with page and limit"]}
+      ],
+      "after": "unchanged"
+    },
+    {
+      "name": "the newest comments are right when many have the same second",
+      "board": {"tasks": [{"title": "Work", "comments": ["<p>first</p>"]}]},
+      "faults": [{"method": "GET", "path": "/tasks/\\d+/comments", "times": 200, "unstable_ties": true}],
+      "steps": [
+        {"api": ["POST", "/tasks/${DEMO-1}/comments", {"comment": "<p>middle</p>"}], "times": 102},
+        {"api": ["POST", "/tasks/${DEMO-1}/comments", {"comment": "<p>last</p>"}]},
+        {"tool": "vikunja_list_comments", "args": {"task_id": "DEMO-1", "newest": 2}, "expect": {
+          "count": 2, "total": 104, "truncated": true, "partial": {"$absent": true}, "note": {"$absent": true},
+          "comments": {"$exact": [{"comment": "middle"}, {"comment": "last"}]}
+        }}
+      ]
+    },
+    {
       "name": "listing comments recovers ties across page borders",
       "board": {"tasks": [{"title": "Work", "comments": ["<p>first</p>"]}]},
       "faults": [{"method": "GET", "path": "/tasks/\\d+/comments", "times": 200, "unstable_ties": true}],
