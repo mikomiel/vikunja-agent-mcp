@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -30,6 +31,13 @@ var (
 	errOutputTooLarge = errors.New("command output exceeded size limit")
 	bearerPattern     = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+`)
 	vikunjaTokPattern = regexp.MustCompile(`\btk_[A-Za-z0-9._-]+`)
+	userinfoPattern   = regexp.MustCompile(`://[^/\s]+@`) // The user and password of a URL.
+)
+
+var (
+	proxyKeys = []string{"HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"}
+	// networkKeys is how podman and gh reach a registry behind a proxy, also one with its own certificate.
+	networkKeys = append([]string{"NO_PROXY", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR"}, proxyKeys...)
 )
 
 // CommandSpec describes a single subprocess invocation without a shell.
@@ -122,6 +130,29 @@ func NewRedactor() *Redactor {
 	return &Redactor{}
 }
 
+// redactorFor returns a Redactor that knows the passwords of the proxies in env, because podman and
+// gh get these variables and can name them in an error.
+func redactorFor(env func(string) (string, bool)) *Redactor {
+	redactor := NewRedactor()
+	for _, key := range proxyKeys {
+		value, _ := env(key)
+		_, rest, hasScheme := strings.Cut(value, "://")
+		if !hasScheme {
+			rest = value
+		}
+		at := strings.LastIndex(rest, "@")
+		if at < 0 {
+			continue
+		}
+		_, password, _ := strings.Cut(rest[:at], ":")
+		redactor.Add(password)
+		if decoded, err := url.PathUnescape(password); err == nil {
+			redactor.Add(decoded)
+		}
+	}
+	return redactor
+}
+
 // Add registers a secret value for redaction. Strings shorter than 4 bytes are
 // ignored so ordinary words, ports, and booleans are not mangled.
 func (r *Redactor) Add(value string) {
@@ -155,6 +186,7 @@ func (r *Redactor) String(text string) string {
 	}
 	out = bearerPattern.ReplaceAllString(out, "Bearer [REDACTED]")
 	out = vikunjaTokPattern.ReplaceAllString(out, "tk_[REDACTED]")
+	out = userinfoPattern.ReplaceAllString(out, "://[REDACTED]@")
 	return out
 }
 
@@ -201,14 +233,12 @@ func pickEnv(env func(string) (string, bool), keys []string, extra []string) []s
 }
 
 func podmanEnv(env func(string) (string, bool)) []string {
-	return pickEnv(env, []string{
+	return pickEnv(env, append([]string{
 		"PATH", "HOME", "TMPDIR",
 		"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR",
 		"DBUS_SESSION_BUS_ADDRESS",
 		"CONTAINERS_CONF", "CONTAINERS_STORAGE_CONF", "REGISTRY_AUTH_FILE",
-		"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
-		"https_proxy", "http_proxy", "no_proxy",
-	}, []string{"LC_ALL=C"})
+	}, networkKeys...), []string{"LC_ALL=C"})
 }
 
 func ghEnv(env func(string) (string, bool), redactor *Redactor) []string {
@@ -217,13 +247,11 @@ func ghEnv(env func(string) (string, bool), redactor *Redactor) []string {
 			redactor.Add(val)
 		}
 	}
-	return pickEnv(env, []string{
+	return pickEnv(env, append([]string{
 		"PATH", "HOME", "TMPDIR",
 		"XDG_CONFIG_HOME", "XDG_DATA_HOME",
 		"GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN",
-		"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
-		"https_proxy", "http_proxy", "no_proxy",
-	}, []string{"GH_HOST=github.com", "GH_NO_UPDATE_NOTIFIER=1", "NO_COLOR=1"})
+	}, networkKeys...), []string{"GH_HOST=github.com", "GH_NO_UPDATE_NOTIFIER=1", "NO_COLOR=1"})
 }
 
 func systemctlEnv(env func(string) (string, bool)) []string {
