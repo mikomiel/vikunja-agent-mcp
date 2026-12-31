@@ -9,11 +9,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strconv"
 	"strings"
 
 	"github.com/mikomiel/vikunja-agent-mcp/internal/config"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/tools"
-	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
 )
 
 func parseDoctorFlags(args []string) (actor string, jsonOut bool, helpText string, showHelp bool, err error) {
@@ -76,7 +76,7 @@ func runDoctor(ctx context.Context, args []string, environment config.Environmen
 	ctx, cancel := context.WithTimeout(ctx, cfg.settings.Deadline)
 	defer cancel()
 
-	client := vikunja.NewClient(cfg.settings.URL, cfg.settings.Timeout, cfg.roots)
+	client := cfg.client()
 	report, err := tools.RunDoctor(ctx, tools.Backend{
 		Settings: cfg.settings,
 		Policy:   cfg.policy,
@@ -140,6 +140,9 @@ func writeDoctorText(w io.Writer, report tools.DoctorReport) error {
 	if report.Server.Note != "" {
 		fprintClean(&b, "server note: %s\n", report.Server.Note)
 	}
+	if len(report.Headers) > 0 {
+		fprintClean(&b, "extra headers: %s (values not shown)\n", strings.Join(report.Headers, ", "))
+	}
 	fprintClean(&b, "mode: %s\n", report.Mode)
 	for _, warning := range report.Warnings {
 		fprintClean(&b, "warning: %s\n", warning)
@@ -151,8 +154,12 @@ func writeDoctorText(w io.Writer, report tools.DoctorReport) error {
 			fprintClean(&b, " (username=%s)", actor.Username)
 		}
 		b.WriteByte('\n')
-		fprintClean(&b, "  token: setting=%s source=%s present=%t valid=%t\n",
-			actor.TokenSetting, actor.TokenSource, actor.TokenPresent, actor.TokenValid)
+		valid := "unknown"
+		if actor.TokenValid != nil {
+			valid = strconv.FormatBool(*actor.TokenValid)
+		}
+		fprintClean(&b, "  token: setting=%s source=%s present=%t valid=%s\n",
+			actor.TokenSetting, actor.TokenSource, actor.TokenPresent, valid)
 
 		fprintClean(&b, "  account: kind=%s", actor.Account.Kind)
 		if actor.Account.ID != nil {

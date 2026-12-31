@@ -10,6 +10,8 @@ The server needs Vikunja 2.8.0 or later and is tested with 2.9.1. It reads envir
 | `VIKUNJA_CA_FILE` | none | PEM file with the certificate of a [private certificate authority](#private-certificate-authority) |
 | `VIKUNJA_TOKEN` | none | API token, when the server acts as one person |
 | `VIKUNJA_TOKEN_FILE` | none | [File with that token](#tokens-from-files), instead of `VIKUNJA_TOKEN` |
+| `VIKUNJA_HEADERS` | none | Headers for [an access proxy in front of Vikunja](#vikunja-behind-an-access-proxy), one `Name: value` on each line |
+| `VIKUNJA_HEADERS_FILE` | none | File with those headers, instead of `VIKUNJA_HEADERS` |
 | `VIKUNJA_USERNAME` | none | Vikunja username of that person |
 | `VIKUNJA_TZ` | `UTC` | Time zone for dates without one, such as `Europe/Berlin` |
 | `VIKUNJA_TIMEOUT` | `30` | Seconds without an answer from Vikunja before one request fails |
@@ -28,9 +30,9 @@ The server needs Vikunja 2.8.0 or later and is tested with 2.9.1. It reads envir
 
 `VIKUNJA_TIMEOUT` and `VIKUNJA_DEADLINE` take a number of seconds, such as `30` or `1.5`, or a time with its unit, such as `500ms`, `30s` or `2m`.
 
-A variable that is set but blank counts as not set, and so does the variable of a Vikunja token that holds only a `${...}` placeholder. The server does not start with a blank `VIKUNJA_CA_FILE`, `VIKUNJA_MCP_PINNED_PROJECT`, `VIKUNJA_MCP_PINNED_ACTOR`, `VIKUNJA_MCP_AUTH_TOKEN`, `VIKUNJA_MCP_ALLOWED_HOSTS` or `VIKUNJA_MCP_CONFIG`, so that a template without its value cannot switch off a limit or the rules of the board. The auth token may be blank next to `VIKUNJA_MCP_AUTH_TOKEN_FILE`, and the other way round.
+A variable that is set but blank counts as not set, and so does the variable of a Vikunja token that holds only a `${...}` placeholder. In `VIKUNJA_HEADERS`, such a placeholder stops the start, unless `VIKUNJA_HEADERS_FILE` is set. The server does not start with a blank `VIKUNJA_CA_FILE`, `VIKUNJA_MCP_PINNED_PROJECT`, `VIKUNJA_MCP_PINNED_ACTOR`, `VIKUNJA_MCP_AUTH_TOKEN`, `VIKUNJA_MCP_ALLOWED_HOSTS` or `VIKUNJA_MCP_CONFIG`, so that a template without its value cannot switch off a limit or the rules of the board. The auth token may be blank next to `VIKUNJA_MCP_AUTH_TOKEN_FILE`, and the other way round.
 
-The server reads its settings, the config file, the CA file and every token once, at the start. After a change, such as a new API token, restart it.
+The server reads its settings, the config file, the CA file, the headers and every token once, at the start. After a change, such as a new API token, restart it.
 
 A write that was already sent waits for its answer also after a cancel or after the deadline of the call, for up to `VIKUNJA_TIMEOUT` more; after a 401 the server makes one more request, to [test the token](#token-permissions), with its own `VIKUNJA_TIMEOUT`. If that time runs out too, the change can still land later and overwrite a newer one, so read the task before you try again.
 
@@ -61,7 +63,7 @@ A date without a time gets 09:00 in `VIKUNJA_TZ`, and so do `today` and `tomorro
 
 A task that repeats stays open after `vikunja_complete_task` and gets its next dates, so do not repeat a call that succeeded.
 
-The server connects to `VIKUNJA_URL` directly: it ignores proxy variables and does not follow redirects. If Vikunja answers only through a redirect, set the final address.
+The server connects to `VIKUNJA_URL` directly: it ignores proxy variables and does not follow redirects. If Vikunja answers only through a redirect, set the final address. The error names the scheme, host and path of the target. When that is a login page, see [Vikunja behind an access proxy](#vikunja-behind-an-access-proxy).
 
 ### Handoffs
 
@@ -204,6 +206,30 @@ When `enabled = true`:
 ## Private certificate authority
 
 When the certificate of Vikunja comes from an authority of your own, such as the local one of Caddy or mkcert, set `VIKUNJA_CA_FILE` to a PEM file with the certificate of that authority. The file can hold several certificates, at most 1 MiB. They count in addition to the authorities that the host trusts. The server does not start when the file cannot be read, is too large or holds no certificate. The check of certificates cannot be turned off.
+
+## Vikunja behind an access proxy
+
+A proxy such as Cloudflare Access asks for a login before a request reaches Vikunja. The server cannot fill in a login page. It can send headers that the proxy accepts instead. For Cloudflare Access:
+
+1. In the Cloudflare dashboard, create a [service token](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/). Copy the Client Secret: Cloudflare shows it only once. The token expires after the duration that you choose.
+2. Add a policy with the action **Service Auth** that includes this token to the Access application of Vikunja. With another action, Cloudflare still asks for a login.
+3. Write both headers into a file that only your user can read, for example after `chmod 600`:
+
+   ```text
+   # Cloudflare Access
+   CF-Access-Client-Id: <Client ID>
+   CF-Access-Client-Secret: <Client Secret>
+   ```
+
+4. Set `VIKUNJA_HEADERS_FILE` to the path of the file, restart the server and run [`doctor`](cli.md#doctor---actor-name---json).
+
+The API token of Vikunja is still needed. Two other ways need no headers: set `VIKUNJA_URL` to the internal address of Vikunja, or let requests to `/api/` pass the proxy without a login. Vikunja checks the API token itself. But then its API, with its own login, is open to everyone who can reach the proxy.
+
+The file is UTF-8 text with one `Name: value` on each line, at most 4 KiB. Blank lines and lines that start with `#` do not count. `VIKUNJA_HEADERS` takes the same lines. An env file of Docker or Podman cannot hold more than one line in a variable, so use the file there. Give only one of the two settings.
+
+The headers go with every request to `VIKUNJA_URL` and nowhere else. Their values are treated as secrets: errors and `doctor` show `[token]` in their place. A value with fewer than 4 characters is not hidden. `doctor` lists the names of the headers.
+
+The server does not start when the file cannot be read, or when a line has no colon, no valid name, no value, an unfilled `${...}` placeholder or a name that was there before. It also refuses the headers that it sets itself or that belong to HTTP: `Authorization`, `Host`, `Accept`, `Accept-Encoding`, `Content-Type`, `Content-Length`, `Content-Encoding`, `User-Agent`, `Connection`, `Expect`, `Keep-Alive`, `TE`, `Trailer`, `Transfer-Encoding`, `Upgrade` and every `Proxy-...`. The error names the line and never shows a value.
 
 ## Tokens from files
 
@@ -405,7 +431,7 @@ time=2026-01-02T03:04:05.000Z level=ERROR msg=call tool=vikunja_list_tasks actor
 | `requests` | How many requests to Vikunja the call had started when it ended, repeated ones among them. A search for duplicates that took too long can still send a few after that |
 | `bytes` | Size of the JSON that the client got. Long replies fill the context of the agent |
 | `args` | Names of the arguments that the call gave. An argument that the tool does not have is not named |
-| `reason` | Only with `http_401`: `token_invalid` (the token is wrong, expired or disabled), `permission_missing` (the token is valid but lacks a permission) or `unknown` (the test of the token failed too) |
+| `reason` | Only with `http_401`: `token_invalid` (the token is wrong, expired or disabled), `permission_missing` (the token is valid but lacks a permission) or `unknown` (the test of the token failed too, or a proxy in front of Vikunja may have sent the 401) |
 
 The line holds no value of an argument other than `actor`, and no title, description, comment, token or error text of Vikunja.
 
@@ -480,7 +506,7 @@ With `VIKUNJA_MCP_ADMIN_TOOLS` turned on, add to the first table:
 
 The server reads a task reference such as `DEMO-12` or `#21` with `projects`, `tasks_by_index`. Vikunja shows `#21` for a task of a project without an identifier. The server takes it with a pinned project, or when the account can see only one project, archived ones included. Otherwise, use the id. The permissions of a token are fixed when it is created: to add one, make a new token.
 
-Vikunja answers 401 for a missing permission as well as for a bad token. The server then checks the token and says which of the two it is, and names the missing permission. When that check fails too, it names both reasons. It does not send the refused request again: replace the token, then restart the server.
+Vikunja answers 401 for a missing permission as well as for a bad token. The server then checks the token and says which of the two it is, and names the missing permission. When that check fails too, it names both reasons. A 401 or 403 that is not in the form of a Vikunja error can come from [a proxy](#vikunja-behind-an-access-proxy), and the error says so. It does not send the refused request again: replace the token, then restart the server.
 
 ## CLI subcommands
 

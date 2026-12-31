@@ -45,12 +45,7 @@ func NewActors(table map[string]Actor, pinned string, getenv func(string) string
 		if name == "" {
 			name = "me"
 		}
-		path, err := tokenFile(func(variable string) string {
-			if variable == "VIKUNJA_TOKEN" && placeholder(getenv(variable)) {
-				return "" // It is no second source beside the file.
-			}
-			return getenv(variable)
-		}, "VIKUNJA_TOKEN", "VIKUNJA_TOKEN_FILE")
+		path, err := tokenFile(besideFile(getenv, "VIKUNJA_TOKEN"), "VIKUNJA_TOKEN", "VIKUNJA_TOKEN_FILE")
 		if err != nil {
 			return nil, err
 		}
@@ -126,8 +121,8 @@ func NewActors(table map[string]Actor, pinned string, getenv func(string) string
 }
 
 // placeholder reports whether a value is a ${NAME} that a client passed on as it is, because it had
-// nothing to put there. No API token looks like this. It can hold a default with a secret, so it is
-// never shown.
+// nothing to put there. No API token and no value of a header looks like this. It can hold a default
+// with a secret, so it is never shown.
 func placeholder(value string) bool {
 	value = strings.TrimSpace(value)
 	return strings.HasPrefix(value, "${") && strings.HasSuffix(value, "}")

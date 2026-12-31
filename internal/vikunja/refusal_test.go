@@ -23,7 +23,7 @@ func TestPauseOfARefusal(t *testing.T) {
 }
 
 func TestARefusalWithoutATokenStaysReadable(t *testing.T) {
-	if got := string(without(Token{}, []byte("not now"))); got != "not now" {
+	if got := string(without(nil, []byte("not now"))); got != "not now" {
 		t.Errorf("got %q", got)
 	}
 }

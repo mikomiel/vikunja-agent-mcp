@@ -185,6 +185,11 @@ type loadedConfig struct {
 	actors   *config.Actors
 }
 
+// client is the only way to a client for Vikunja, so that none lacks the headers.
+func (c loadedConfig) client() *vikunja.Client {
+	return vikunja.NewClient(c.settings.URL, c.settings.Timeout, c.roots, c.settings.Headers...)
+}
+
 func loadConfig(environment config.Environment) (loadedConfig, error) {
 	settings, err := config.Load(environment)
 	if err != nil {
@@ -226,7 +231,7 @@ func newServer(environment config.Environment, log *slog.Logger) (*service, conf
 	if warning := cfg.policy.LabelVocabularyWarning(cfg.settings); warning != "" {
 		log.Warn(warning)
 	}
-	client := vikunja.NewClient(cfg.settings.URL, cfg.settings.Timeout, cfg.roots)
+	client := cfg.client()
 	server, err := tools.NewServer(&mcp.Implementation{Name: name, Version: version()}, tools.Backend{
 		Settings: cfg.settings,
 		Policy:   cfg.policy,

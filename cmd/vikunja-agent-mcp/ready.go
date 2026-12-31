@@ -15,7 +15,6 @@ import (
 	"github.com/mikomiel/vikunja-agent-mcp/internal/board"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/config"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/tools"
-	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
 )
 
 type readyFlags struct {
@@ -115,7 +114,7 @@ func runReady(ctx context.Context, arguments []string, environment config.Enviro
 	ctx, cancel := context.WithTimeout(ctx, cfg.settings.Deadline)
 	defer cancel()
 
-	client := vikunja.NewClient(cfg.settings.URL, cfg.settings.Timeout, cfg.roots)
+	client := cfg.client()
 	session := &board.Session{
 		Call:     client.Call(token),
 		Settings: cfg.settings,
