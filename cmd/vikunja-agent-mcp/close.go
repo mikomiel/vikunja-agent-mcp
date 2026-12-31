@@ -18,7 +18,6 @@ import (
 	"github.com/mikomiel/vikunja-agent-mcp/internal/config"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/tools"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/values"
-	"github.com/mikomiel/vikunja-agent-mcp/internal/vikunja"
 )
 
 const maxCloseBodyBytes = 256 << 10
@@ -221,7 +220,7 @@ func runClose(ctx context.Context, args []string, environment config.Environment
 		return 2
 	}
 
-	client := vikunja.NewClient(cfg.settings.URL, cfg.settings.Timeout, cfg.roots)
+	client := cfg.client()
 	report, err := tools.CloseFromCI(ctx, tools.Backend{
 		Settings: cfg.settings,
 		Policy:   cfg.policy,

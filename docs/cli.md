@@ -10,7 +10,7 @@ Environment variables, the TOML board file, and account settings are documented 
 vikunja-agent-mcp check-config
 ```
 
-Validates the environment variables, `VIKUNJA_MCP_CONFIG` board file, `VIKUNJA_CA_FILE` PEM certificates, and every active token file that server startup loads (when `VIKUNJA_MCP_PINNED_ACTOR` is set, other actors' token files are skipped; when `[actors]` is configured, `VIKUNJA_TOKEN_FILE` is unused). It does not bind a port, start an MCP transport, or make any network calls, so it runs cleanly under `--read-only --cap-drop=ALL --network none`. Token values are never printed. When the token variable of an active actor is not set, or holds only a `${...}` placeholder that was not filled in, a warning goes to stderr and the exit code stays `0`, so a configuration can be checked without a secret. When `labels.allowed` lacks a label that the server attaches itself, a warning goes to stderr and the exit code stays `0` ([configuration](configuration.md#config-file)).
+Validates the environment variables, `VIKUNJA_MCP_CONFIG` board file, `VIKUNJA_CA_FILE` PEM certificates, `VIKUNJA_HEADERS` or `VIKUNJA_HEADERS_FILE`, and every active token file that server startup loads (when `VIKUNJA_MCP_PINNED_ACTOR` is set, other actors' token files are skipped; when `[actors]` is configured, `VIKUNJA_TOKEN_FILE` is unused). It does not bind a port, start an MCP transport, or make any network calls, so it runs cleanly under `--read-only --cap-drop=ALL --network none`. Token values and header values are never printed. When the token variable of an active actor is not set, or holds only a `${...}` placeholder that was not filled in, a warning goes to stderr and the exit code stays `0`, so a configuration can be checked without a secret. When `labels.allowed` lacks a label that the server attaches itself, a warning goes to stderr and the exit code stays `0` ([configuration](configuration.md#config-file)).
 
 | Exit code | Meaning |
 |---|---|
@@ -74,7 +74,7 @@ The body is read as Markdown in Go, without a shell. Only lines that a reader of
 
 ### Idempotency and closing rules
 
-- Tasks that are not visible to the CI account (`not_found`, `out_of_scope`, or HTTP `404`/`403` on task-read routes `GET /tasks/{id}` and `GET /projects/{id}/tasks/by-index/{index}`) and tasks that are already closed (`done: true`) report `not_visible` or `already_closed`, write nothing, and do not fail the command. HTTP `404`/`403` on project/view listing or write routes still fails with exit code `1`.
+- Tasks that are not visible to the CI account (`not_found`, `out_of_scope`, or HTTP `404`/`403` on task-read routes `GET /tasks/{id}` and `GET /projects/{id}/tasks/by-index/{index}`) and tasks that are already closed (`done: true`) report `not_visible` or `already_closed`, write nothing, and do not fail the command. HTTP `404`/`403` on project/view listing or write routes still fails with exit code `1`, and so does a `403` that is not in the form of a Vikunja error, because a proxy in front of Vikunja can have sent it.
 - Before writing, `close` reads the full comment history and fails closed if any page is incomplete or changes mid-read.
 - Existing `PR: owner/repo#N` entries (and `PR: <url>` entries matching the pull request URL syntax) are matched against plain text extracted from comment HTML with strict token boundaries so `PR: owner/repo#70` and `PR: owner/repo#7-extra` do not match `owner/repo#7`. Written `PR:` lines are appended as HTML after Markdown rendering so names such as `owner/_repo_#7` round-trip intact even after unclosed code fences or fallback rendering.
 - When the PR is already recorded in comments:
@@ -187,11 +187,11 @@ vikunja-agent-mcp doctor --actor NAME
 vikunja-agent-mcp doctor --json
 ```
 
-Runs read-only diagnostics against Vikunja using only HTTP `GET` requests. It never writes to Vikunja. With `--actor NAME`, only that actor is checked (failing with exit `2` if unknown or blocked by `VIKUNJA_MCP_PINNED_ACTOR`). With `--json`, stdout receives a single deterministic JSON line with top-level keys `ok`, `url`, `mode`, `server`, `actors`, and `not_checked`.
+Runs read-only diagnostics against Vikunja using only HTTP `GET` requests. It never writes to Vikunja. With `--actor NAME`, only that actor is checked (failing with exit `2` if unknown or blocked by `VIKUNJA_MCP_PINNED_ACTOR`). With `--json`, stdout receives a single deterministic JSON line with top-level keys `ok`, `url`, `mode`, `server`, `actors`, and `not_checked`, and `headers` with the names of the [headers for a proxy](configuration.md#vikunja-behind-an-access-proxy) when some are set.
 
 Checks performed:
 - Unauthenticated `GET /api/v1/info` reachability and minimum supported version (`2.8.0`). Non-semver builds (such as dev builds) emit an informational note rather than failing. An `http` address that is an IP address or a name with a dot, other than loopback, also gives a note and does not fail the check, because the API token then travels in clear text. Redirects, network errors, and timeouts mark the server unreachable and skip actor API calls (while still reporting missing or unreadable tokens). HTTP `4xx`/`5xx`, unreadable, or too-large `/api/v1/info` responses record a server error and still probe actor tokens for fuller diagnostics.
-- Per active actor: token presence and readability (`env` or `file`, including unusable token-file diagnostics per actor; a variable that holds only a `${...}` placeholder that was not filled in counts as missing), `GET /api/v2/token/test` validity, and permission comparison for the active mode (`read_only`, `standard`, or `admin`). In `standard` mode, `projects.create` is reported as optional when held and never flagged as missing; in `read_only` mode it is flagged as unnecessary.
+- Per active actor: token presence and readability (`env` or `file`, including unusable token-file diagnostics per actor; a variable that holds only a `${...}` placeholder that was not filled in counts as missing), `GET /api/v2/token/test` validity (`valid=unknown`, or `null` in JSON, when Vikunja gave no answer about the token, for example because a proxy refused the request), and permission comparison for the active mode (`read_only`, `standard`, or `admin`). In `standard` mode, `projects.create` is reported as optional when held and never flagged as missing; in `read_only` mode it is flagged as unnecessary.
 - Account identity via `GET /api/v2/user` (`bot`, `regular`, or `unknown`, with `id`, `username`, and `owner_id` for bots).
 - Visible projects via `GET /api/v2/projects` (reporting truncation counts when more than 1,000 projects exist without a pin), `VIKUNJA_MCP_PINNED_PROJECT` resolution, and configured board `project` resolution.
 
@@ -200,7 +200,7 @@ Not checked because verification would require writing to Vikunja (always listed
 - Bot label edit/delete ownership.
 - Write-time board rules such as `labels.allowed` and `lanes.severity_needs_bug`.
 
-Token values, email addresses, and `user.Name` are never decoded into the account summary or printed. Loaded token values are scrubbed to `[token]` in reported errors, notes, and problem messages. Without `--json`, a `?` stands for each character of a text that could control the terminal, such as an escape or a line break; the text output of `close` and the messages of `ready` on stderr do the same.
+Token values, email addresses, and `user.Name` are never decoded into the account summary or printed. Loaded token values and the values of headers for a proxy are scrubbed to `[token]` in reported errors, notes, and problem messages. Without `--json`, a `?` stands for each character of a text that could control the terminal, such as an escape or a line break; the text output of `close` and the messages of `ready` on stderr do the same.
 
 | Exit code | Meaning |
 |---|---|

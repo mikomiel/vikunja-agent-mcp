@@ -71,6 +71,7 @@ func accepting(t *testing.T, token string, refuse *atomic.Bool) string {
 		}
 		if refuse.Load() {
 			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, `{"code":11,"message":"invalid token"}`)
 			return
 		}
 		fmt.Fprint(w, `{"id":1,"username":"alex","items":[],"page":1,"per_page":50,"total":0,"total_pages":1}`)

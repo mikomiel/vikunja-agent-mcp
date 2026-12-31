@@ -30,6 +30,7 @@ const (
 	badDigest    = "sha256:" + badDigestHex
 	demoAuthTok  = "ci-demo-auth-token"
 	demoVikuTok  = "tk_ci-demo-vikunja-token"
+	demoHeader   = "X-Gate: ci-demo-gate-value"
 	demoGHTok    = "ci-demo-gh-token"
 )
 
@@ -567,13 +568,14 @@ func TestUpgradeRejections(t *testing.T) {
 						return updater.CommandResult{Stdout: containerInspectJSON(oldImageID, authFile, []string{
 							"VIKUNJA_MCP_AUTH_TOKEN_FILE=/run/secrets/vikunja_mcp_auth_token",
 							"VIKUNJA_TOKEN=" + demoVikuTok,
+							"VIKUNJA_HEADERS=" + demoHeader,
 						})}, nil
 					case "pull":
 						return updater.CommandResult{}, nil
 					case "run":
 						if tc.checkErr != nil {
 							return updater.CommandResult{
-								Stderr: []byte("check-config failed: bad " + demoVikuTok + " " + demoAuthTok),
+								Stderr: []byte("check-config failed: bad " + demoVikuTok + " " + demoAuthTok + " " + demoHeader),
 							}, tc.checkErr
 						}
 						return updater.CommandResult{}, nil
@@ -603,7 +605,7 @@ func TestUpgradeRejections(t *testing.T) {
 			if !strings.Contains(errText, tc.wantErrSub) {
 				t.Fatalf("err = %q, want substring %q", errText, tc.wantErrSub)
 			}
-			for _, secret := range []string{demoGHTok, demoAuthTok, demoVikuTok} {
+			for _, secret := range []string{demoGHTok, demoAuthTok, demoVikuTok, demoHeader} {
 				if strings.Contains(errText, secret) {
 					t.Fatalf("error leaked secret %q: %s", secret, errText)
 				}

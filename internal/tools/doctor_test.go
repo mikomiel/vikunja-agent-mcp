@@ -70,6 +70,9 @@ const (
 		`}}`
 )
 
+// said reports whether doctor knows about the token, and says want.
+func said(valid *bool, want bool) bool { return valid != nil && *valid == want }
+
 func newDoctorBackend(t *testing.T, handler http.HandlerFunc, table map[string]config.Actor, pinned string,
 	env map[string]string, tweak ...func(*config.Settings, *config.Policy),
 ) (tools.Backend, *httptest.Server) {
@@ -213,7 +216,7 @@ func TestRunDoctorModesAndAccounts(t *testing.T) {
 				t.Fatalf("expected 1 actor, got %d", len(report.Actors))
 			}
 			a := report.Actors[0]
-			if !a.TokenPresent || !a.TokenValid || a.Account.Kind != tc.wantKind {
+			if !a.TokenPresent || !said(a.TokenValid, true) || a.Account.Kind != tc.wantKind {
 				t.Errorf("unexpected actor: %+v", a)
 			}
 			if (a.Account.OwnerID == nil) != (tc.wantOwnerID == nil) ||
@@ -269,6 +272,31 @@ func TestRunDoctorPermissionsAndTokenFailures(t *testing.T) {
 		}
 	})
 
+	for name, answer := range map[string]struct {
+		status int
+		body   string
+	}{"proxy_401": {401, `{}`}, "proxy_403": {403, "<html>Forbidden"}, "login_page": {200, "<html>Sign in"}} {
+		t.Run(name+"_does_not_judge_the_token", func(t *testing.T) {
+			backend, _ := newDoctorBackend(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(answer.status)
+				fmt.Fprint(w, answer.body)
+			}, nil, "", map[string]string{"VIKUNJA_TOKEN": "tok-synthetic"})
+			report, err := tools.RunDoctor(t.Context(), backend, tools.DoctorOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := report.Actors[0]
+			if report.OK || a.TokenValid != nil || len(a.Problems) != 1 || strings.Contains(a.Problems[0], "is not valid") {
+				t.Errorf("unexpected report: %+v", report)
+			}
+			for _, text := range []string{report.Server.Error, a.Problems[0]} {
+				if !strings.Contains(text, "VIKUNJA_HEADERS_FILE") {
+					t.Errorf("no hint about a proxy: %q", text)
+				}
+			}
+		})
+	}
+
 	t.Run("invalid_token_401", func(t *testing.T) {
 		backend, _ := newDoctorBackend(t, func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
@@ -276,7 +304,7 @@ func TestRunDoctorPermissionsAndTokenFailures(t *testing.T) {
 				fmt.Fprint(w, `{"version":"2.9.0"}`)
 			case "/api/v2/token/test":
 				w.WriteHeader(http.StatusUnauthorized)
-				fmt.Fprint(w, `{"message":"invalid token"}`)
+				fmt.Fprint(w, `{"code":11,"message":"invalid token"}`)
 			default:
 				t.Errorf("unexpected request after invalid token: %s", r.URL.Path)
 				http.NotFound(w, r)
@@ -287,7 +315,7 @@ func TestRunDoctorPermissionsAndTokenFailures(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if report.OK || !report.Actors[0].TokenPresent || report.Actors[0].TokenValid || len(report.Actors[0].Problems) == 0 {
+		if report.OK || !report.Actors[0].TokenPresent || !said(report.Actors[0].TokenValid, false) || len(report.Actors[0].Problems) == 0 {
 			t.Errorf("unexpected report: %+v", report)
 		}
 	})
@@ -395,7 +423,7 @@ func TestRunDoctorPermissionsAndTokenFailures(t *testing.T) {
 		if alex.Name != "alex" || alex.TokenSource != "file" || alex.TokenSetting != "actors.alex.token_file" || alex.TokenPresent || len(alex.Problems) == 0 {
 			t.Errorf("unexpected alex: %+v", alex)
 		}
-		if sam.Name != "sam" || sam.TokenSource != "file" || !sam.TokenPresent || !sam.TokenValid || len(sam.Problems) != 0 {
+		if sam.Name != "sam" || sam.TokenSource != "file" || !sam.TokenPresent || !said(sam.TokenValid, true) || len(sam.Problems) != 0 {
 			t.Errorf("unexpected sam: %+v", sam)
 		}
 	})
@@ -544,7 +572,7 @@ func TestRunDoctorServerStates(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if report.OK || report.Server.Error == "" || tokenCalls.Load() != 1 || !report.Actors[0].TokenValid {
+			if report.OK || report.Server.Error == "" || tokenCalls.Load() != 1 || !said(report.Actors[0].TokenValid, true) {
 				t.Errorf("ok=%t server=%+v tokenCalls=%d actor=%+v", report.OK, report.Server, tokenCalls.Load(), report.Actors[0])
 			}
 		})

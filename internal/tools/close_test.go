@@ -485,7 +485,7 @@ func (b *closeFakeBoard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && strings.Contains(route, "/tasks/by-index/"):
 		if status := b.byIndexStatus[route]; status != 0 {
 			w.WriteHeader(status)
-			fmt.Fprint(w, `{"detail":"forbidden"}`)
+			fmt.Fprintf(w, `{"title":"Forbidden","status":%d,"code":1}`, status)
 			return
 		}
 		w.WriteHeader(http.StatusNotFound)
@@ -554,7 +554,7 @@ func (b *closeFakeBoard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		id, _ := strconv.ParseInt(path.Base(route), 10, 64)
 		if status := b.taskGetStatus[id]; status != 0 {
 			w.WriteHeader(status)
-			fmt.Fprint(w, `{"detail":"task read error"}`)
+			fmt.Fprintf(w, `{"title":"task read error","status":%d,"code":1}`, status)
 			return
 		}
 		task, ok := b.tasks[id]
@@ -1163,6 +1163,24 @@ func TestCloseFromCIVisibilityClassification(t *testing.T) {
 		srv.Close()
 		if err != nil || report.OK || report.Tasks[0].Status != "error" {
 			t.Fatalf("expected error on /projects 404, got report=%+v err=%v", report, err)
+		}
+	})
+
+	t.Run("a_403_of_a_proxy_fails_loudly", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "<html>Forbidden", http.StatusForbidden)
+		}))
+		t.Cleanup(srv.Close)
+		policy, err := config.LoadPolicy("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, err := tools.CloseFromCI(t.Context(), closeBackend(t, srv.URL, policy), tools.CloseOptions{
+			Tasks: []string{"21"},
+			PR:    "example/widget#7",
+		})
+		if err != nil || report.OK || !strings.Contains(report.Tasks[0].Error, "VIKUNJA_HEADERS_FILE") {
+			t.Fatalf("expected an error that names the proxy, got report=%+v err=%v", report, err)
 		}
 	})
 
