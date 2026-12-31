@@ -167,6 +167,7 @@ Tools that change or delete something still need your approval. Add a table for 
 }
 ```
 
+- This is the format of OpenCode 2. In version 1, the name of the server is directly under `mcp`, without `servers`.
 - OpenCode reads `{env:VIKUNJA_TOKEN}` in its background service. Set the variable before that service starts, or use `VIKUNJA_TOKEN_FILE` with a full path instead.
 - OpenCode ignores an entry in the `mcpServers` shape of other clients, without a message.
 
