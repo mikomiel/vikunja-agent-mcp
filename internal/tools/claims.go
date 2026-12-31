@@ -74,7 +74,7 @@ func readRecord(stored string) (made *claim, ref, ended string) {
 	shown := strings.Join(richtext.HeadedParagraphs(stored), "\n")
 	if parts := claimText.FindStringSubmatch(shown); parts != nil {
 		assigned, ok := parseIDs(parts[6])
-		if !ok {
+		if !ok || !fitsWorker(parts[1]) {
 			return nil, "", ""
 		}
 		return &claim{worker: parts[1], ref: parts[2], replaces: parts[5] + parts[8], continues: parts[7] != "",
