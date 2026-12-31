@@ -197,7 +197,7 @@ Not checked because verification would require writing to Vikunja (always listed
 - Bot label edit/delete ownership.
 - Write-time board rules such as `labels.allowed` and `lanes.severity_needs_bug`.
 
-Token values, email addresses, and `user.Name` are never decoded into the account summary or printed. Loaded token values are scrubbed to `[token]` in reported errors, notes, and problem messages.
+Token values, email addresses, and `user.Name` are never decoded into the account summary or printed. Loaded token values are scrubbed to `[token]` in reported errors, notes, and problem messages. Without `--json`, a `?` stands for each character of a text that could control the terminal, such as an escape or a line break; the text output of `close` and the messages of `ready` on stderr do the same.
 
 | Exit code | Meaning |
 |---|---|

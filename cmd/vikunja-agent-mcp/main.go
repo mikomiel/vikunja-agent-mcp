@@ -14,6 +14,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"syscall"
+	"unicode"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -96,6 +97,22 @@ func main() {
 		fmt.Fprintln(os.Stderr, name+":", err)
 		os.Exit(1)
 	}
+}
+
+// fprintClean is Fprintf for text of Vikunja on a terminal. In each string of args it puts "?" for a
+// character that can control the terminal, start a line of its own or turn the direction of the text.
+func fprintClean(w io.Writer, format string, args ...any) (int, error) {
+	for i, arg := range args {
+		if text, ok := arg.(string); ok {
+			args[i] = strings.Map(func(r rune) rune {
+				if unicode.IsControl(r) || unicode.In(r, unicode.Bidi_Control, unicode.Zl, unicode.Zp) {
+					return '?'
+				}
+				return r
+			}, text)
+		}
+	}
+	return fmt.Fprintf(w, format, args...)
 }
 
 // run answers --version, dispatches known subcommands, or else serves MCP until ctx or a signal

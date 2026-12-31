@@ -138,7 +138,7 @@ func runReady(ctx context.Context, arguments []string, environment config.Enviro
 		if werr := writeReadyJSON(stdout, result); werr != nil {
 			_, _ = fmt.Fprintf(stderr, "ready: write output: %v\n", werr)
 		}
-		_, _ = fmt.Fprintf(stderr, "ready: %v\n", err)
+		_, _ = fprintClean(stderr, "ready: %s\n", err.Error())
 		return 1
 	}
 	if werr := writeReadyJSON(stdout, result); werr != nil {
@@ -146,7 +146,7 @@ func runReady(ctx context.Context, arguments []string, environment config.Enviro
 		return 1
 	}
 	if !result.Complete {
-		_, _ = fmt.Fprintf(stderr, "ready: %s\n", result.Note)
+		_, _ = fprintClean(stderr, "ready: %s\n", result.Note)
 		return 1
 	}
 	return 0

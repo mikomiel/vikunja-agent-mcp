@@ -148,7 +148,7 @@ var infoRoute = Route{Method: http.MethodGet, Path: "/api/v1/info"}
 // After a failure that may pass, it asks once more, unless ctx ends before that.
 func (c *Client) Info(ctx context.Context) (ServerInfo, error) {
 	var info ServerInfo
-	err := c.getWithRetry(ctx, infoRoute, nil, func(ctx context.Context, route Route, query url.Values) ([]byte, error) {
+	err := c.getWithRetry(ctx, Token{}, infoRoute, nil, func(ctx context.Context, route Route, query url.Values) ([]byte, error) {
 		return c.do(ctx, "", Token{}, false, route, query, nil, nil)
 	}, &info)
 	if err != nil {
@@ -167,12 +167,12 @@ func (c *Client) Info(ctx context.Context) (ServerInfo, error) {
 // Get reads a route into out. Rich text comes as the HTML that Vikunja stores. After a failure that may
 // pass, it asks once more, unless the call ends before that.
 func (c *Call) Get(ctx context.Context, route Route, query url.Values, out any) error {
-	return c.client.getWithRetry(ctx, route, query, func(ctx context.Context, route Route, query url.Values) ([]byte, error) {
+	return c.client.getWithRetry(ctx, c.token, route, query, func(ctx context.Context, route Route, query url.Values) ([]byte, error) {
 		return c.request(ctx, route, query, nil)
 	}, out)
 }
 
-func (c *Client) getWithRetry(ctx context.Context, route Route, query url.Values,
+func (c *Client) getWithRetry(ctx context.Context, token Token, route Route, query url.Values,
 	fetch func(context.Context, Route, url.Values) ([]byte, error), out any,
 ) error {
 	content, err := fetch(ctx, route, query)
@@ -191,7 +191,7 @@ func (c *Client) getWithRetry(ctx context.Context, route Route, query url.Values
 	if err != nil {
 		return err
 	}
-	return decode(route, content, out)
+	return decode(token, route, content, out)
 }
 
 // Write sends body to a route, once. It reads the reply into out, unless out is nil.
@@ -210,7 +210,7 @@ func (c *Call) Write(ctx context.Context, route Route, body, out any) error {
 		out = new(jsontext.Value) // A page of a proxy is no answer of Vikunja.
 	}
 	if err == nil && out != nil {
-		err = decode(route, content, out)
+		err = decode(c.token, route, content, out)
 	}
 	failed, ok := errors.AsType[*Error](err)
 	switch {
@@ -224,8 +224,17 @@ func (c *Call) Write(ctx context.Context, route Route, body, out any) error {
 	return err
 }
 
-func decode(route Route, content []byte, out any) error {
+// decode reads the answer to a request with token into out.
+func decode(token Token, route Route, content []byte, out any) error {
 	if err := json.Unmarshal(content, out); err != nil {
+		// The error can quote the answer, also with escapes or cut off. When the answer repeats the token,
+		// or nothing can tell, the error comes from the answer without it.
+		clean := without(token, content)
+		if len(content) > 0 && clean == nil || bytes.Contains(clean, []byte(tokenMark)) {
+			if err = json.Unmarshal(clean, out); err == nil || clean == nil {
+				err = errors.New("it is not valid JSON")
+			}
+		}
 		message := fmt.Sprintf("Vikunja answered %s with something that this server cannot read: %v", route, err)
 		page := bytes.TrimSpace(bytes.TrimPrefix(content, []byte("\ufeff"))) // Without a byte order mark.
 		if bytes.HasPrefix(page, []byte("<")) {                              // A web page: no JSON starts so.
@@ -293,7 +302,7 @@ func (c *Client) do(ctx context.Context, prefix string, token Token, authenticat
 	}
 	response, err := c.http.Do(request)
 	if err != nil {
-		return nil, c.unreachable(ctx, route, err)
+		return nil, c.unreachable(ctx, token, route, err)
 	}
 	defer response.Body.Close() // Only read from: its error says nothing more than the read did.
 	if answered != nil {
@@ -316,14 +325,17 @@ func (c *Client) do(ctx context.Context, prefix string, token Token, authenticat
 	}
 	switch {
 	case err != nil:
-		return nil, c.unreachable(ctx, route, err)
+		return nil, c.unreachable(ctx, token, route, err)
 	case int64(len(content)) > limit:
 		return nil, &Error{Kind: TooLarge, Message: fmt.Sprintf("Vikunja answered %s with more than %d MiB", route, maxBody>>20)}
 	}
 	return content, nil
 }
 
-// without takes the token out of a refusal: a proxy can repeat the request in its error page. JSON can
+// tokenMark stands where an answer repeated the token.
+const tokenMark = "[token]"
+
+// without takes the token out of an answer: a proxy can repeat the request in its error page. JSON can
 // write any letter as an escape, so it is first written again without them. Of a text with escapes
 // that is no JSON, or not all of it, nothing is left.
 func without(token Token, content []byte) []byte {
@@ -336,7 +348,7 @@ func without(token Token, content []byte) []byte {
 	} else if bytes.ContainsRune(content, '\\') {
 		return nil
 	}
-	return bytes.ReplaceAll(content, []byte(token.Value), []byte("[token]"))
+	return bytes.ReplaceAll(content, []byte(token.Value), []byte(tokenMark))
 }
 
 func refusal(route Route, response *http.Response, content []byte) *Error {
@@ -365,11 +377,14 @@ func refusal(route Route, response *http.Response, content []byte) *Error {
 	return failed
 }
 
-func (c *Client) unreachable(ctx context.Context, route Route, err error) *Error {
+func (c *Client) unreachable(ctx context.Context, token Token, route Route, err error) *Error {
 	failed := &Error{Kind: Network}
 	reason := err.Error()
 	if wrapped, ok := errors.AsType[*url.Error](err); ok { // Its own text repeats the method and the address.
 		reason = wrapped.Err.Error()
+	}
+	if token.Value != "" { // The error can quote a broken header, and an answer can repeat the request.
+		reason = strings.ReplaceAll(reason, token.Value, tokenMark)
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		failed.Kind, reason = Timeout, "no answer in time"
@@ -394,7 +409,7 @@ func (c *Call) TokenPermissions(ctx context.Context) (map[string][]string, error
 	if err != nil {
 		return nil, err
 	}
-	return heldPermissions(content)
+	return heldPermissions(c.token, content)
 }
 
 // CheckToken asks Vikunja, with one request, whether it takes the token, whatever the permissions
@@ -407,18 +422,18 @@ func (c *Call) CheckToken(ctx context.Context) error {
 // heldPermissions reads the reply about a valid token. Only the key "permissions" shows that
 // Vikunja wrote it: a page of a proxy or the answer of another service at a wrong address is no
 // proof. The map under it can be empty or null.
-func heldPermissions(content []byte) (map[string][]string, error) {
+func heldPermissions(token Token, content []byte) (map[string][]string, error) {
 	var reply struct {
 		Permissions jsontext.Value `json:"permissions"`
 	}
-	if err := decode(testToken, content, &reply); err != nil {
+	if err := decode(token, testToken, content, &reply); err != nil {
 		return nil, err
 	}
 	if reply.Permissions == nil {
 		return nil, &Error{Kind: Unreadable, Message: fmt.Sprintf("Vikunja answered %s without the permissions of the token", testToken)}
 	}
 	var held map[string][]string
-	err := decode(testToken, reply.Permissions, &held)
+	err := decode(token, testToken, reply.Permissions, &held)
 	return held, err
 }
 
@@ -433,7 +448,7 @@ func (c *Call) explain(ctx context.Context, cause error, route Route, query url.
 	content, err := c.send(ctx, testToken, nil, nil)
 	var held map[string][]string
 	if err == nil {
-		held, err = heldPermissions(content)
+		held, err = heldPermissions(c.token, content)
 	}
 	switch {
 	case isUnauthorized(err):
