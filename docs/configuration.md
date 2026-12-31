@@ -30,7 +30,7 @@ The server needs Vikunja 2.8.0 or later and is tested with 2.9.1. It reads envir
 
 `VIKUNJA_TIMEOUT` and `VIKUNJA_DEADLINE` take a number of seconds, such as `30` or `1.5`, or a time with its unit, such as `500ms`, `30s` or `2m`.
 
-A variable that is set but blank counts as not set, and so does the variable of a Vikunja token that holds only a `${...}` placeholder. In `VIKUNJA_HEADERS`, such a placeholder stops the start, unless `VIKUNJA_HEADERS_FILE` is set. The server does not start with a blank `VIKUNJA_CA_FILE`, `VIKUNJA_MCP_PINNED_PROJECT`, `VIKUNJA_MCP_PINNED_ACTOR`, `VIKUNJA_MCP_AUTH_TOKEN`, `VIKUNJA_MCP_ALLOWED_HOSTS` or `VIKUNJA_MCP_CONFIG`, so that a template without its value cannot switch off a limit or the rules of the board. The auth token may be blank next to `VIKUNJA_MCP_AUTH_TOKEN_FILE`, and the other way round.
+A variable that is set but blank counts as not set, and so does the variable of a Vikunja token that holds only a `${...}` placeholder. The server does not start when `VIKUNJA_MCP_AUTH_TOKEN` holds only such a placeholder, unless `VIKUNJA_MCP_AUTH_TOKEN_FILE` gives the token. In `VIKUNJA_HEADERS`, such a placeholder stops the start, unless `VIKUNJA_HEADERS_FILE` is set. The server does not start with a blank `VIKUNJA_CA_FILE`, `VIKUNJA_MCP_PINNED_PROJECT`, `VIKUNJA_MCP_PINNED_ACTOR`, `VIKUNJA_MCP_AUTH_TOKEN`, `VIKUNJA_MCP_ALLOWED_HOSTS` or `VIKUNJA_MCP_CONFIG`, so that a template without its value cannot switch off a limit or the rules of the board. The auth token may be blank next to `VIKUNJA_MCP_AUTH_TOKEN_FILE`, and the other way round.
 
 The server reads its settings, the config file, the CA file, the headers and every token once, at the start. After a change, such as a new API token, restart it.
 

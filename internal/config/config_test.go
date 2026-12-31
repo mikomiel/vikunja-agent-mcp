@@ -102,6 +102,8 @@ func TestSettingsThatAreRefused(t *testing.T) {
 		{map[string]string{"VIKUNJA_MCP_PINNED_ACTOR": " "}, "VIKUNJA_MCP_PINNED_ACTOR is set but blank"},
 		{map[string]string{"VIKUNJA_MCP_CONFIG": " "}, "VIKUNJA_MCP_CONFIG is set but blank"},
 		{map[string]string{"VIKUNJA_MCP_AUTH_TOKEN": ""}, "VIKUNJA_MCP_AUTH_TOKEN is set but blank"},
+		{map[string]string{"VIKUNJA_MCP_TRANSPORT": "http", "VIKUNJA_MCP_AUTH_TOKEN": " ${AUTH_TOKEN:-hidden}\n"},
+			"VIKUNJA_MCP_AUTH_TOKEN holds a ${...} placeholder that was not filled in"},
 		{map[string]string{"VIKUNJA_MCP_AUTH_TOKEN_FILE": " "}, "VIKUNJA_MCP_AUTH_TOKEN_FILE is set but blank"},
 	} {
 		_, err := config.Load(from(one.environment))
