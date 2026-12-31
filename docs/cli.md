@@ -62,11 +62,13 @@ At least one task source (`--task`, `--from-body-env`, or `--from-body-file`) is
 
 ### Body parsing
 
-Body lines are parsed safely in Go without invoking a shell:
+The body is read as Markdown in Go, without a shell. Only lines that a reader of the rendered body sees can close a task:
 
-- Matches lines starting with optional leading whitespace, an optional `- ` or `* ` bullet, and one of `Closes`, `Close`, `Closed`, `Fixes`, `Fix`, or `Fixed` (case-insensitive, optional `:`), followed by one or more prefixed task references (`[A-Za-z][A-Za-z0-9]*-[0-9]{1,18}`) separated by commas, whitespace, or `and` (an optional trailing `.` at end of line is allowed).
+- Matches lines of a paragraph, a heading or an item of a bulleted list that start with one of `Closes`, `Close`, `Closed`, `Fixes`, `Fix`, or `Fixed` (case-insensitive, optional `:`), followed by one or more prefixed task references (`[A-Za-z][A-Za-z0-9]*-[0-9]{1,18}`) separated by commas, whitespace, or `and` (an optional trailing `.` at end of line is allowed).
 - Deduplicates references case-insensitively while preserving first-seen spelling and order.
-- Ignores fenced code blocks (```` ``` ```` and `~~~`, matched by fence character and length) and HTML comments (`<!-- ... -->`, including multiline comments).
+- Ignores code, HTML comments (after a `<!--` without an end, the whole rest of the body), quotations, footnotes, numbered lists, task list items (`- [ ]`), struck text, and what stands inside a link, bold or italic text, or an HTML element such as `<details>`. A line break counts in Markdown, but not between raw HTML tags. A tag without an end, such as `<b>` in a sentence, can hide the lines after it: put it in backticks, or name the task with `--task`.
+- Finds nothing in a body with more than 100 lists or quotations inside each other.
+- Refuses a body with more than 20 different references: `close` exits `2` before it calls Vikunja. Name the tasks with `--task` instead.
 - Rejects bare GitHub issue references such as `#12` and multi-hyphen identifiers such as `CVE-2026-1234` or `foo-bar-12`.
 
 ### Idempotency and closing rules
@@ -108,7 +110,7 @@ When `closing.review_lane` is configured, add:
 |---|---|
 | `0` | All referenced tasks succeeded (`closed`, `moved_to_review`, `already_closed`, `already_recorded`, or `not_visible`), no closing references were found, or `-h`/`--help` was requested |
 | `1` | One or more tasks failed (including `[closing]` refusals or API/comment-read errors), or writing stdout failed |
-| `2` | Invalid flags, unexpected arguments, missing `--pr` or task source, blank `--actor`, unset `--from-body-env` variable, unreadable or oversized `--from-body-file`, `VIKUNJA_MCP_READ_ONLY=true`, or invalid config/actor/token setup |
+| `2` | Invalid flags, unexpected arguments, missing `--pr` or task source, blank `--actor`, unset `--from-body-env` variable, unreadable or oversized `--from-body-file`, more than 20 references in the body, `VIKUNJA_MCP_READ_ONLY=true`, or invalid config/actor/token setup |
 
 With `--json`, stdout receives one deterministic JSON line with top-level keys `ok` (boolean), `pr` (normalized `owner/repo#N`), `tasks` (array of per-task outcomes with `ref`, `identifier`, `task_id`, `kind`, `status`, `changed`, `done`, `comment_id`, `message`, `note`, `error`), and optional `note`. Loaded token values are redacted as `[token]` from messages, notes, errors, and stderr diagnostics.
 
@@ -116,10 +118,10 @@ With `--json`, stdout receives one deterministic JSON line with top-level keys `
 
 Trigger on `push` to `main` (never `pull_request_target`) so untrusted fork pull requests cannot execute with the Vikunja token. Pass the PR reference and body strictly through environment variables or a temporary file—never interpolate `${{ ... }}` expressions directly inside `run:`.
 
-**In a public repository, a stranger can write the pull request body.** After a normal merge, `Closes DEMO-1` in that body closes DEMO-1. Read the body before you merge. The author can still edit it until the job has read it. Limit what the job can reach:
+**In a public repository, a stranger can write the pull request body.** After a normal merge, `Closes DEMO-1` in that body closes DEMO-1. Before you merge, read the source of the body and not only the rendered view: open it with **Edit**, or run `gh pr view 42 --json body --jq .body`. The author can still edit it until the job has read it. Limit what the job can reach:
 
 - Use a bot that sees only one project, and set `VIKUNJA_MCP_PINNED_PROJECT` to that project. A reference to a task in another project then reports `not_visible` and changes nothing. A task in that one project can still be closed.
-- To have a person confirm each task, set [`closing.review_lane`](configuration.md#closing-rules). The job then moves a task to that lane and does not close it.
+- Prefer [`closing.review_lane`](configuration.md#closing-rules) in a public repository, so that a person confirms each task. The job then moves a task to that lane and does not close it.
 
 ```yaml
 name: Close Vikunja tasks

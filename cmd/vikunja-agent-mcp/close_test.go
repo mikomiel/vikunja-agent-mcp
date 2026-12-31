@@ -380,6 +380,37 @@ func TestCloseSourcesOutputsAndIdempotency(t *testing.T) {
 	})
 }
 
+func TestCloseLimitsTheReferencesOfABody(t *testing.T) {
+	for _, tc := range []struct{ refs, code int }{{20, 0}, {21, 2}} {
+		var lines strings.Builder
+		for i := range tc.refs {
+			fmt.Fprintf(&lines, "Closes DEMO-%d, demo-%d\n", i+1, i+1)
+		}
+		file := write(t, "body.md", lines.String())
+		for _, source := range [][]string{{"--from-body-file", file}, {"--from-body-env", "PR_BODY"}} {
+			var hits atomic.Int64
+			fake := newCLICloseServer(&cliCloseTask{id: 1, index: 1, identifier: "DEMO-1"})
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				hits.Add(1)
+				fake.ServeHTTP(w, r)
+			}))
+			var stdout, stderr strings.Builder
+			code := runClose(t.Context(), append([]string{"--pr", "example/repo#14", "--task", "DEMO-99", "--json"}, source...), from(map[string]string{
+				"VIKUNJA_URL":   srv.URL,
+				"VIKUNJA_TOKEN": "ci-demo-token",
+				"PR_BODY":       lines.String(),
+			}), &stdout, &stderr)
+			srv.Close()
+			if code != tc.code {
+				t.Errorf("%d references, %s: got code %d, want %d (stdout=%q stderr=%q)", tc.refs, source[0], code, tc.code, stdout.String(), stderr.String())
+			}
+			if tc.code != 0 && (hits.Load() != 0 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "names 21 tasks to close, and the limit is 20")) {
+				t.Errorf("%s: %d calls, stdout=%q stderr=%q", source[0], hits.Load(), stdout.String(), stderr.String())
+			}
+		}
+	}
+}
+
 func TestCloseSubprocessExitCode(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()

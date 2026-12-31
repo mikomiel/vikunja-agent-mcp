@@ -126,7 +126,7 @@ func readCloseBodyFile(path string) (string, error) {
 
 // runClose implements `vikunja-agent-mcp close`.
 // Exit codes: 0 when all referenced tasks succeeded or --help; 1 on task/runtime/write errors;
-// 2 on invalid flags, args, unset --from-body-env variable, body file, read-only mode, or configuration/actor/token errors.
+// 2 on invalid flags, args, unset --from-body-env variable, body file, too many references in the body, read-only mode, or configuration/actor/token errors.
 func runClose(ctx context.Context, args []string, environment config.Environment, stdout, stderr io.Writer) int {
 	parsed, helpText, showHelp, err := parseCloseFlags(args)
 	if err != nil {
@@ -141,24 +141,27 @@ func runClose(ctx context.Context, args []string, environment config.Environment
 		return 0
 	}
 
-	tasks := make([]string, len(parsed.tasks))
-	copy(tasks, parsed.tasks)
+	var body string
 	if parsed.bodyEnvSet {
 		envName := strings.TrimSpace(parsed.fromBodyEnv)
-		body, set := environment(envName)
+		value, set := environment(envName)
 		if !set {
 			_, _ = fmt.Fprintf(stderr, "close: --from-body-env: %s is not set\n", envName)
 			return 2
 		}
-		tasks = append(tasks, tools.ParseClosingTaskRefs(body)...)
+		body = value
 	} else if parsed.bodyFileSet {
-		body, err := readCloseBodyFile(parsed.fromBodyFile)
-		if err != nil {
+		if body, err = readCloseBodyFile(parsed.fromBodyFile); err != nil {
 			_, _ = fmt.Fprintf(stderr, "close: %v\n", err)
 			return 2
 		}
-		tasks = append(tasks, tools.ParseClosingTaskRefs(body)...)
 	}
+	refs := tools.ParseClosingTaskRefs(body)
+	if len(refs) > tools.MaxClosingRefs {
+		_, _ = fmt.Fprintf(stderr, "close: the pull request body names %d tasks to close, and the limit is %d; nothing changed. Name them with --task instead\n", len(refs), tools.MaxClosingRefs)
+		return 2
+	}
+	tasks := append([]string(parsed.tasks), refs...)
 
 	cfg, err := loadConfig(environment)
 	if err != nil {
