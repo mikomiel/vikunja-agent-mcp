@@ -213,6 +213,7 @@ Set `VIKUNJA_MCP_READ_ONLY=true` to expose only the board-reading tools to a rev
 - [Claude Code plugin](docs/claude-code-plugin.md) and [container image](docs/container.md)
 - [CLI subcommands](docs/cli.md): `doctor`, `check-config`, `check-update`, `ready`, and `close` for CI
 - [HTTP transport](docs/http.md): one shared server, health and readiness
+- [Reverse proxies and tunnels](docs/reverse-proxy.md): proxy examples, health checks, Cloudflare Tunnel, Tailscale and WireGuard
 - [Changelog](CHANGELOG.md)
 
 ## Security

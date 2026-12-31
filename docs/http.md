@@ -48,52 +48,7 @@ export VIKUNJA_MCP_ALLOWED_HOSTS=mcp.example.com
 
 Several names have commas between them. Each one is a host name without a scheme, a port or a path. A request can name it with any port and in any case. There are no wildcards. The server does not start with this variable and without `VIKUNJA_MCP_AUTH_TOKEN` or `VIKUNJA_MCP_AUTH_TOKEN_FILE`. The clients then use `https://mcp.example.com/mcp`.
 
-Caddy forwards the `Host` header and gets a certificate itself:
-
-```caddyfile
-mcp.example.com {
-	reverse_proxy 127.0.0.1:8000
-}
-```
-
-Nginx sends the address of the server as `Host` unless you set the header:
-
-```nginx
-server {
-    listen 443 ssl;
-    server_name mcp.example.com;
-    ssl_certificate /path/to/cert.pem;
-    ssl_certificate_key /path/to/key.pem;
-    client_max_body_size 4m; # What the server takes. The default is 1m.
-
-    location / {
-        proxy_pass http://127.0.0.1:8000;
-        proxy_set_header Host $host;
-    }
-}
-```
-
-It needs no `proxy_buffering off`: the server turns buffering off for its streams with the header `X-Accel-Buffering: no`.
-
-Traefik forwards the `Host` header. In a file of its file provider, with the names of your entry point and certificate resolver:
-
-```yaml
-http:
-  routers:
-    vikunja-mcp:
-      rule: "Host(`mcp.example.com`)"
-      entryPoints: ["websecure"]
-      service: vikunja-mcp
-      tls:
-        certResolver: "letsencrypt"
-  services:
-    vikunja-mcp:
-      loadBalancer:
-        servers:
-          - url: "http://127.0.0.1:8000"
-```
-
-These examples also forward `/healthz`, which needs no token.
+[Reverse proxies and tunnels](reverse-proxy.md) has examples for Caddy, Nginx, Traefik, HAProxy and Apache. It also covers several names, a path prefix, health checks, timeouts, Cloudflare Tunnel, Tailscale and WireGuard.
 
 ## Health and readiness
 
@@ -107,4 +62,4 @@ The HTTP transport has two routes for a monitor:
 - Use `/healthz` to decide on a restart. A failed `/readyz` is a reason for an alert, not for a restart: a restart does not renew a token or bring Vikunja back.
 - `/readyz` asks Vikunja once for each token, waits at most 10 seconds and keeps the answer for 30 seconds, so frequent probes add no load. A change can take that long to show.
 - The body of a failed `/readyz` is only the code, such as `token` (an actor has no token), `http_401`, `network` or `timeout`. The [log](configuration.md#log) names the setting of the token.
-- The rule about the `Host` header above applies to both routes. A probe of `http://127.0.0.1:8000/healthz` or `http://localhost:8000/healthz` passes it.
+- The rule about the `Host` header above applies to both routes. A probe of `http://127.0.0.1:8000/healthz` or `http://localhost:8000/healthz` passes it. A check that sends another address may need [a `Host` header](reverse-proxy.md#health-checks).
