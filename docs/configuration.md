@@ -310,8 +310,8 @@ A call that assigns people takes a username, or the name or `display_name` of an
 
 Errors, arguments and lists:
 
-- When a change stops part way, the error names the `failed_step` and what exists, such as `task_id`, `project_id` or `comment_id`. `failed_step` is `read` when the change was made and only reading it back failed.
-- An unknown argument is refused with `invalid_argument` before anything is written. An empty `project`, `parent`, `lane` or `duplicate_of` counts as left out.
+- When a change stops part way, the error names what exists, such as `task_id`, `project_id` or `comment_id`, and in most tools the `failed_step`. `failed_step` is `read` when the change was made and only reading it back failed. `vikunja_manage_labels` names the labels that are done instead, in `attached`, `detached` or `deleted`.
+- An unknown argument is refused with `invalid_argument` before anything is written. An empty `project`, `parent`, `lane` or `duplicate_of` counts as left out where the tool does not need it. `vikunja_move_task` needs `lane`.
 - Names in one text are split at commas and line breaks, never at spaces: `docs urgent` is one label. `<item>` elements split it only when no other words stand around them.
 - A list refuses a `page` or `limit` below 1. A page has at most 50 rows, which is also the default.
 - `priority` takes `0` to `5`, `unset`, `low`, `medium`, `high`, `urgent`, `now` or the name of a severity.
@@ -319,6 +319,7 @@ Errors, arguments and lists:
 Projects, lanes and labels:
 
 - `project` in a call takes an id, identifier or title, or else a part of one title; `vikunja_share_project` and `create_project_if_missing` need the whole name. A name that fits two projects is refused as `ambiguous`.
+- When two teams have one name, in any case of letters, a call that gives this team access or changes its members is refused as `ambiguous`, with the ids of the teams, and writes nothing. `create` of `vikunja_manage_team` makes a team also when others have that name.
 - An archived project is read by its id and takes no new task. Its name is refused, so `create_project_if_missing` does not make a second one. `vikunja_list_projects` shows it with `include_archived`, but not under `VIKUNJA_MCP_PINNED_PROJECT`.
 - A pin by title or identifier is looked up in each call, so a new project that takes the name counts without a restart. Pin the id to keep one project.
 - A task identifier such as `MY-APP-1` or `3D-1` can be written in any case. A task that moved to another project is still found by its old identifier.
