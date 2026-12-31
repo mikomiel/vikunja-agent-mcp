@@ -165,6 +165,34 @@ func TestRefusedRequestsAreLogged(t *testing.T) {
 	})
 }
 
+// The rest of a body that arrives after the connection is closed can cost the client its answer.
+func TestARefusalReadsTheBody(t *testing.T) {
+	handler := httpHandler(&service{}, config.Settings{AuthToken: "synthetic-client"}, slog.New(slog.DiscardHandler))
+	for name, one := range map[string]struct {
+		header, value string
+		size          int
+		status, left  int
+	}{
+		"no token":         {"", "", 1000, http.StatusUnauthorized, 0},
+		"a foreign origin": {"Origin", "https://evil.example", 1000, http.StatusForbidden, 0},
+		"a large body":     {"", "", maxUnreadBytes + 1000, http.StatusUnauthorized, 1000},
+		"a body not sent":  {"Expect", "100-continue", 1000, http.StatusUnauthorized, 1000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			body := strings.NewReader(strings.Repeat("x", one.size))
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, mcpPath, body)
+			if one.header != "" {
+				request.Header.Set(one.header, one.value)
+			}
+			answer := httptest.NewRecorder()
+			handler.ServeHTTP(answer, request)
+			if answer.Code != one.status || body.Len() != one.left {
+				t.Errorf("got %d with %d bytes left, want %d with %d", answer.Code, body.Len(), one.status, one.left)
+			}
+		})
+	}
+}
+
 // reached is a listener on an address that others can reach, whatever its name in the settings was.
 type reached struct{ net.Listener }
 

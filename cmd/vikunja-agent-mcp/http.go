@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 const (
 	mcpPath           = "/mcp"
 	maxRequestBytes   = 4 << 20
+	maxUnreadBytes    = 256 << 10 // As much as net/http reads itself to keep a connection open.
 	readHeaderTimeout = 10 * time.Second
 	readTimeout       = 30 * time.Second
 	writeMargin       = 30 * time.Second // For the answer of a tool call that took as long as it can.
@@ -116,7 +118,20 @@ func httpHandler(server *service, settings config.Settings, log *slog.Logger) ht
 		}
 		handler.ServeHTTP(w, r)
 	})
-	return onlyKnownHosts(settings, log, http.NewCrossOriginProtection().Handler(open))
+	return readRest(onlyKnownHosts(settings, log, http.NewCrossOriginProtection().Handler(open)))
+}
+
+// readRest reads what a refusal left of the body. A client that asks to close the connection gets a
+// reset for body bytes that arrive after the close, and on Windows a reset can discard the answer.
+// The short answer of a refusal is sent only when this returns. A client that waits for
+// "100 Continue" has sent no body, and a read would ask for it.
+func readRest(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r)
+		if r.Header.Get("Expect") == "" {
+			_, _ = io.CopyN(io.Discard, r.Body, maxUnreadBytes) // An error leaves the answer as it is.
+		}
+	})
 }
 
 // onlyKnownHosts gives nothing to a page that a browser was led to by DNS rebinding: a request that
