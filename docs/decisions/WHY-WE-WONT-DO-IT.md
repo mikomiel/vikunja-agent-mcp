@@ -23,8 +23,8 @@ maintainer decides. An entry is never rewritten; a new entry supersedes it.
 - **Why:** A change that timed out can still arrive, and sending it again can make a
   duplicate.
 - **Rejected:** not recorded
-- **Evidence:** [configuration](../configuration.md), [migration
-  notes](../migration-notes.md), pull request #53.
+- **Evidence:** [configuration](../configuration.md), note 7 of the
+  [migration notes](https://github.com/mikomiel/vikunja-agent-mcp/blob/8f7bd585a3801cfd941bd9b76521223b71bfa0ad/docs/migration-notes.md), pull request #53.
 - **Revisit when:** not recorded
 
 ## WONT-003: No classifier for duplicate detection
@@ -36,7 +36,9 @@ maintainer decides. An entry is never rewritten; a new entry supersedes it.
   describe the same defect.
 - **Rejected:** A classifier with probability and similarity scores, as in the replaced
   server.
-- **Evidence:** [migration notes](../migration-notes.md), [README.md](../../README.md).
+- **Evidence:** note 16 of the
+  [migration notes](https://github.com/mikomiel/vikunja-agent-mcp/blob/8f7bd585a3801cfd941bd9b76521223b71bfa0ad/docs/migration-notes.md),
+  [README.md](../../README.md).
 - **Revisit when:** not recorded
 
 ## WONT-004: Closing rules are not a security boundary
