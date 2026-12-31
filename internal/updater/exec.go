@@ -234,7 +234,7 @@ func systemctlEnv(env func(string) (string, bool)) []string {
 
 func isSensitiveEnvKey(key string) bool {
 	upper := strings.ToUpper(key)
-	for _, marker := range []string{"TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "API_KEY", "AUTH"} {
+	for _, marker := range []string{"TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "API_KEY", "AUTH", "HEADERS"} {
 		if strings.Contains(upper, marker) && !strings.HasSuffix(upper, "_FILE") {
 			return true
 		}

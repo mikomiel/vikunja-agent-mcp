@@ -28,6 +28,7 @@ type DoctorOptions struct {
 type DoctorReport struct {
 	OK         bool          `json:"ok"`
 	URL        string        `json:"url"`
+	Headers    []string      `json:"headers,omitempty"` // The names of VIKUNJA_HEADERS, never a value.
 	Mode       string        `json:"mode"`
 	Server     DoctorServer  `json:"server"`
 	Actors     []DoctorActor `json:"actors"`
@@ -51,7 +52,7 @@ type DoctorActor struct {
 	TokenSetting           string          `json:"token_setting,omitempty"`
 	TokenSource            string          `json:"token_source"`
 	TokenPresent           bool            `json:"token_present"`
-	TokenValid             bool            `json:"token_valid"`
+	TokenValid             *bool           `json:"token_valid"` // Null when Vikunja did not say.
 	Account                DoctorAccount   `json:"account"`
 	MissingPermissions     []string        `json:"missing_permissions"`
 	UnnecessaryPermissions []string        `json:"unnecessary_permissions"`
@@ -116,6 +117,10 @@ func RunDoctor(ctx context.Context, backend Backend, opts DoctorOptions) (Doctor
 			"bot label edit/delete ownership (cannot be verified without writing to Vikunja)",
 			"write-time board rules such as labels.allowed and lanes.severity_needs_bug (cannot be verified without writing to Vikunja)",
 		},
+	}
+
+	for _, header := range backend.Settings.Headers {
+		report.Headers = append(report.Headers, header.Name)
 	}
 
 	skipActorAPI := checkDoctorServer(ctx, backend.Client, &report.Server, scrub)
@@ -226,6 +231,7 @@ func checkDoctorActor(ctx context.Context, backend Backend, actor config.Actor, 
 		Name:                   actor.Name,
 		Username:               actor.Username,
 		TokenSource:            source,
+		TokenValid:             new(false),
 		Account:                DoctorAccount{Kind: "unknown"},
 		MissingPermissions:     []string{},
 		UnnecessaryPermissions: []string{},
@@ -250,6 +256,7 @@ func checkDoctorActor(ctx context.Context, backend Backend, actor config.Actor, 
 	}
 	da.TokenPresent = true
 	da.TokenSetting = token.Name
+	da.TokenValid = nil
 
 	if skipActorAPI {
 		return da
@@ -258,10 +265,13 @@ func checkDoctorActor(ctx context.Context, backend Backend, actor config.Actor, 
 	call := backend.Client.Call(token)
 	held, err := call.TokenPermissions(ctx)
 	if err != nil {
+		if failed, ok := errors.AsType[*vikunja.Error](err); ok && failed.Reason == vikunja.TokenInvalid {
+			da.TokenValid = new(false)
+		}
 		da.Problems = append(da.Problems, scrub(err.Error()))
 		return da
 	}
-	da.TokenValid = true
+	da.TokenValid = new(true)
 
 	da.MissingPermissions, da.UnnecessaryPermissions, da.OptionalPermissions = vikunja.DiffPermissions(
 		held, backend.Settings.ReadOnlyTools, backend.Settings.AdminTools,

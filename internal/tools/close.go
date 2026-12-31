@@ -275,6 +275,11 @@ func tokenScrubber(actors *config.Actors, settings config.Settings) func(string)
 		}
 	}
 	add(settings.AuthToken)
+	for _, header := range settings.Headers {
+		for _, form := range header.Forms() {
+			add(form)
+		}
+	}
 	slices.SortFunc(values, func(a, b string) int {
 		return cmp.Or(cmp.Compare(len(b), len(a)), cmp.Compare(a, b))
 	})
@@ -292,13 +297,13 @@ func closeConfigErr(scrub func(string) string, err error) error {
 
 // isTaskNotVisible reports whether err proves the referenced task is not visible to this account.
 // HTTP 404/403 only counts on task-read routes so misconfigured base URLs (e.g., /projects 404)
-// and write refusals still fail loudly.
+// and write refusals still fail loudly. So does a 403 that a proxy in front of Vikunja can have sent.
 func isTaskNotVisible(err error) bool {
 	if code := codeOf(err); code == board.NotFound || code == board.OutOfScope {
 		return true
 	}
 	failed, ok := errors.AsType[*vikunja.Error](err)
-	if !ok || (failed.Status != http.StatusNotFound && failed.Status != http.StatusForbidden) {
+	if !ok || failed.Foreign || (failed.Status != http.StatusNotFound && failed.Status != http.StatusForbidden) {
 		return false
 	}
 	return failed.Route.Method == http.MethodGet &&
