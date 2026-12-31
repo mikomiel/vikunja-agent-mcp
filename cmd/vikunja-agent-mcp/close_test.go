@@ -411,6 +411,16 @@ func TestCloseLimitsTheReferencesOfABody(t *testing.T) {
 	}
 }
 
+func TestCloseRefusesABodyThatIsNestedTooDeeply(t *testing.T) {
+	var stdout, stderr strings.Builder
+	code := runClose(t.Context(), []string{"--pr", "example/repo#14", "--from-body-env", "PR_BODY"}, from(map[string]string{
+		"PR_BODY": "Closes DEMO-1\n\n" + strings.Repeat("- ", 101) + "a\n",
+	}), &stdout, &stderr)
+	if code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "nothing changed. Name the tasks with --task") {
+		t.Errorf("code %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+}
+
 func TestCloseSubprocessExitCode(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()

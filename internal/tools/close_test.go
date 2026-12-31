@@ -213,9 +213,9 @@ func TestParseClosingTaskRefs(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := tools.ParseClosingTaskRefs(tc.body)
-			if !slices.Equal(got, tc.want) {
-				t.Fatalf("got %v, want %v", got, tc.want)
+			got, err := tools.ParseClosingTaskRefs(tc.body)
+			if err != nil || !slices.Equal(got, tc.want) {
+				t.Fatalf("got %v (%v), want %v", got, err, tc.want)
 			}
 		})
 	}
@@ -250,16 +250,23 @@ func TestParseClosingTaskRefsTakesOnlyShownLines(t *testing.T) {
 		{"numbered_list", "1. a\n   Closes DEMO-1\n2. Closes DEMO-3\n\nCloses DEMO-2", []string{"DEMO-2"}},
 		{"headings", "# Closes DEMO-1\n\nCloses DEMO-2\n---\na", []string{"DEMO-1", "DEMO-2"}},
 		{"items", "- a\n\n  Closes DEMO-1\n  * Closes DEMO-2", []string{"DEMO-1", "DEMO-2"}},
-		{"table_row", "a | b\n--|--\nCloses DEMO-1 | c", []string{"DEMO-1"}},
+		{"table_row", "Closes DEMO-2 | b\n--|--\nCloses DEMO-1 | c", []string{"DEMO-2", "DEMO-1"}},
 		{"many_levels", deep(100), []string{"DEMO-1"}},
-		{"too_many_levels", deep(101), nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := tools.ParseClosingTaskRefs(tc.body); !slices.Equal(got, tc.want) {
-				t.Errorf("got %v, want %v", got, tc.want)
+			if got, err := tools.ParseClosingTaskRefs(tc.body); err != nil || !slices.Equal(got, tc.want) {
+				t.Errorf("got %v (%v), want %v", got, err, tc.want)
 			}
 		})
+	}
+	for name, body := range map[string]string{
+		"lists":         deep(101),
+		"html_elements": strings.Repeat("<ul><li>", 300) + "\n\nCloses DEMO-1\n",
+	} {
+		if got, err := tools.ParseClosingTaskRefs(body); err == nil || got != nil {
+			t.Errorf("%s: got %v (%v), want an error", name, got, err)
+		}
 	}
 }
 
@@ -277,7 +284,7 @@ func FuzzParseClosingTaskRefs(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, body string) {
-		refs := tools.ParseClosingTaskRefs(body)
+		refs, _ := tools.ParseClosingTaskRefs(body)
 		seen := make(map[string]bool, len(refs))
 		for _, ref := range refs {
 			if !validClosingRefRe.MatchString(ref) {
@@ -290,8 +297,8 @@ func FuzzParseClosingTaskRefs(f *testing.F) {
 			seen[key] = true
 		}
 		if len(refs) > 0 {
-			again := tools.ParseClosingTaskRefs("Closes " + strings.Join(refs, ", "))
-			if !slices.Equal(again, refs) {
+			again, err := tools.ParseClosingTaskRefs("Closes " + strings.Join(refs, ", "))
+			if err != nil || !slices.Equal(again, refs) {
 				t.Fatalf("round-trip mismatch: got %v, want %v", again, refs)
 			}
 		}

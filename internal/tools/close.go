@@ -94,28 +94,35 @@ var (
 // ParseClosingTaskRefs extracts deduplicated prefixed Vikunja task references (such as DEMO-12)
 // from the closing lines that a reader of a pull request body sees. It ignores bare issue numbers
 // such as #12, and multi-hyphen identifiers such as CVE-2026-1234 or foo-bar-12.
-func ParseClosingTaskRefs(body string) []string {
+// The error is for a body that is nested too deeply to read.
+func ParseClosingTaskRefs(body string) ([]string, error) {
+	text, err := shownText(body)
+	if err != nil {
+		return nil, err
+	}
 	var refs []string
-	for line := range strings.SplitSeq(shownText(body), "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		refs = append(refs, parseClosingLine(line)...)
 	}
-	return dedupeTaskRefs(refs)
+	return dedupeTaskRefs(refs), nil
 }
 
+var errDeepBody = errors.New("the pull request body has too many lists, quotations or HTML elements inside each other")
+
 // shownText is the plain text of the paragraphs, headings and bulleted items of a body, one line for
-// each that a reader sees. It is empty for a body that is nested too deeply to read.
-func shownText(body string) string {
+// each that a reader sees. A forge breaks a line at each line end of a pull request body.
+func shownText(body string) (string, error) {
 	src := []byte(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(body))
 	if deepLine.Match(src) {
-		return ""
+		return "", errDeepBody
 	}
 	var page bytes.Buffer
 	if err := bodyHTML.Render(&page, src, bodyParser.Parse(src)); err != nil {
-		return ""
+		return "", err
 	}
 	nodes, err := html.ParseFragment(&page, &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body})
 	if err != nil {
-		return ""
+		return "", errDeepBody // html has no other error for a text in memory
 	}
 	var b strings.Builder
 	for _, n := range nodes {
@@ -123,7 +130,7 @@ func shownText(body string) string {
 	}
 	// A comment without an end is text, but its author did not mean to show the rest.
 	shown, _, _ := strings.Cut(b.String(), "<!--")
-	return shown
+	return shown, nil
 }
 
 func writeShown(b *strings.Builder, n *html.Node) {

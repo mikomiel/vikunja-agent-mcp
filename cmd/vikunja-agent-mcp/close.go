@@ -126,7 +126,7 @@ func readCloseBodyFile(path string) (string, error) {
 
 // runClose implements `vikunja-agent-mcp close`.
 // Exit codes: 0 when all referenced tasks succeeded or --help; 1 on task/runtime/write errors;
-// 2 on invalid flags, args, unset --from-body-env variable, body file, too many references in the body, read-only mode, or configuration/actor/token errors.
+// 2 on invalid flags, args, unset --from-body-env variable, body file, a body with too many references or levels, read-only mode, or configuration/actor/token errors.
 func runClose(ctx context.Context, args []string, environment config.Environment, stdout, stderr io.Writer) int {
 	parsed, helpText, showHelp, err := parseCloseFlags(args)
 	if err != nil {
@@ -156,7 +156,11 @@ func runClose(ctx context.Context, args []string, environment config.Environment
 			return 2
 		}
 	}
-	refs := tools.ParseClosingTaskRefs(body)
+	refs, err := tools.ParseClosingTaskRefs(body)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "close: %v; nothing changed. Name the tasks with --task instead\n", err)
+		return 2
+	}
 	if len(refs) > tools.MaxClosingRefs {
 		_, _ = fmt.Fprintf(stderr, "close: the pull request body names %d tasks to close, and the limit is %d; nothing changed. Name them with --task instead\n", len(refs), tools.MaxClosingRefs)
 		return 2
