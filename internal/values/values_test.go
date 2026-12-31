@@ -167,6 +167,20 @@ func TestSummerTimeEdges(t *testing.T) {
 	}
 }
 
+// The error names short forms, so each of them has to be read.
+func TestTheErrorOfADateNamesWhatIsRead(t *testing.T) {
+	_, err := values.ParseDateTime("someday", time.Time{}, time.UTC)
+	want := `cannot read date "someday": use ISO-8601, e.g. 2026-08-01 or 2026-08-01T09:00:00+02:00, today, tomorrow or +3d`
+	if err == nil || err.Error() != want {
+		t.Errorf("got %v, want %q", err, want)
+	}
+	for _, text := range []string{"today", "tomorrow", "+3d"} {
+		if _, err := values.DueBeforeBound(text, time.Time{}, time.UTC); err != nil {
+			t.Errorf("%s: %v", text, err)
+		}
+	}
+}
+
 // A title in plain ASCII has a shorter way to its key. The accent sends the same text the long way.
 func TestFoldLabelOfASCII(t *testing.T) {
 	for char := range rune(utf8.RuneSelf) {

@@ -64,7 +64,7 @@ docker run -d --name vikunja-agent-mcp --read-only --cap-drop=ALL \
   ghcr.io/mikomiel/vikunja-agent-mcp:latest
 ```
 
-`-p 127.0.0.1:8000:8000` keeps the port on this machine. The server speaks plain HTTP, so put a proxy with TLS in front of it before others can reach it. See [HTTP transport](http.md) for the client entry, the security rules and the health routes.
+`-p 127.0.0.1:8000:8000` keeps the port on this machine. The server speaks plain HTTP, so put a proxy with TLS in front of it before others can reach it. See [HTTP transport](http.md) for the client entry, the security rules and the health routes, and [Traefik with Docker labels](reverse-proxy.md#traefik-with-docker-labels) for a proxy on the same container network.
 
 ## Check where an image comes from
 
