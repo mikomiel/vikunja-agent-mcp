@@ -949,6 +949,8 @@ func TestCheckUpdateFailures(t *testing.T) {
 	})
 }
 
+func noEnvironment(string) string { return "" }
+
 func TestDetectInstallMethod(t *testing.T) {
 	noFiles := func(string) bool { return false }
 	has := func(target string) func(string) bool {
@@ -1078,12 +1080,68 @@ func TestDetectInstallMethod(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			method, cmd := detectInstallMethod(tc.exe, tc.fileExists, "1.2.3")
+			method, cmd := detectInstallMethod(tc.exe, tc.fileExists, noEnvironment, "1.2.3")
 			if method != tc.wantMethod {
 				t.Errorf("method=%q, want %q", method, tc.wantMethod)
 			}
 			if !strings.Contains(cmd, tc.wantHint) {
 				t.Errorf("command=%q missing %q", cmd, tc.wantHint)
+			}
+		})
+	}
+}
+
+// On Windows, uv and pipx copy the program out of the tool environment. In env, "~" is the home.
+func TestDetectInstallMethodOfACopy(t *testing.T) {
+	const (
+		bin       = ".local/bin"
+		uvTool    = "AppData/Roaming/uv/data/tools/vikunja-agent-mcp/uv-receipt.toml"
+		pipxTool  = "AppData/Local/pipx/pipx/venvs/vikunja-agent-mcp/pipx_metadata.json"
+		both      = uvUpgradeCommand + ", or " + pipxUpgradeCommand
+		otherTool = "AppData/Roaming/uv/data/tools/ruff/uv-receipt.toml"
+	)
+	for name, one := range map[string]struct {
+		bin          string
+		files        []string
+		env          map[string]string
+		method, hint string
+	}{
+		"uv":                       {bin, []string{uvTool}, nil, "uv_tool", uvUpgradeCommand},
+		"uv, its own directories":  {"programs", []string{"tools/vikunja-agent-mcp/uv-receipt.toml"}, map[string]string{"UV_TOOL_DIR": "~/tools", "UV_TOOL_BIN_DIR": "~/programs"}, "uv_tool", uvUpgradeCommand},
+		"uv, XDG_BIN_HOME":         {"programs", []string{uvTool}, map[string]string{"XDG_BIN_HOME": "~/programs"}, "uv_tool", uvUpgradeCommand},
+		"uv, XDG_DATA_HOME":        {"xdg/bin", []string{uvTool, "xdg/data/file"}, map[string]string{"XDG_DATA_HOME": "~/xdg/data"}, "uv_tool", uvUpgradeCommand},
+		"pipx":                     {bin, []string{pipxTool}, nil, "pipx", pipxUpgradeCommand},
+		"pipx, older home":         {bin, []string{"pipx/venvs/vikunja-agent-mcp/pipx_metadata.json"}, nil, "pipx", pipxUpgradeCommand},
+		"pipx, oldest home":        {bin, []string{".local/pipx/venvs/vikunja-agent-mcp/pipx_metadata.json"}, nil, "pipx", pipxUpgradeCommand},
+		"pipx, its own home":       {"programs", []string{"own/venvs/vikunja-agent-mcp/pipx_metadata.json"}, map[string]string{"PIPX_HOME": "~/own", "PIPX_BIN_DIR": "~/programs"}, "pipx", pipxUpgradeCommand},
+		"uv and pipx":              {bin, []string{uvTool, pipxTool}, nil, "standalone", both},
+		"no tool environment":      {bin, nil, nil, "standalone", "go install"},
+		"uv has another tool":      {bin, []string{otherTool}, nil, "standalone", "go install"},
+		"the program is elsewhere": {"downloads", []string{uvTool, pipxTool, bin + "/file"}, nil, "standalone", "go install"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			exe := filepath.Join(home, one.bin, "vikunja-agent-mcp.exe")
+			for _, file := range append(one.files, filepath.Join(one.bin, "vikunja-agent-mcp.exe")) {
+				path := filepath.Join(home, file)
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			env := map[string]string{
+				"USERPROFILE": home, "APPDATA": filepath.Join(home, "AppData/Roaming"), "LOCALAPPDATA": filepath.Join(home, "AppData/Local"),
+			}
+			for key, value := range one.env {
+				env[key] = strings.Replace(value, "~", home, 1)
+			}
+			// Without the marker files, so that the test also runs in a container.
+			exists := func(path string) bool { return strings.HasPrefix(path, home) && pathExists(path) }
+			method, hint := detectInstallMethod(exe, exists, func(key string) string { return env[key] }, "1.2.3")
+			if method != one.method || !strings.Contains(hint, one.hint) {
+				t.Errorf("got %q and %q, want %q and %q", method, hint, one.method, one.hint)
 			}
 		})
 	}

@@ -55,7 +55,9 @@ func holding(t *testing.T, content string) string {
 func TestATokenComesFromAFile(t *testing.T) {
 	longest := strings.Repeat("s", 4096)
 	for setting, take := range takers {
-		for content, want := range map[string]string{" synthetic-token\r\n": "synthetic-token", longest: longest} {
+		for content, want := range map[string]string{
+			" synthetic-token\r\n": "synthetic-token", "\ufeffsynthetic-token\r\n": "synthetic-token", longest: longest,
+		} {
 			if got, err := take(map[string]string{}, holding(t, content)); err != nil || got != want {
 				t.Errorf("%s: got %d bytes and %v, want %d", setting, len(got), err, len(want))
 			}
@@ -73,8 +75,18 @@ func faults(t *testing.T) map[string]struct{ path, reason string } {
 		"the token as path": {"synthetic-token", "cannot read the file"},
 		"an empty file":     {holding(t, ""), "is empty"},
 		"only white space":  {holding(t, " \n\t\n"), "is empty"},
+		"only a mark":       {holding(t, "\ufeff"), "is empty"},
+		"UTF-16 LE":         {holding(t, "\xff\xfe"+wide("synthetic-token")), "save it as UTF-8"},
+		"UTF-16 BE":         {holding(t, "\xfe\xff\x00"+wide("synthetic-token")), "save it as UTF-8"},
+		"UTF-16, no mark":   {holding(t, wide("synthetic-token")), "save it as UTF-8"},
+		"another encoding":  {holding(t, "synthetic-\xe9"), "save it as UTF-8"},
 		"a large file":      {holding(t, strings.Repeat("synthetic-", 410)), "larger than 4096 bytes"},
 	}
+}
+
+// wide is ASCII text in UTF-16, low byte first.
+func wide(text string) string {
+	return strings.Join(strings.Split(text, ""), "\x00") + "\x00"
 }
 
 func shows(err error, path string) bool {
