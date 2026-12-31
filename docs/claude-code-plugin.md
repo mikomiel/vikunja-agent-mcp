@@ -13,7 +13,7 @@ claude plugin install vikunja-agent-mcp@vikunja-agent-mcp
 
 ## Configure
 
-Start `claude` and run:
+Without these settings the plugin adds no server, and `claude mcp list` does not say why. Start `claude` and run:
 
 ```text
 /plugin configure vikunja-agent-mcp@vikunja-agent-mcp
