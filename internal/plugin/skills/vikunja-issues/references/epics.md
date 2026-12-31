@@ -37,10 +37,11 @@ A part is good when somebody who reads only that part can finish it:
 ## Take it over
 
 1. Read the goal with `vikunja_get_task`, and its comments with `vikunja_list_comments`. `subtask_progress` shows how many parts are closed.
-2. List the parts with `vikunja_list_tasks`: the goal as `parent`, and `include_done` set to true. Then list them again with `ready_only` set to true: `skipped_blocked` says why the other open ones have to wait.
-3. Read each open part in full, also its last handoff. Tasks and comments say what somebody believed when they wrote. Check what your next step rests on at its source: whether the change is merged, whether the test passes.
-4. Where the board is behind, correct it: close a part that is done, with the evidence, and say in a comment what else you found.
-5. Take a ready part, first one that others wait for, as [Pick up work](working.md#pick-up-work) says. A part in progress belongs to somebody until you know that the work has stopped.
+2. List the parts with `vikunja_list_tasks`: the goal as `parent`, and `include_done` set to true. Read all pages. Only this list has every part, also those in other projects, and `blocked_by` names the open tasks that a part waits for.
+3. List them again with `ready_only` set to true, all pages: `skipped_blocked` says why an open part has to wait. This list has only the parts in the project of the goal. Whether a part in another project is ready, you see on the part itself.
+4. Read each open part in full, also its last handoff. Tasks and comments say what somebody believed when they wrote. Check what your next step rests on at its source: whether the change is merged, whether the test passes.
+5. Where the board is behind, correct it: close a part that is done, with the evidence, and say in a comment what else you found.
+6. Take a ready part, first one that others wait for, as [Pick up work](working.md#pick-up-work) says. A part in progress belongs to somebody until you know that the work has stopped.
 
 What a person allowed the one before you is not allowed to you. Ask again when a step needs it.
 
