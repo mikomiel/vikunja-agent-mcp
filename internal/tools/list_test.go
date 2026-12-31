@@ -690,8 +690,8 @@ func TestListCommentsCompact(t *testing.T) {
 			if _, exists := c1["truncated"]; exists {
 				t.Errorf("full comment 1 should not carry truncated")
 			}
-			if c1["updated"] == nil {
-				t.Errorf("full comment 1 should keep updated even when equal to created")
+			if _, exists := c1["updated"]; exists || c2["updated"] == nil {
+				t.Errorf("only an edited comment should state updated: %s", raw)
 			}
 			if a1["name"] != "Alex Doe" || a2["name"] != "sam" {
 				t.Errorf("full author names changed: %#v %#v", a1, a2)
