@@ -260,9 +260,8 @@ func (s *Session) Project(ctx context.Context, ref args.Ref) (vikunja.Project, e
 	if err != nil {
 		return none, err
 	}
-	found := match(ref, projects, strings.ToLower, func(one vikunja.Project) (int64, []string) {
-		return one.ID, []string{one.Title, one.Identifier}
-	})
+	names := func(one vikunja.Project) (int64, []string) { return one.ID, []string{one.Title, one.Identifier} }
+	found := match(ref, projects, strings.ToLower, names)
 	pinned := s.Settings.PinnedProject != ""
 	exact := named(found, string(ref))
 	// A project titled 42 does not hide the archived project with the id 42, which only the list may show.
@@ -277,6 +276,15 @@ func (s *Session) Project(ctx context.Context, ref args.Ref) (vikunja.Project, e
 		archived := named(all, string(ref))
 		if isID && len(archived) == 1 && archived[0].ID == id {
 			return archived[0], nil
+		}
+		// This list has the open projects too, so another call can have made the project after the first list.
+		if len(exact) == 0 && slices.ContainsFunc(archived, func(one vikunja.Project) bool { return !one.IsArchived }) {
+			s.projects = nil
+			if projects, err = s.Projects(ctx); err != nil {
+				return none, err
+			}
+			found = match(ref, projects, strings.ToLower, names)
+			exact = named(found, string(ref))
 		}
 		if len(archived) > 0 && len(exact) == 0 {
 			return none, Fail(Refused, "the project %q is archived: %s. Unarchive it, or read it by its id", ref, listed(archived))
