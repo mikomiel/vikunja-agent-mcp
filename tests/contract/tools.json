@@ -392,6 +392,7 @@
         "task_id": {"types": ["integer", "string"], "required": true},
         "page": {"types": ["integer"], "default": 1},
         "limit": {"types": ["integer"], "default": 50},
+        "newest": {"types": ["integer", "null"], "default": null},
         "compact": {"types": ["boolean"], "default": false}
       },
       "result": {

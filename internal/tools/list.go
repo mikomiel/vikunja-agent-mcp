@@ -113,7 +113,7 @@ func runListTasks(ctx context.Context, s *board.Session, in listTasksArgs) (list
 	}
 	found, err := vikunja.ReadPage[vikunja.Task](ctx, s.Call, route, query, page, limit)
 	if err != nil {
-		return none, orFewer(err, limit)
+		return none, orFewer(err, "limit", limit)
 	}
 	result := listTasksResult{Meta: found.Meta, Filter: query.Get("filter"), Tasks: []listedTask{}}
 	left := []skipped{}
@@ -320,6 +320,7 @@ type listCommentsArgs struct {
 	TaskID  args.Ref  `json:"task_id" arg:"required"`
 	Page    args.Int  `json:"page"`
 	Limit   args.Int  `json:"limit"`
+	Newest  *args.Int `json:"newest"`
 	Compact args.Bool `json:"compact"`
 }
 
@@ -350,7 +351,7 @@ type author struct {
 
 var listComments = tool[listCommentsArgs, listCommentsResult]{
 	name:        "vikunja_list_comments",
-	description: `List task comments, oldest first. compact=true trims.`,
+	description: `List task comments, oldest first. newest=5: the last 5. compact=true trims.`,
 	readOnly:    true,
 	defaults:    listCommentsArgs{Page: 1, Limit: vikunja.PerPage},
 	run: func(ctx context.Context, s *board.Session, in listCommentsArgs) (listCommentsResult, error) {
@@ -359,13 +360,21 @@ var listComments = tool[listCommentsArgs, listCommentsResult]{
 		if err != nil {
 			return none, err
 		}
+		if in.Newest != nil {
+			if err := checkNewest(int(*in.Newest), page, limit); err != nil {
+				return none, err
+			}
+		}
 		task, err := s.Task(ctx, in.TaskID)
 		if err != nil {
 			return none, err
 		}
+		if in.Newest != nil {
+			return newestComments(ctx, s, task, int(*in.Newest), bool(in.Compact))
+		}
 		found, err := vikunja.ReadPage[vikunja.Comment](ctx, s.Call, vikunja.ListComments.With(task.ID), nil, page, limit)
 		if err != nil {
-			return none, orFewer(err, limit)
+			return none, orFewer(err, "limit", limit)
 		}
 		rows, meta, partial, note := found.Rows, found.Meta, false, ""
 		tooManyNote := func(total int) string {
@@ -414,27 +423,76 @@ var listComments = tool[listCommentsArgs, listCommentsResult]{
 				meta = vikunja.Meta{Page: page, PerPage: pageSize, Total: got.total, TotalPages: pages, Truncated: page < pages}
 			}
 		}
-		result := listCommentsResult{
-			TaskID:   task.ID,
-			Count:    len(rows),
-			Meta:     meta,
-			Partial:  partial,
-			Note:     note,
-			Comments: []comment{},
+		return listed(task, rows, meta, partial, note, bool(in.Compact)), nil
+	},
+}
+
+func listed(task vikunja.Task, rows []vikunja.Comment, meta vikunja.Meta, partial bool, note string, compact bool) listCommentsResult {
+	result := listCommentsResult{
+		TaskID:   task.ID,
+		Count:    len(rows),
+		Meta:     meta,
+		Partial:  partial,
+		Note:     note,
+		Comments: []comment{},
+	}
+	if !compact {
+		ref := refTo(task)
+		result.Task = &ref
+	}
+	for _, one := range rows {
+		if compact {
+			result.Comments = append(result.Comments, compactComment(one))
+		} else {
+			result.Comments = append(result.Comments, showComment(one))
 		}
-		if !in.Compact {
-			ref := refTo(task)
-			result.Task = &ref
-		}
-		for _, one := range rows {
-			if in.Compact {
-				result.Comments = append(result.Comments, compactComment(one))
+	}
+	return result
+}
+
+// spareComments are read with the newest ones, so that comments of one second at the end of the page
+// seldom make a read of all comments necessary.
+const spareComments = 10
+
+func checkNewest(count, page, limit int) error {
+	if most := vikunja.PerPage - spareComments; count < 1 || count > most {
+		return fmt.Errorf("newest must be from 1 to %d: read more comments with page and limit", most)
+	}
+	if page != 1 || limit != vikunja.PerPage {
+		return errors.New("newest does not go with page and limit: leave them out")
+	}
+	return nil
+}
+
+// newestComments reads the last comments of a task, in most cases with one request.
+func newestComments(ctx context.Context, s *board.Session, task vikunja.Task, count int, compact bool) (listCommentsResult, error) {
+	found, err := vikunja.ReadPage[vikunja.Comment](ctx, s.Call, vikunja.ListComments.With(task.ID),
+		url.Values{"order_by": {"desc"}}, 1, count+spareComments)
+	if err != nil {
+		return listCommentsResult{}, orFewer(err, "newest", count)
+	}
+	rows, total, partial, note := found.Rows, found.Total, false, ""
+	if len(rows) < total {
+		if sure := wholeSeconds(rows); len(sure) >= count {
+			rows = sure
+		} else {
+			// Too many comments of one second, or a server that gives fewer rows.
+			all, err := readCommentsForList(ctx, s, task.ID)
+			if err != nil {
+				return listCommentsResult{}, err
+			}
+			if all.partial {
+				partial, note = true, "Vikunja gives comments of the same second in no fixed order, so one of the newest can be missing"
 			} else {
-				result.Comments = append(result.Comments, showComment(one))
+				rows, total = all.rows, all.total
 			}
 		}
-		return result, nil
-	},
+	}
+	slices.SortFunc(rows, byAge)
+	rows = rows[max(0, len(rows)-count):]
+	pages := (total + count - 1) / count
+	meta := vikunja.Meta{Page: 1, PerPage: count, Total: total, TotalPages: pages, Truncated: total > len(rows)}
+	return listed(task, rows, meta, partial, note, compact), nil
 }
 
 func showComment(from vikunja.Comment) comment {
@@ -466,9 +524,9 @@ func limits(page, limit args.Int) (int, int, error) {
 }
 
 // orFewer says what helps when a page of this many rows is too large.
-func orFewer(err error, limit int) error {
+func orFewer(err error, argument string, limit int) error {
 	if failed, ok := errors.AsType[*vikunja.Error](err); ok && failed.Kind == vikunja.TooLarge && limit > 1 {
-		return fmt.Errorf("%w. Try again with a smaller limit than %d", err, limit)
+		return fmt.Errorf("%w. Try again with a smaller %s than %d", err, argument, limit)
 	}
 	return err
 }
