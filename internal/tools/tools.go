@@ -156,7 +156,8 @@ type output[R any] struct {
 }
 
 func add[A, R any](server *mcp.Server, backend Backend, tool tool[A, R]) error {
-	var described any = input[A]{Own: tool.defaults}
+	// With nobody to choose, actor is accepted and not described: it would only cost room.
+	var described any = tool.defaults
 	if backend.Actors.Ambiguous() {
 		described = inputForActors[A]{Own: tool.defaults}
 	}
