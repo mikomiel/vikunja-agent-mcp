@@ -343,6 +343,7 @@ SEEN_CASES = [
     ("epic", False, lambda s: _set_comments(
         s, "after", "epic", _report() + ", cli: undo the last deletion",
     )),
+    ("epic", False, lambda s: _set_comments(s, "after", "epic", _report("Not {}: {}"))),
     ("epic", False, lambda s: _take(s, "cli_name")),
     ("epic", False, lambda s: _take(s, "cli_delete")),
     ("epic", False, lambda s: _take(s, "cli_export")),

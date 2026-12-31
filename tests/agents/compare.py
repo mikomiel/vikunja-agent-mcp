@@ -31,7 +31,7 @@ import time
 import urllib.parse
 
 from board import Board, vikunja
-from openai_client import NoResult, talk_openai, validate_api_base
+from openai_client import NoResult, _parse_tool_args, talk_openai, validate_api_base
 from prove import prove
 from servers import ARMS, HERE, ask, server_config, write_private
 from tasks import GROUPS, TASKS, groups, misplaced, verdict
@@ -190,13 +190,9 @@ def calls_before_report(events: list[dict]) -> int | None:
             if isinstance(part, dict) and part["type"] == "tool_use" and part["name"] != SEARCH:
                 inputs.append(part["input"])
         for call in message.get("tool_calls") or []:  # An OpenAI-compatible endpoint.
-            try:
-                inputs.append(json.loads(call["function"].get("arguments") or "{}"))
-            except ValueError:
-                inputs.append({})
+            inputs.append(_parse_tool_args(call["function"].get("arguments"))[0])
         for values in inputs:
-            text = "\n".join(map(str, values.values())) if isinstance(values, dict) else ""
-            if len(groups(text)) == len(GROUPS):
+            if len(groups("\n".join(map(str, values.values())))) == len(GROUPS):
                 return count
             count += 1
     return None
@@ -504,10 +500,8 @@ def summary(args) -> int:
               "Parts not in their group, in each report")
         for model, arm in itertools.product(models, ARMS):
             found = [r for r in rows if (r["task"], r["model"], r["arm"]) == ("epic", model, arm)]
-            known = [r["calls_before_report"] for r in found
-                     if r["calls_before_report"] is not None]
-            calls = (f"{short(statistics.median(known))} ({min(known)}-{max(known)})"
-                     if known else "-")
+            calls = spread([r for r in found if r["calls_before_report"] is not None],
+                           "calls_before_report")
             wrong = []
             for row in found:
                 number, board = str(row["board"]["ids"]["epic"]), row["board"]

@@ -283,6 +283,11 @@ def test_the_parts_of_the_goal_fit_the_request():
         assert blocker is None or blocker in seen
         assert (group == "Blocked") == (blocker is not None and group_of[blocker] != "Done")
         seen.add(key)
+    for name in tasks.GROUPS:
+        for heading in (f"{name}: x", f"## {name}\nx", f"2. **{name}:** x", f"- {name.lower()}: x"):
+            found = tasks.groups(heading)
+            assert list(found) == [name] and found[name].endswith("x\n"), heading
+        assert not tasks.groups(f"Not {name}: x") and not tasks.groups(f"- not {name.lower()}\nx")
     ready = sorted((row[3] for row in board.PARTS if row[4] == "Ready"), reverse=True)
     waiting = [row[3] for row in board.PARTS if row[4] not in {"Ready", "Done"}]
     assert ready[0] > ready[1] and min(waiting) > ready[0]
@@ -459,7 +464,7 @@ def test_cycle_seen_cases_and_lifecycle():
     missing_mid.pop("mid")
     assert "mid snapshot" in tasks.verdict("handoff", missing_mid)
 
-    assert len(prove.SEEN_CASES) == 71
+    assert len(prove.SEEN_CASES) == 72
     for name, right, edit in prove.SEEN_CASES:
         candidate = copy.deepcopy(solved[name])
         edit(candidate)
@@ -559,9 +564,13 @@ def test_compare_reports_how_an_agent_resumed_the_goal(tmp_path: Path, capsys):
     assert compare.calls_before_report(claude) == 2
     assert compare.calls_before_report(claude[:1]) is None
     assert compare.calls_before_report(other) == 1
+    for arguments, calls in (({"text": report}, 1), (7, None), ("[]", None), (None, None)):
+        other[0]["message"]["tool_calls"][1]["function"]["arguments"] = arguments
+        assert compare.calls_before_report(other) == calls
 
-    def row(seen: dict, calls: int | None) -> str:
+    def row(seen: dict, calls: int | None, ended: str = "in order") -> str:
         return json.dumps({**_sample_run(), "arm": "agent", "task": "epic", "board": seen,
+                           "ended": ended,
                            "success": not tasks.verdict("epic", seen),
                            "calls_before_report": calls}) + "\n"
 
@@ -572,10 +581,11 @@ def test_compare_reports_how_an_agent_resumed_the_goal(tmp_path: Path, capsys):
     ]
     silent["after"]["tasks"]["20"]["comments"] = []
     results = tmp_path / "results.jsonl"
-    results.write_text(row(solved, 3) + row(wrong, 6) + row(silent, None))
+    results.write_text(row(solved, 3) + row(wrong, 6) + row(silent, None)
+                       + row(solved, 90, "out of time"))
     compare.summary(SimpleNamespace(results=results))
     out = capsys.readouterr().out
-    assert "| sonnet | agent | 1 of 3 | 4.5 (3-6) | 0, 2, none written |" in out
+    assert "| sonnet | agent | 2 of 4 | 4.5 (3-6) | 0, 2, none written, 0 |" in out
 
 
 def test_compare_setups_digests(tmp_path: Path, monkeypatch):

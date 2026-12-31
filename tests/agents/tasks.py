@@ -561,10 +561,10 @@ def solve_question(board: Board) -> None:
 
 
 GROUPS = tuple(dict.fromkeys(group for *_, group, _more in PARTS))
-# The name of a group before a colon, or alone on a line.
+# The name of a group at the start of a line, before a colon or alone. "Not done:" is not one.
 GROUP = re.compile(
-    r"(?im)(?<!\w)(done|in progress|blocked|waits for a person|ready)[*_ ]*:|"
-    r"^\W*(done|in progress|blocked|waits for a person|ready)\W*$"
+    r"(?im)^[^\w\n]*(?:\d+[.)][^\w\n]*)?(done|in progress|blocked|waits for a person|ready)"
+    r"(?:[*_ ]*:|[^\w\n]*$)"
 )
 
 
@@ -575,7 +575,7 @@ def groups(text: str) -> dict[str, str]:
     heads, found = list(GROUP.finditer(text)), {}
     ends = [*(head.start() for head in heads[1:]), len(text)]
     for head, end in zip(heads, ends, strict=False):
-        name, rest = (head[1] or head[2]).capitalize(), text[head.end():end]
+        name, rest = head[1].capitalize(), text[head.end():end]
         found[name] = found.get(name, "") + " ".join(rest.lower().split()) + "\n"
     return found
 
