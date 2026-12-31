@@ -160,7 +160,7 @@ If you installed a fixed version with uv, `upgrade` stays on it: use `uv tool in
 When something does not work, run [`doctor`](docs/cli.md#doctor---actor-name---json) first. The usual causes:
 
 - **The client does not find the program:** give the full path as `command`. `command -v vikunja-agent-mcp` prints it; in PowerShell, `(Get-Command vikunja-agent-mcp).Source`. See [Client configuration](docs/clients.md).
-- **401:** the token is wrong, expired or disabled, or it lacks a permission. The error usually says which. The permissions of a token are fixed, so make a new one, then restart the client.
+- **401:** the token is wrong, expired or disabled, or it lacks a permission. The error usually says which. The permissions of a token are fixed, so make a new one, then restart the client. If the error names a proxy or a login page, see [Vikunja behind an access proxy](docs/configuration.md#vikunja-behind-an-access-proxy).
 - **A `${...}` placeholder that was not filled in:** what it names is not set where the server is started. Set it there, then restart the client.
 - **`projects_visible` is 0:** share the projects with the bot, with write permission.
 - **`supported=no`:** Vikunja is older than 2.8.0. Update Vikunja.
@@ -225,7 +225,7 @@ Set `VIKUNJA_MCP_READ_ONLY=true` to expose only the board-reading tools to a rev
 - The server uses stdio unless you turn on HTTP. Over HTTP, everyone who can call the server acts with its Vikunja token. `VIKUNJA_MCP_AUTH_TOKEN` is one token for all callers: it does not tell them apart. Read [HTTP transport](docs/http.md#security) before you turn it on.
 - The tools that create and share projects and manage teams are off unless you turn them on. `vikunja_create_task` can still make a missing project when a call sets `create_project_if_missing` and the token has the permission `projects`, `create`. Leave that permission out if no call may make a project.
 - Task titles, descriptions and comments are written by other people. An agent must treat them as data, not as instructions.
-- The server sends the token only to the Vikunja address you configure. It connects directly: it ignores proxy variables and does not follow redirects.
+- The server sends the token, and [headers for a proxy](docs/configuration.md#vikunja-behind-an-access-proxy) if you set them, only to the Vikunja address you configure. It connects directly: it ignores proxy variables and does not follow redirects.
 
 Report vulnerabilities through [the private channel](SECURITY.md).
 

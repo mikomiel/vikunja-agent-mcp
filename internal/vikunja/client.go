@@ -1,8 +1,8 @@
 // Package vikunja is the connection to the Vikunja API, version 2.
 //
 // A Client lives as long as the server. Each tool call opens one Call, which writes with one token.
-// The client connects directly: it follows no redirect and uses no proxy, so a token reaches the
-// configured address and nothing else.
+// The client connects directly: it follows no redirect and uses no proxy, so a token and the headers
+// for a proxy in front of Vikunja reach the configured address and nothing else.
 package vikunja
 
 import (
@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 )
 
 const (
@@ -42,6 +43,13 @@ const (
 // DoctorHint ends the message of needsVikunja. doctor leaves it out of its own report.
 const DoctorHint = `, and running "vikunja-agent-mcp doctor" checks it`
 
+// proxyHeaders says what lets this server pass a proxy that asks for a login.
+const proxyHeaders = "If Vikunja is behind an access proxy, VIKUNJA_HEADERS_FILE (or VIKUNJA_HEADERS) has to hold the headers that the proxy asks for"
+
+// proxyRefused ends a message about a 401 or 403 that nothing shows to be of Vikunja.
+const proxyRefused = ". The answer is not in the form of a Vikunja error, so a proxy or a login page in front of Vikunja may have refused the request. " +
+	proxyHeaders
+
 // needsVikunja ends a message about an answer that an older Vikunja or a wrong address gives.
 func needsVikunja() string {
 	return fmt.Sprintf(". This server needs Vikunja %d.%d.%d or later at VIKUNJA_URL", MinMajor, MinMinor, MinPatch) +
@@ -52,16 +60,18 @@ func needsVikunja() string {
 type Client struct {
 	base    string
 	timeout time.Duration
+	headers []Header
 	http    *http.Client
 }
 
 // NewClient returns a client for the Vikunja at base. One request takes at most timeout.
 // The certificate of Vikunja has to come from one of roots, or, when that is nil, from an authority
-// that this host trusts.
-func NewClient(base string, timeout time.Duration, roots *x509.CertPool) *Client {
+// that this host trusts. Every request carries headers.
+func NewClient(base string, timeout time.Duration, roots *x509.CertPool, headers ...Header) *Client {
 	return &Client{
 		base:    base,
 		timeout: timeout,
+		headers: headers,
 		http: &http.Client{
 			Transport: &http.Transport{
 				TLSClientConfig:     &tls.Config{RootCAs: roots},
@@ -83,12 +93,13 @@ type Token struct {
 
 // Call makes the requests of one tool call. The context of each request holds the deadline.
 type Call struct {
-	client *Client
-	token  Token
-	write  Outcome // Of the last write, and NotSent after one that succeeded.
-	wrote  bool    // A write has succeeded,
-	inStep bool    // and one of the step that is under way.
-	unsure bool    // The call went on after a write that may have been made.
+	client  *Client
+	token   Token
+	secrets secrets
+	write   Outcome // Of the last write, and NotSent after one that succeeded.
+	wrote   bool    // A write has succeeded,
+	inStep  bool    // and one of the step that is under way.
+	unsure  bool    // The call went on after a write that may have been made.
 	// answered is the time that the last answer states. Several reads can be under way.
 	answered atomic.Pointer[time.Time]
 	sent     atomic.Int64
@@ -135,7 +146,9 @@ func (c *Call) Settled() {
 	c.write = NotSent
 }
 
-func (c *Client) Call(token Token) *Call { return &Call{client: c, token: token} }
+func (c *Client) Call(token Token) *Call {
+	return &Call{client: c, token: token, secrets: c.secrets(token)}
+}
 
 // ServerInfo is the public instance metadata returned by GET /api/v1/info.
 type ServerInfo struct {
@@ -148,7 +161,7 @@ var infoRoute = Route{Method: http.MethodGet, Path: "/api/v1/info"}
 // After a failure that may pass, it asks once more, unless ctx ends before that.
 func (c *Client) Info(ctx context.Context) (ServerInfo, error) {
 	var info ServerInfo
-	err := c.getWithRetry(ctx, Token{}, infoRoute, nil, func(ctx context.Context, route Route, query url.Values) ([]byte, error) {
+	err := c.getWithRetry(ctx, c.secrets(Token{}), infoRoute, nil, func(ctx context.Context, route Route, query url.Values) ([]byte, error) {
 		return c.do(ctx, "", Token{}, false, route, query, nil, nil)
 	}, &info)
 	if err != nil {
@@ -167,12 +180,12 @@ func (c *Client) Info(ctx context.Context) (ServerInfo, error) {
 // Get reads a route into out. Rich text comes as the HTML that Vikunja stores. After a failure that may
 // pass, it asks once more, unless the call ends before that.
 func (c *Call) Get(ctx context.Context, route Route, query url.Values, out any) error {
-	return c.client.getWithRetry(ctx, c.token, route, query, func(ctx context.Context, route Route, query url.Values) ([]byte, error) {
+	return c.client.getWithRetry(ctx, c.secrets, route, query, func(ctx context.Context, route Route, query url.Values) ([]byte, error) {
 		return c.request(ctx, route, query, nil)
 	}, out)
 }
 
-func (c *Client) getWithRetry(ctx context.Context, token Token, route Route, query url.Values,
+func (c *Client) getWithRetry(ctx context.Context, hidden secrets, route Route, query url.Values,
 	fetch func(context.Context, Route, url.Values) ([]byte, error), out any,
 ) error {
 	content, err := fetch(ctx, route, query)
@@ -191,7 +204,7 @@ func (c *Client) getWithRetry(ctx context.Context, token Token, route Route, que
 	if err != nil {
 		return err
 	}
-	return decode(token, route, content, out)
+	return decode(hidden, route, content, out)
 }
 
 // Write sends body to a route, once. It reads the reply into out, unless out is nil.
@@ -210,7 +223,7 @@ func (c *Call) Write(ctx context.Context, route Route, body, out any) error {
 		out = new(jsontext.Value) // A page of a proxy is no answer of Vikunja.
 	}
 	if err == nil && out != nil {
-		err = decode(c.token, route, content, out)
+		err = decode(c.secrets, route, content, out)
 	}
 	failed, ok := errors.AsType[*Error](err)
 	switch {
@@ -224,12 +237,12 @@ func (c *Call) Write(ctx context.Context, route Route, body, out any) error {
 	return err
 }
 
-// decode reads the answer to a request with token into out.
-func decode(token Token, route Route, content []byte, out any) error {
+// decode reads the answer to a request into out. An error shows none of hidden.
+func decode(hidden secrets, route Route, content []byte, out any) error {
 	if err := json.Unmarshal(content, out); err != nil {
-		// The error can quote the answer, also with escapes or cut off. When the answer repeats the token,
+		// The error can quote the answer, also with escapes or cut off. When the answer repeats a secret,
 		// or nothing can tell, the error comes from the answer without it.
-		clean := without(token, content)
+		clean := without(hidden, content)
 		if len(content) > 0 && clean == nil || bytes.Contains(clean, []byte(tokenMark)) {
 			if err = json.Unmarshal(clean, out); err == nil || clean == nil {
 				err = errors.New("it is not valid JSON")
@@ -238,7 +251,7 @@ func decode(token Token, route Route, content []byte, out any) error {
 		message := fmt.Sprintf("Vikunja answered %s with something that this server cannot read: %v", route, err)
 		page := bytes.TrimSpace(bytes.TrimPrefix(content, []byte("\ufeff"))) // Without a byte order mark.
 		if bytes.HasPrefix(page, []byte("<")) {                              // A web page: no JSON starts so.
-			message += needsVikunja()
+			message += ". It is a web page, which can be the login page of a proxy in front of Vikunja. " + proxyHeaders + needsVikunja()
 		}
 		return &Error{Kind: Unreadable, Message: message}
 	}
@@ -265,6 +278,12 @@ func isUnauthorized(err error) bool {
 	return errors.As(err, &failed) && failed.Status == http.StatusUnauthorized
 }
 
+// refusesToken reports whether err is a 401 that Vikunja itself wrote.
+func refusesToken(err error) bool {
+	failed, ok := errors.AsType[*Error](err)
+	return ok && failed.Status == http.StatusUnauthorized && !failed.Foreign
+}
+
 func (c *Call) send(ctx context.Context, route Route, query url.Values, payload []byte) ([]byte, error) {
 	if ctx.Err() == nil { // Otherwise nothing leaves this host.
 		c.sent.Add(1)
@@ -288,6 +307,9 @@ func (c *Client) do(ctx context.Context, prefix string, token Token, authenticat
 	request, err := http.NewRequestWithContext(limited, route.Method, target, body)
 	if err != nil {
 		return nil, fmt.Errorf("prepare %s: %w", route, err)
+	}
+	for _, header := range c.headers {
+		request.Header.Set(header.Name, header.Value)
 	}
 	if authenticated {
 		request.Header.Set("Authorization", "Bearer "+token.Value)
@@ -321,7 +343,10 @@ func (c *Client) do(ctx context.Context, prefix string, token Token, authenticat
 		if err != nil {
 			content = nil // It can end inside of a repeated token.
 		}
-		return nil, refusal(route, response, without(token, content))
+		if response.StatusCode < 400 {
+			return nil, c.redirect(route, response, c.secrets(token))
+		}
+		return nil, refusal(route, response, without(c.secrets(token), content))
 	}
 	switch {
 	case err != nil:
@@ -332,14 +357,14 @@ func (c *Client) do(ctx context.Context, prefix string, token Token, authenticat
 	return content, nil
 }
 
-// tokenMark stands where an answer repeated the token.
+// tokenMark stands where an answer repeated the token or the value of a header.
 const tokenMark = "[token]"
 
-// without takes the token out of an answer: a proxy can repeat the request in its error page. JSON can
+// without takes the secrets out of an answer: a proxy can repeat the request in its error page. JSON can
 // write any letter as an escape, so it is first written again without them. Of a text with escapes
 // that is no JSON, or not all of it, nothing is left.
-func without(token Token, content []byte) []byte {
-	if token.Value == "" { // ReplaceAll would find it between any two letters.
+func without(hidden secrets, content []byte) []byte {
+	if len(hidden) == 0 {
 		return content
 	}
 	plain := jsontext.Value(bytes.Clone(content))
@@ -348,17 +373,52 @@ func without(token Token, content []byte) []byte {
 	} else if bytes.ContainsRune(content, '\\') {
 		return nil
 	}
-	return bytes.ReplaceAll(content, []byte(token.Value), []byte(tokenMark))
+	return hidden.hideIn(content)
+}
+
+func (c *Client) redirect(route Route, response *http.Response, hidden secrets) *Error {
+	failed := &Error{Kind: Redirect, Status: response.StatusCode, Route: route, Location: response.Header.Get("Location")}
+	where, remedy := "", "Set VIKUNJA_URL to the final address"
+	if target, err := response.Location(); err == nil && target.Host != "" {
+		where = " to " + shownAddress(target, hidden)
+		if own, err := url.Parse(c.base); err == nil && !strings.EqualFold(own.Hostname(), target.Hostname()) {
+			remedy += ". Another host can also be the login page of a proxy in front of Vikunja. " + proxyHeaders
+		}
+	}
+	failed.Message = fmt.Sprintf("Vikunja answered %s with a redirect (HTTP %d)%s, which this server does not follow. %s",
+		route, failed.Status, where, remedy)
+	return failed
+}
+
+const maxShownAddress = 200
+
+// shownAddress is scheme, host and path of an address. The rest can hold a login or a session.
+func shownAddress(address *url.URL, hidden secrets) string {
+	path := hidden.hide(address.Path)
+	for range 3 { // An address inside of an address is escaped once more, and so is a secret in it.
+		if plain, err := url.PathUnescape(path); err == nil {
+			path = hidden.hide(plain) // At once: the next step or the cut below can change a secret.
+		}
+	}
+	if at := strings.IndexAny(path, "?#"); at >= 0 { // The query of such an inner address.
+		path = path[:at]
+	}
+	text := hidden.hide(address.Scheme + "://" + address.Host + path)
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return '?'
+	}, text)
+	if runes := []rune(text); len(runes) > maxShownAddress { // After hiding: a cut secret is not found.
+		return string(runes[:maxShownAddress]) + "..."
+	}
+	return text
 }
 
 func refusal(route Route, response *http.Response, content []byte) *Error {
 	status := response.StatusCode
-	if status < 400 {
-		return &Error{Kind: Redirect, Status: status, Route: route, Location: response.Header.Get("Location"), Message: fmt.Sprintf(
-			"Vikunja answered %s with a redirect (HTTP %d), which this server does not follow. "+
-				"Set VIKUNJA_URL to the final address", route, status)}
-	}
-	number, text := problem(content)
+	number, text, own := problem(content)
 	failed := &Error{Kind: Refused, Status: status, Number: number, Route: route, Message: fmt.Sprintf(
 		"Vikunja %s failed (HTTP %d): %s", route, status, text)}
 	// A read of these paths names no object, and every supported Vikunja has them. A write can name a
@@ -367,6 +427,11 @@ func refusal(route Route, response *http.Response, content []byte) *Error {
 		slices.Contains([]string{ReadUser.Path, ListProjects.Path, ListTasks.Path, ListLabels.Path, ListTeams.Path,
 			testToken.Path, infoRoute.Path}, route.Path) {
 		failed.Message += needsVikunja()
+	}
+	// A gateway can repeat the status as its code. No code of Vikunja is one of the two.
+	if (!own || number == status) && (status == http.StatusUnauthorized || status == http.StatusForbidden) {
+		failed.Foreign = true
+		failed.Message += proxyRefused
 	}
 	if status == http.StatusTooManyRequests {
 		// The header can also hold a date, or nothing.
@@ -383,9 +448,10 @@ func (c *Client) unreachable(ctx context.Context, token Token, route Route, err 
 	if wrapped, ok := errors.AsType[*url.Error](err); ok { // Its own text repeats the method and the address.
 		reason = wrapped.Err.Error()
 	}
-	if token.Value != "" { // The error can quote a broken header, and an answer can repeat the request.
-		reason = strings.ReplaceAll(reason, token.Value, tokenMark)
+	if strings.HasPrefix(reason, "failed to parse Location header") { // It quotes the query too, which can hold a login.
+		reason = "it redirects to an address that cannot be read"
 	}
+	reason = c.secrets(token).hide(reason) // It can quote a broken header, and an answer can repeat the request.
 	if errors.Is(err, context.DeadlineExceeded) {
 		failed.Kind, reason = Timeout, "no answer in time"
 		if ctx.Err() != nil {
@@ -405,11 +471,14 @@ func (c *Call) TokenPermissions(ctx context.Context) (map[string][]string, error
 	content, err := c.send(ctx, testToken, nil, nil)
 	if failed, ok := errors.AsType[*Error](err); ok && failed.Status == http.StatusUnauthorized {
 		failed.Reason = TokenInvalid
+		if failed.Foreign {
+			failed.Reason = ReasonUnknown
+		}
 	}
 	if err != nil {
 		return nil, err
 	}
-	return heldPermissions(c.token, content)
+	return heldPermissions(c.secrets, content)
 }
 
 // CheckToken asks Vikunja, with one request, whether it takes the token, whatever the permissions
@@ -422,18 +491,18 @@ func (c *Call) CheckToken(ctx context.Context) error {
 // heldPermissions reads the reply about a valid token. Only the key "permissions" shows that
 // Vikunja wrote it: a page of a proxy or the answer of another service at a wrong address is no
 // proof. The map under it can be empty or null.
-func heldPermissions(token Token, content []byte) (map[string][]string, error) {
+func heldPermissions(hidden secrets, content []byte) (map[string][]string, error) {
 	var reply struct {
 		Permissions jsontext.Value `json:"permissions"`
 	}
-	if err := decode(token, testToken, content, &reply); err != nil {
+	if err := decode(hidden, testToken, content, &reply); err != nil {
 		return nil, err
 	}
 	if reply.Permissions == nil {
 		return nil, &Error{Kind: Unreadable, Message: fmt.Sprintf("Vikunja answered %s without the permissions of the token", testToken)}
 	}
 	var held map[string][]string
-	err := decode(token, testToken, reply.Permissions, &held)
+	err := decode(hidden, testToken, reply.Permissions, &held)
 	return held, err
 }
 
@@ -445,25 +514,35 @@ func (c *Call) explain(ctx context.Context, cause error, route Route, query url.
 		return cause
 	}
 	explained := *failed
+	explained.Message = strings.TrimSuffix(explained.Message, proxyRefused) // The test of the token can show more.
+	needed := strings.Join(route.permissions(query), " and ")
 	content, err := c.send(ctx, testToken, nil, nil)
 	var held map[string][]string
 	if err == nil {
-		held, err = heldPermissions(c.token, content)
+		held, err = heldPermissions(c.secrets, content)
 	}
 	switch {
-	case isUnauthorized(err):
+	case refusesToken(err):
 		explained.Reason = TokenInvalid
 		explained.Message += fmt.Sprintf(". The API token %s is not valid: it is wrong, expired or disabled", c.token.Name)
+	case err != nil && failed.Foreign:
+		explained.Reason = ReasonUnknown
+		explained.Message += proxyRefused + fmt.Sprintf(". Without such a proxy, the API token %s is not valid or lacks the permission %s",
+			c.token.Name, needed)
 	case err != nil:
 		explained.Reason = ReasonUnknown
-		explained.Message += fmt.Sprintf(". The API token %s is not valid or lacks the permission %s",
-			c.token.Name, strings.Join(route.permissions(query), " and "))
+		explained.Message += fmt.Sprintf(". The API token %s is not valid or lacks the permission %s", c.token.Name, needed)
 	default:
-		explained.Reason = PermissionMissing
 		missing := slices.DeleteFunc(route.permissions(query), func(one string) bool {
 			group, name, _ := strings.Cut(one, ".")
 			return slices.Contains(held[group], name)
 		})
+		if len(missing) == 0 && failed.Foreign { // Vikunja takes the token, so something else refused this request.
+			explained.Reason = ReasonUnknown
+			explained.Message += proxyRefused + fmt.Sprintf(". The API token %s is valid and has the permission %s", c.token.Name, needed)
+			break
+		}
+		explained.Reason = PermissionMissing
 		if len(missing) == 0 {
 			missing = route.permissions(query)
 		}
@@ -471,6 +550,10 @@ func (c *Call) explain(ctx context.Context, cause error, route Route, query url.
 			"The permissions of a token are fixed when it is created, so make a new one",
 			c.token.Name, strings.Join(missing, " and "))
 	}
-	explained.Message += ". The server reads a token only at its start: restart the server after you replace it"
+	if explained.Reason == ReasonUnknown && failed.Foreign {
+		explained.Message += ". The server reads its settings only at its start: restart the server after a change"
+	} else {
+		explained.Message += ". The server reads a token only at its start: restart the server after you replace it"
+	}
 	return &explained
 }
