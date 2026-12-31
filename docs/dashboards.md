@@ -30,6 +30,9 @@ Vikunja filters by id and not by name. Ask your agent, which has this server, to
 
 Replace the three numbers in every query of the example that you use.
 
+- **Several labels with the title `bug`:** the server counts them all. In the queries, write `labels in 1, 5` in place of `labels = 1`, for Homepage `labels%20in%201%2C%205`.
+- **Lanes filled by filters:** if your kanban view does this, Vikunja does not say in which lane a task is, and the number for the lane is wrong, often 0, without an error. Leave out that widget, or replace the `bucket_id` condition with the filter of the lane.
+
 ## Homepage
 
 Put this into `config/services.yaml`. The filters are the ones that the [Glance](#glance) example shows in plain text. In the URL, `%20` is a space, `%3D` is `=` and `%26` is `&`, so the label is in `labels%20%3D%201` and the lane in `bucket_id%20%3D%208`.
@@ -197,7 +200,7 @@ loki.write "default" {
 
 The log goes to standard error, so where you find it depends on how the server runs:
 
-- **Over stdio,** the MCP client gets it. To have a file, let the client start `sh` with the arguments `-c` and `exec vikunja-agent-mcp 2>>/path/to/server.log`. Several processes can write to one file. Nothing rotates it.
+- **Over stdio,** the MCP client gets it. To have a file, let the client start `sh` with the arguments `-c` and `exec vikunja-agent-mcp 2>>/path/to/server.log`. Several processes can write to one file. The file grows until you rotate it: use `logrotate` with `copytruncate`, because the server keeps the file open. A line written during the rotation can be lost.
 - **In a container,** point `__path__` at its log file. The files of Podman's `k8s-file` driver and of Kubernetes need a `loki.process` block with `stage.cri { }` before `loki.write`.
 - **As a [systemd service](container.md#run-as-a-systemd-service-with-podman-quadlet),** it is in the journal. Replace the first two blocks with the one below. `alloy validate` accepts it, but it was not run on a real journal.
 
