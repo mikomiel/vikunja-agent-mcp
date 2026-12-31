@@ -34,7 +34,7 @@ from board import Board, vikunja
 from openai_client import NoResult, talk_openai, validate_api_base
 from prove import prove
 from servers import ARMS, HERE, ask, server_config, write_private
-from tasks import TASKS, verdict
+from tasks import GROUPS, TASKS, groups, misplaced, verdict
 
 NAME = "vikunja"  # The name of the MCP server in both arms, so that it tells the model nothing.
 SEARCH = "ToolSearch"  # The tool of Claude Code that loads tool definitions on demand.
@@ -177,6 +177,31 @@ def measure(events: list[dict], late: bool, seconds: float) -> dict:
     }
 
 
+def calls_before_report(events: list[dict]) -> int | None:
+    """The calls before the first one that writes how far a large goal is: what the agent needed to
+    see the whole. None without such a call."""
+    count = 0
+    for event in events:
+        message = event.get("message")
+        if not isinstance(message, dict):
+            continue
+        content, inputs = message.get("content"), []
+        for part in content if isinstance(content, list) else []:
+            if isinstance(part, dict) and part["type"] == "tool_use" and part["name"] != SEARCH:
+                inputs.append(part["input"])
+        for call in message.get("tool_calls") or []:  # An OpenAI-compatible endpoint.
+            try:
+                inputs.append(json.loads(call["function"].get("arguments") or "{}"))
+            except ValueError:
+                inputs.append({})
+        for values in inputs:
+            text = "\n".join(map(str, values.values())) if isinstance(values, dict) else ""
+            if len(groups(text)) == len(GROUPS):
+                return count
+            count += 1
+    return None
+
+
 def aggregate(runs: list[dict], wall_seconds: float) -> dict:
     """Combine per-agent metrics of a multi-session task into one top-level row."""
     summed = ("calls", "tool_searches", "tool_errors", "large_answers", "file_reads",
@@ -236,6 +261,7 @@ def session(args, job: dict) -> dict:
                 seconds = time.monotonic() - start
                 save_events(events)
                 numbers = measure(events, late, seconds)
+            numbers["calls_before_report"] = calls_before_report(events)
         else:
             homes, servers = [], []
             for i in range(1, len(prompts) + 1):
@@ -473,6 +499,23 @@ def summary(args) -> int:
         for uri, count in collections.Counter(itertools.chain(*read)).most_common():
             print(f"| {uri} | {count} of {len(read)} |")
         print(f"| none | {read.count(set())} of {len(read)} |")
+    if any(row["task"] == "epic" for row in rows):
+        table("Task epic, with", "Arm", "Right", "Calls before the report",
+              "Parts not in their group, in each report")
+        for model, arm in itertools.product(models, ARMS):
+            found = [r for r in rows if (r["task"], r["model"], r["arm"]) == ("epic", model, arm)]
+            known = [r["calls_before_report"] for r in found
+                     if r["calls_before_report"] is not None]
+            calls = (f"{short(statistics.median(known))} ({min(known)}-{max(known)})"
+                     if known else "-")
+            wrong = []
+            for row in found:
+                number, board = str(row["board"]["ids"]["epic"]), row["board"]
+                old = board["before"]["tasks"][number]["comments"]
+                new = board["after"]["tasks"].get(number, {}).get("comments", [])[len(old):]
+                wrong.append(str(len(misplaced(new[0]))) if new else "none written")
+            print(f"| {model} | {arm} | {sum(r['success'] for r in found)} of {len(found)} | "
+                  f"{calls} | {', '.join(wrong) or '-'} |")
     for model in models:
         table(f"Task, with {model}", "Kind",
               *(f"{arm}: right, calls, input tokens" for arm in ARMS))

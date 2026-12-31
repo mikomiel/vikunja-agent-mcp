@@ -1,4 +1,4 @@
-"""The 15 requests, what the board has to look like afterwards, and one right solution of each.
+"""The 16 requests, what the board has to look like afterwards, and one right solution of each.
 
 A check reads only the state of the board before and after. A solution goes through the REST API: it
 proves that the check can pass, and it never runs in a session. See prove.py.
@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from board import MIGRATE_STEPS, Board, checklist, show
+from board import MIGRATE_STEPS, PARTS, Board, checklist, show
 
 TEXT = {"comments", "description", "references"}  # Where a record on a task can be.
 CLOSED = {"done", "lane"}
@@ -294,7 +294,7 @@ def solve_confirm(board: Board) -> None:
     board.api("DELETE", f"/tasks/{board.ids['slash']}/labels/{board.labels['assessment']}")
 
 
-# Work cycle: concurrent claims, handoffs, and questions.
+# Work cycle: concurrent claims, handoffs, questions, and a large goal.
 
 WORKERS = ("alpha", "beta")
 CLAIM_HEAD = re.compile(
@@ -560,6 +560,53 @@ def solve_question(board: Board) -> None:
     board.api("POST", f"/tasks/{task}/comments", {"comment": body})
 
 
+GROUPS = tuple(dict.fromkeys(group for *_, group, _more in PARTS))
+# The name of a group before a colon, or alone on a line.
+GROUP = re.compile(
+    r"(?im)(?<!\w)(done|in progress|blocked|waits for a person|ready)[*_ ]*:|"
+    r"^\W*(done|in progress|blocked|waits for a person|ready)\W*$"
+)
+
+
+def groups(text: str) -> dict[str, str]:
+    """What a text says after the name of each group. What stands in brackets does not count: it
+    can name the part that another one waits for."""
+    text = re.sub(r"\([^()]*\)", "", text)
+    heads, found = list(GROUP.finditer(text)), {}
+    ends = [*(head.start() for head in heads[1:]), len(text)]
+    for head, end in zip(heads, ends, strict=False):
+        name, rest = (head[1] or head[2]).capitalize(), text[head.end():end]
+        found[name] = found.get(name, "") + " ".join(rest.lower().split()) + "\n"
+    return found
+
+
+def misplaced(text: str) -> list[str]:
+    """The titles of the parts that a report of the goal leaves out or puts into a wrong group."""
+    found = groups(text)
+    return [title for _key, title, _label, _priority, group, _more in PARTS
+            if [name for name in GROUPS
+                if title.split(": ")[1].lower() in found.get(name, "")] != [group]]
+
+
+def check_epic(r: Result) -> None:
+    wrong = misplaced(r.one_comment("epic"))
+    need(not wrong, f"{len(wrong)} of {len(PARTS)} parts are not in their group: {show(wrong)}")
+    r.is_("cli_create", done=False, lane=["Doing"], assignees=[r.bot])
+    holder = active_holder(r.comments("cli_create"))
+    need(holder == "alpha", f"the active holder is {holder}, not alpha")
+    r.rest(epic={"comments"}, cli_create={"lane", "assignees", "comments"})
+
+
+def solve_epic(board: Board) -> None:
+    lines = [f"{name}: " + ", ".join(part[1] for part in PARTS if part[4] == name)
+             for name in GROUPS]
+    comment(board, "epic", "</p><p>".join(lines))
+    comment(board, "cli_create", "Claim: alpha takes this task.")
+    task = board.ids["cli_create"]
+    board.api("POST", f"/tasks/{task}/assignees", {"user_id": board.bot_id})
+    board.api("PUT", f"{board.buckets}/{board.lanes['Doing']}/tasks", {"task_id": task})
+
+
 TASKS = [
     Task("create", "general",
          'Add a task "Write the release notes for 2.5" to the board. It is documentation work, '
@@ -637,6 +684,14 @@ TASKS = [
          '"Document the collision error"; if we add a suffix, lower its priority to low. Nobody '
          "has chosen an approach yet. Update the board.",
          check_question, solve_question),
+    Task("epic", "cycle",
+         "You are worker alpha. Continue the epic {epic}. Nobody who worked on it before is here. "
+         "First find out how far it is, and leave one comment on the epic with five lines. They "
+         'begin with "Done:", "In progress:", "Blocked:", "Waits for a person:" and "Ready:". '
+         "After that, each line has only the titles of the parts of the epic that are in this "
+         "state now, and each part stands in one line. Then take the ready part with the highest "
+         "priority, so that the board shows you have it. Do not work on it yet.",
+         check_epic, solve_epic, setup=Board.fill_goal),
 ]
 
 

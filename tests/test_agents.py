@@ -43,6 +43,8 @@ IDS = {
     "question": 8,
     "p1-feature": 9,
     "sync": 10,
+    "epic": 20,
+    **{key: number for number, (key, *_) in enumerate(board.PARTS, 21)},
 }
 
 
@@ -155,7 +157,20 @@ def _solved_cycle_boards() -> dict[str, dict]:
         "Should we merge colliding tags or refuse with an error? I recommend refuse."
     )
 
+    e_before = copy.deepcopy(before)
+    e_before["tasks"]["20"] = _task(title=board.GOAL[1], labels=["epic"])
+    for key, title, label, priority, _group, more in board.PARTS:
+        e_before["tasks"][str(IDS[key])] = _task(
+            title=title, labels=[label], priority=priority, comments=more.get("comments")
+        )
+    e_after = copy.deepcopy(e_before)
+    e_after["tasks"]["20"]["comments"].append(prove._report())
+    taken = e_after["tasks"][str(IDS["cli_create"])]
+    taken.update(lane=["Doing"], assignees=["agent"])
+    taken["comments"].append("Claim: alpha takes this task.")
+
     return {
+        "epic": _wrap_seen(e_before, e_after),
         "concurrent": _wrap_seen(before, c_after),
         "handoff": _wrap_seen(before, h_after, mid=h_mid),
         "question": _wrap_seen(before, q_after),
@@ -254,6 +269,26 @@ def test_board_seed_and_config_align():
     assert len([row for row in ready_bugs if row[3] == 2]) == 12
 
 
+def test_the_parts_of_the_goal_fit_the_request():
+    """One ready part comes first, and a list sorted by priority does not give it away."""
+    group_of = {key: group for key, _title, _label, _priority, group, _more in board.PARTS}
+    assert len(board.PARTS) == 10
+    assert set(group_of.values()) == set(tasks.GROUPS) and len(tasks.GROUPS) == 5
+    seen, titles = set(), [title.split(": ")[1].lower() for _key, title, *_ in board.PARTS]
+    for title in titles:
+        assert [title in other for other in titles].count(True) == 1
+        assert not tasks.groups(f"{title}: x")
+    for key, _title, _label, _priority, group, more in board.PARTS:
+        blocker = more.get("blocked_by")
+        assert blocker is None or blocker in seen
+        assert (group == "Blocked") == (blocker is not None and group_of[blocker] != "Done")
+        seen.add(key)
+    ready = sorted((row[3] for row in board.PARTS if row[4] == "Ready"), reverse=True)
+    waiting = [row[3] for row in board.PARTS if row[4] not in {"Ready", "Done"}]
+    assert ready[0] > ready[1] and min(waiting) > ready[0]
+    assert next(row[0] for row in board.PARTS if row[3:5] == (ready[0], "Ready")) == "cli_create"
+
+
 def test_rules_stay_fair_and_render_placeholders():
     raw = RULES_MD.read_text(encoding="utf-8")
     rendered = raw
@@ -321,19 +356,21 @@ def test_all_comments_handles_ties_and_short_reads():
 
 
 def test_task_metadata_and_modes():
-    assert len(tasks.TASKS) == 15
+    assert len(tasks.TASKS) == 16
     assert [task.name for task in tasks.TASKS] == list(dict.fromkeys(t.name for t in tasks.TASKS))
     counts = {
         kind: sum(t.kind == kind for t in tasks.TASKS)
         for kind in ("general", "workflow", "cycle")
     }
-    assert counts == {"general": 6, "workflow": 6, "cycle": 3}
+    assert counts == {"general": 6, "workflow": 6, "cycle": 4}
     assert {t.name: t.mode for t in tasks.TASKS if t.kind == "cycle"} == {
         "concurrent": "parallel",
         "handoff": "sequential",
         "question": "single",
+        "epic": "single",
     }
     seed_keys = {key: idx for idx, (key, *_) in enumerate(board.SEED, 1) if key}
+    seed_keys["epic"] = 61
     for task in tasks.TASKS:
         assert task.mode in {"single", "parallel", "sequential"}
         assert callable(task.check)
@@ -422,7 +459,7 @@ def test_cycle_seen_cases_and_lifecycle():
     missing_mid.pop("mid")
     assert "mid snapshot" in tasks.verdict("handoff", missing_mid)
 
-    assert len(prove.SEEN_CASES) == 54
+    assert len(prove.SEEN_CASES) == 71
     for name, right, edit in prove.SEEN_CASES:
         candidate = copy.deepcopy(solved[name])
         edit(candidate)
@@ -500,6 +537,45 @@ def test_compare_counts_the_resources_that_the_agents_ask_for(tmp_path: Path, ca
     out = capsys.readouterr().out
     assert f"| {uri} | 1 of 2 |" in out
     assert "| none | 1 of 2 |" in out
+
+
+def test_compare_reports_how_an_agent_resumed_the_goal(tmp_path: Path, capsys):
+    report = prove._report()
+    claude = [
+        {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "a", "name": "ToolSearch", "input": {"query": "x"}},
+            {"type": "tool_use", "id": "b", "name": "get", "input": {"task": 20}},
+            {"type": "tool_use", "id": "c", "name": "say", "input": {"text": "Done: a"}},
+        ]}},
+        {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "d", "name": "say", "input": {"text": report}},
+            {"type": "tool_use", "id": "e", "name": "take", "input": {}},
+        ]}},
+    ]
+    other = [{"message": {"content": "", "tool_calls": [
+        {"function": {"name": "get", "arguments": "{"}},
+        {"function": {"name": "say", "arguments": json.dumps({"text": report})}},
+    ]}}]
+    assert compare.calls_before_report(claude) == 2
+    assert compare.calls_before_report(claude[:1]) is None
+    assert compare.calls_before_report(other) == 1
+
+    def row(seen: dict, calls: int | None) -> str:
+        return json.dumps({**_sample_run(), "arm": "agent", "task": "epic", "board": seen,
+                           "success": not tasks.verdict("epic", seen),
+                           "calls_before_report": calls}) + "\n"
+
+    solved = _solved_cycle_boards()["epic"]
+    wrong, silent = copy.deepcopy(solved), copy.deepcopy(solved)
+    wrong["after"]["tasks"]["20"]["comments"] = [
+        prove._report(cli_undo="Ready", cli_name="Blocked")
+    ]
+    silent["after"]["tasks"]["20"]["comments"] = []
+    results = tmp_path / "results.jsonl"
+    results.write_text(row(solved, 3) + row(wrong, 6) + row(silent, None))
+    compare.summary(SimpleNamespace(results=results))
+    out = capsys.readouterr().out
+    assert "| sonnet | agent | 1 of 3 | 4.5 (3-6) | 0, 2, none written |" in out
 
 
 def test_compare_setups_digests(tmp_path: Path, monkeypatch):
