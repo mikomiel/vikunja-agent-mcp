@@ -269,3 +269,40 @@ func TestAPinnedServerReadsOnlyTheFileOfItsActor(t *testing.T) {
 		}
 	}
 }
+
+// Claude Code passes ${NAME} on as it is when NAME is not set, and such a text is no token.
+func TestAPlaceholderInAVariableIsNoToken(t *testing.T) {
+	for value, unfilled := range map[string]bool{
+		"${VIKUNJA_TOKEN}": true, "${env:VIKUNJA_TOKEN}": true, " ${VIKUNJA_TOKEN}\n": true,
+		"${VIKUNJA_TOKEN:-synthetic-default}": true, "${OUTER:-${synthetic-inner}}": true,
+		"tk_synthetic": false, "$VIKUNJA_TOKEN": false, "${synthetic": false, "synthetic}": false,
+		"tk_${synthetic}": false,
+	} {
+		actors, err := config.NewActors(nil, "", from(map[string]string{"VIKUNJA_TOKEN": value}).Get)
+		got, err := tokenOf(actors, err)
+		if !unfilled {
+			if err != nil || got != strings.TrimSpace(value) {
+				t.Errorf("%q: got %q and %v, want the token", value, got, err)
+			}
+			continue
+		}
+		var refused *vikunja.Error
+		if !errors.As(err, &refused) || refused.Kind != vikunja.NoToken ||
+			!strings.Contains(err.Error(), "VIKUNJA_TOKEN holds a ${...} placeholder that was not filled in") {
+			t.Errorf("%q: got %q and %v", value, got, err)
+		} else if strings.Contains(err.Error(), "synthetic") || strings.Contains(err.Error(), strings.TrimSpace(value)) {
+			t.Errorf("%q is shown: %v", value, err)
+		}
+	}
+}
+
+// A placeholder is like a variable that is not set, so it does not compete with a file. Nobody fills
+// in the content of a file, which is sent as it is.
+func TestAPlaceholderAndATokenFile(t *testing.T) {
+	environment := map[string]string{"VIKUNJA_TOKEN": "${VIKUNJA_TOKEN}"}
+	for _, content := range []string{"synthetic-token", "${VIKUNJA_TOKEN}"} {
+		if got, err := takers["VIKUNJA_TOKEN_FILE"](environment, holding(t, content)); err != nil || got != content {
+			t.Errorf("a file with %q: got %q and %v", content, got, err)
+		}
+	}
+}

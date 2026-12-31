@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -210,7 +211,7 @@ func TestCheckConfigValidAndNoNetworkCalls(t *testing.T) {
 	}{
 		{
 			name: "minimal_env",
-			env:  map[string]string{"VIKUNJA_URL": upstream.URL},
+			env:  map[string]string{"VIKUNJA_URL": upstream.URL, "VIKUNJA_TOKEN": "synthetic-secret-token-value"},
 			want: "config ok (transport=stdio)\n",
 		},
 		{
@@ -263,6 +264,7 @@ func TestCheckConfigValidAndNoNetworkCalls(t *testing.T) {
 			"VIKUNJA_MCP_TRANSPORT": "http",
 			"VIKUNJA_MCP_HOST":      "127.0.0.1",
 			"VIKUNJA_MCP_PORT":      port,
+			"VIKUNJA_TOKEN":         "synthetic-token",
 		}), &stdout, &stderr)
 		if code != 0 || stdout.String() != "config ok (transport=http)\n" || stderr.Len() != 0 {
 			t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
@@ -1082,6 +1084,39 @@ func TestDetectInstallMethod(t *testing.T) {
 			}
 			if !strings.Contains(cmd, tc.wantHint) {
 				t.Errorf("command=%q missing %q", cmd, tc.wantHint)
+			}
+		})
+	}
+}
+
+// CI and image builds check a config without a secret, so a missing token is a warning only.
+func TestCheckConfigWarnsAboutAMissingToken(t *testing.T) {
+	actors := write(t, "actors.toml",
+		"[actors.alex]\ntoken_env = 'FIRST'\n[actors.kim]\ntoken_env = 'FIRST'\n[actors.sam]\ntoken_env = 'SECOND'\n")
+	for name, tc := range map[string]struct {
+		env  map[string]string
+		want []string // One for each warning.
+	}{
+		"no token":     {nil, []string{"set VIKUNJA_TOKEN"}},
+		"each once":    {map[string]string{"VIKUNJA_MCP_CONFIG": actors}, []string{"set FIRST", "set SECOND"}},
+		"one is set":   {map[string]string{"VIKUNJA_MCP_CONFIG": actors, "FIRST": "synthetic-token"}, []string{"set SECOND"}},
+		"a pin":        {map[string]string{"VIKUNJA_MCP_CONFIG": actors, "VIKUNJA_MCP_PINNED_ACTOR": "sam"}, []string{"set SECOND"}},
+		"a set pin":    {map[string]string{"VIKUNJA_MCP_CONFIG": actors, "VIKUNJA_MCP_PINNED_ACTOR": "sam", "SECOND": "synthetic-token"}, nil},
+		"a token file": {map[string]string{"VIKUNJA_TOKEN_FILE": write(t, "token", "synthetic-token")}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var stdout, stderr strings.Builder
+			if code := runCheckConfig(nil, from(tc.env), &stdout, &stderr); code != 0 || stdout.String() != "config ok (transport=stdio)\n" {
+				t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+			}
+			lines := slices.Collect(strings.Lines(stderr.String()))
+			if len(lines) != len(tc.want) {
+				t.Fatalf("got %q, want %d warnings", lines, len(tc.want))
+			}
+			for i, want := range tc.want {
+				if !strings.HasPrefix(lines[i], "check-config: warning: no API token for actor ") || !strings.Contains(lines[i], want) {
+					t.Errorf("got %q, want %q", lines[i], want)
+				}
 			}
 		})
 	}
