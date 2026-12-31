@@ -49,6 +49,50 @@ func TestALongListOfLabelsIsNotKept(t *testing.T) {
 	}
 }
 
+// An agent that says "me" has to learn which names count here.
+func TestPeopleSaysWhichNameToGive(t *testing.T) {
+	const start = `nobody with the username "me" can see project 3. `
+	const share = ` If the person exists, share the project with them first`
+	const known = `nobody with the username "kim" can see project 3. Share the project with them first`
+	table := map[string]config.Actor{
+		"sam": {TokenEnv: "A"}, "alex": {TokenEnv: "B"}, "bare": {TokenEnv: "C"},
+	}
+	boss := map[string]config.Actor{"sam": {TokenEnv: "A"}, "boss": {TokenEnv: "B", Username: "kim"}}
+	for _, one := range []struct {
+		name, pinned string
+		table        map[string]config.Actor
+		person, want string
+	}{
+		{"several actors", "", table, "me", start + "Give a username or the name of an actor (known actors: alex, bare, sam)." + share},
+		{"a pinned server", "sam", table, "me", start + "Give a username or the name of an actor (known actors: sam)." + share},
+		{"no actor with a username", "", nil, "me", start +
+			"Give a username; vikunja_whoami shows that of the token's account in account.username, if the token may read it." + share},
+		{"an unknown one in capitals", "", boss, "ME", strings.Replace(start, `"me"`, `"ME"`, 1) + "Give a username or the name of an actor (known actors: boss, sam)." + share},
+		{"an actor who cannot see it", "", boss, "boss", known},
+		{"the username of an actor", "", boss, "Kim", known},
+		{"an actor of a server pinned to another", "sam", boss, "boss", known},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			actors, err := config.NewActors(one.table, one.pinned, func(string) string { return "" })
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, _ := found(t, func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/user") {
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+				fmt.Fprint(w, `{"items":[],"page":1,"per_page":50,"total":0,"total_pages":0}`)
+			})
+			s.Actors = actors
+			_, err = s.People(t.Context(), 3, []string{one.person})
+			if err == nil || err.Error() != one.want {
+				t.Errorf("got %v, want %q", err, one.want)
+			}
+		})
+	}
+}
+
 // Multiple missing lookups in one session ask GET /user at most once on success or permission refusal,
 // while server errors and invalid tokens propagate without being cached.
 func TestSelfIsReadAtMostOncePerSession(t *testing.T) {

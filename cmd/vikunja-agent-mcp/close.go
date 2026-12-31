@@ -17,6 +17,7 @@ import (
 
 	"github.com/mikomiel/vikunja-agent-mcp/internal/config"
 	"github.com/mikomiel/vikunja-agent-mcp/internal/tools"
+	"github.com/mikomiel/vikunja-agent-mcp/internal/values"
 )
 
 const maxCloseBodyBytes = 256 << 10
@@ -131,7 +132,12 @@ func readCloseBodyFile(path string) (string, error) {
 	if len(data) > maxCloseBodyBytes {
 		return "", errors.New("--from-body-file: exceeds 256 KiB limit")
 	}
-	return string(data), nil
+	// The parser finds no reference in UTF-16, and that would look like a body that closes nothing.
+	text, err := values.FileText(data)
+	if err != nil {
+		return "", fmt.Errorf("--from-body-file: %w", err)
+	}
+	return text, nil
 }
 
 // closingRefs reads the references of a body, or stops the wait at maxCloseBodyTime or

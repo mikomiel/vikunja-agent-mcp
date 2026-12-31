@@ -156,6 +156,8 @@ func TestCloseHelpAndExitTwoCases(t *testing.T) {
 	}
 	missingFile := filepath.Join(t.TempDir(), "missing-body.md")
 	bodyFile := write(t, "body.md", "Closes DEMO-12\n")
+	utf16File := write(t, "utf16.md", "\xff\xfeC\x00l\x00o\x00s\x00e\x00s\x00 \x00D\x00E\x00M\x00O\x00-\x001\x002\x00")
+	latinFile := write(t, "latin.md", "Caf\xe9\n\nCloses DEMO-12\n")
 
 	cases := []struct {
 		name string
@@ -174,6 +176,8 @@ func TestCloseHelpAndExitTwoCases(t *testing.T) {
 		{name: "unset_body_env_trimmed", args: []string{"--pr", "example/repo#1", "--from-body-env", " MISSING_BODY "}, want: "close: --from-body-env: MISSING_BODY is not set"},
 		{name: "missing_body_file", args: []string{"--pr", "example/repo#1", "--from-body-file", missingFile}, want: "--from-body-file:"},
 		{name: "oversized_body_file", args: []string{"--pr", "example/repo#1", "--from-body-file", oversized}, want: "exceeds 256 KiB"},
+		{name: "utf16_body_file", args: []string{"--pr", "example/repo#1", "--from-body-file", utf16File}, want: "--from-body-file: the file is not UTF-8 text"},
+		{name: "latin_body_file", args: []string{"--pr", "example/repo#1", "--from-body-file", latinFile}, want: "--from-body-file: the file is not UTF-8 text"},
 		{name: "read_only_mode", args: []string{"--pr", "example/repo#1", "--task", "DEMO-1"}, env: map[string]string{"VIKUNJA_MCP_READ_ONLY": "true", "VIKUNJA_TOKEN": "ci-demo-token"}, want: "VIKUNJA_MCP_READ_ONLY"},
 		{name: "bad_url", args: []string{"--pr", "example/repo#1", "--task", "DEMO-1"}, env: map[string]string{"VIKUNJA_URL": "ftp://bad.example"}, want: "VIKUNJA_URL"},
 		{name: "bad_pr_ref", args: []string{"--pr", "not-a-pr", "--task", "DEMO-1"}, env: map[string]string{"VIKUNJA_TOKEN": "ci-demo-token"}, want: "PR_REF_INVALID"},
@@ -194,6 +198,7 @@ func TestCloseHelpAndExitTwoCases(t *testing.T) {
 }
 
 func TestCloseSourcesOutputsAndIdempotency(t *testing.T) {
+	markedFile := write(t, "marked.md", "\ufeffCloses DEMO-12\n")
 	bodyFile := write(t, "pr-body.md", "Summary\n\nCloses DEMO-12\n<!-- Closes DEMO-99 -->\n")
 
 	t.Run("from_body_env_text_and_rerun_idempotency", func(t *testing.T) {
@@ -265,6 +270,17 @@ func TestCloseSourcesOutputsAndIdempotency(t *testing.T) {
 		}
 		if got.Tasks[0].Ref != "DEMO-13" || got.Tasks[1].Ref != "demo-12" {
 			t.Errorf("unexpected task ordering/dedup: %+v", got.Tasks)
+		}
+	})
+
+	t.Run("body_file_with_byte_order_mark", func(t *testing.T) {
+		srv := httptest.NewServer(newCLICloseServer(&cliCloseTask{id: 1, index: 12, identifier: "DEMO-12"}))
+		defer srv.Close()
+		env := from(map[string]string{"VIKUNJA_URL": srv.URL, "VIKUNJA_TOKEN": "ci-demo-token"})
+		var stdout, stderr strings.Builder
+		code := runClose(t.Context(), []string{"--pr", "example/repo#10", "--from-body-file", markedFile}, env, &stdout, &stderr)
+		if code != 0 || !strings.Contains(stdout.String(), "DEMO-12: closed") {
+			t.Errorf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 		}
 	})
 

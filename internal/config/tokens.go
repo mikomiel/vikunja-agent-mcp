@@ -1,13 +1,14 @@
 package config
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"strings"
+
+	"github.com/mikomiel/vikunja-agent-mcp/internal/values"
 )
 
 // maxTokenFileBytes also limits a file with headers.
@@ -33,10 +34,14 @@ func readSecret(path, what string) (string, error) {
 	if len(content) > maxTokenFileBytes {
 		return "", fmt.Errorf("the file is larger than %d bytes, so it holds no %s", maxTokenFileBytes, what)
 	}
-	if len(bytes.TrimSpace(content)) == 0 {
+	text, err := values.FileText(content)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(text) == "" {
 		return "", errors.New("the file is empty")
 	}
-	return string(content), nil
+	return text, nil
 }
 
 func readLimited(path string, limit int64) ([]byte, error) {

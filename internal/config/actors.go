@@ -160,7 +160,7 @@ func (a *Actors) Active() []Actor {
 // Choose returns the actor of one call: the pinned one, the requested one, or the only one.
 func (a *Actors) Choose(requested string) (Actor, error) {
 	if a.pinned != "" && requested != "" && requested != a.pinned {
-		return Actor{}, fmt.Errorf("this server is pinned to actor %q; it cannot act as %q", a.pinned, requested)
+		return Actor{}, fmt.Errorf("this server is pinned to actor %q; it cannot act as %q. Leave actor out", a.pinned, requested)
 	}
 	if a.Ambiguous() && requested == "" {
 		return Actor{}, fmt.Errorf("actor is required (known actors: %s)", a.names())
@@ -170,6 +170,9 @@ func (a *Actors) Choose(requested string) (Actor, error) {
 		if name == wanted || wanted == "" { // Without a wish there is only one, see Ambiguous.
 			return actor, nil
 		}
+	}
+	if !a.Ambiguous() {
+		return Actor{}, fmt.Errorf("unknown actor %q (known actors: %s). Leave actor out", requested, a.names())
 	}
 	return Actor{}, fmt.Errorf("unknown actor %q (known actors: %s)", requested, a.names())
 }

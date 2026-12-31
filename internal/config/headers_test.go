@@ -17,6 +17,7 @@ func TestHeadersForAProxy(t *testing.T) {
 	for name, environment := range map[string]map[string]string{
 		"the variable":            {"VIKUNJA_HEADERS": text},
 		"the file":                {"VIKUNJA_HEADERS_FILE": holding(t, text)},
+		"a byte order mark":       {"VIKUNJA_HEADERS_FILE": holding(t, "\ufeff"+text)},
 		"a blank variable":        {"VIKUNJA_HEADERS": " \n", "VIKUNJA_HEADERS_FILE": holding(t, text)},
 		"a placeholder beside it": {"VIKUNJA_HEADERS": "${VIKUNJA_HEADERS}", "VIKUNJA_HEADERS_FILE": holding(t, text)},
 	} {
