@@ -61,11 +61,14 @@ func openQuestion(rows []vikunja.Comment) *question {
 			continue
 		}
 		shown := showComment(one)
-		later := make([]comment, len(rows)-1-i)
+		var later []comment
 		afterRunes := 0
-		for j, raw := range rows[i+1:] {
+		for _, raw := range rows[i+1:] {
+			if afterRunes >= maxQuestion { // There is no room for more, and to convert them takes time.
+				break
+			}
 			entry := showComment(raw)
-			later[j] = entry
+			later = append(later, entry)
 			afterRunes += utf8.RuneCountInString(entry.Comment)
 		}
 		qLimit := maxQuestion - min(afterRunes, maxQuestion/2)
