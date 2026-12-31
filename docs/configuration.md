@@ -296,7 +296,7 @@ A lane whose title is the name of a severity, or its `lane`, is the lane of that
 
 ### More than one person
 
-With an `[actors]` table, each entry names that person's token: in `token_env` the name of the environment variable that holds it, or in `token_file` the [file](#tokens-from-files) that holds it. `username` and `display_name` are optional. The config file holds no token. Two entries may name the same variable or file, for example when one bot serves several people. A call names the person in `actor`; with one entry, `actor` can be left out.
+With an `[actors]` table, each entry names that person's token: in `token_env` the name of the environment variable that holds it, or in `token_file` the [file](#tokens-from-files) that holds it. `username` and `display_name` are optional. The config file holds no token. Two entries may name the same variable or file, for example when one bot serves several people. A call names the person in `actor`. With one person or a pinned one there is nothing to choose: the tools do not list `actor`, and a call that still names that person works.
 
 A call that assigns people takes a username, or the name or `display_name` of an actor. An exact username wins over the name of an actor, and that over a display name. Another case is accepted only when one account can be meant: when several can, the call fails with `ambiguous`. The answer shows the usernames that were used. The server knows the accounts that can see the project, not the others. The same holds for `username`, `VIKUNJA_USERNAME` and the Inbox of a new task: the exact account wins, and without it the only one that differs in case is taken.
 
