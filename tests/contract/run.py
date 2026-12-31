@@ -47,6 +47,8 @@ HERE = Path(__file__).parent
 DEMO = {"title": "Demo", "identifier": "DEMO"}
 START_SECONDS = 30
 CALL_SECONDS = 90
+#: What a program needs from the environment of Windows. The profile folders are not passed on.
+WINDOWS = ("SystemRoot", "SystemDrive", "ComSpec", "PATHEXT", "TEMP", "TMP")
 FAKE_ONLY = ("fake_only", "faults", "max_requests", "more_labels", "more_projects", "not_requested")
 #: The tokens in use. `hide` keeps them out of everything that the driver prints.
 SECRETS: set[str] = set()
@@ -105,7 +107,7 @@ class Vikunja:
         account = self.account
         if not self.fake:
             return account.admin_token if case.get("admin") or change else account.token
-        documented = json.loads((HERE / "permissions.json").read_text())
+        documented = json.loads((HERE / "permissions.json").read_text(encoding="utf-8"))
         sets = ["workflow", "admin"] if case.get("admin") else ["workflow"]
         if case.get("env", {}).get("VIKUNJA_MCP_READ_ONLY") == "true":
             sets = ["read_only"]
@@ -337,10 +339,20 @@ def free_port() -> int:
             return port
 
 
+def environment(home: str) -> dict[str, str]:
+    """The variables that any program gets. Nothing of the person who runs the driver is in them."""
+    settings = {"PATH": os.environ.get("PATH", ""), "HOME": home}
+    if os.name == "nt":
+        settings |= {name: os.environ[name] for name in WINDOWS if name in os.environ}
+        settings |= dict.fromkeys(("USERPROFILE", "APPDATA", "LOCALAPPDATA"), home)
+    return settings
+
+
 class Server:
     """One run of the server under test."""
 
     def __init__(self, command: list[str], settings: dict[str, str], http: bool) -> None:
+        self.command = command
         self.sent = 0
         self.errors = tempfile.TemporaryFile()  # noqa: SIM115
         self.url = ""
@@ -349,6 +361,7 @@ class Server:
             settings = {"VIKUNJA_MCP_TRANSPORT": "http", "VIKUNJA_MCP_PORT": port} | settings
             self.url = f"http://127.0.0.1:{port}/mcp"
         SECRETS.update(one for name, one in settings.items() if name.endswith("TOKEN") and one)
+        self.settings = settings
         token = settings.get("VIKUNJA_MCP_AUTH_TOKEN")
         self.headers = {"Authorization": f"Bearer {token}"} if token else {}
         pipe = subprocess.DEVNULL if http else subprocess.PIPE
@@ -392,6 +405,25 @@ class Server:
             raise Failure(f"the server stopped at start: {self.log()}")
         self.send(HELLO["method"], HELLO["params"])
         self.send("notifications/initialized", None)
+
+    def doctor(self) -> tuple[int, Any]:
+        """The exit code and the JSON report of `doctor`, with the settings of the server."""
+        try:
+            done = subprocess.run(
+                [*self.command, "doctor", "--json"],
+                env=self.settings,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=CALL_SECONDS,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            raise Failure(f"doctor did not end in {CALL_SECONDS} s") from None
+        try:
+            return done.returncode, json.loads(done.stdout)
+        except ValueError:
+            said = excerpt(done.stderr or done.stdout)
+            raise Failure(f"doctor gave no report, exit {done.returncode}: {said}") from None
 
     def tools(self) -> list[Any]:
         return self.send("tools/list", {})["tools"]
@@ -576,7 +608,7 @@ class Snapshot:
     """`tools.json`: the tools, their arguments and the fields of their results."""
 
     def __init__(self) -> None:
-        content = json.loads((HERE / "tools.json").read_text())
+        content = json.loads((HERE / "tools.json").read_text(encoding="utf-8"))
         self.tools, self.shapes = content["tools"], content["shapes"]
         self.seen: dict[str, set[str]] = {name: set() for name in self.tools}
 
@@ -648,9 +680,7 @@ class Runner:
     def server(self, case: dict[str, Any], names: dict[str, Any]) -> Server:
         """Start the server with only the variables named here, those of the case and `--env`."""
         vikunja = self.vikunja
-        settings = {
-            "PATH": os.environ.get("PATH", ""),
-            "HOME": self.home.name,
+        settings = environment(self.home.name) | {
             "VIKUNJA_URL": vikunja.url,
             "VIKUNJA_TOKEN": vikunja.token(case),
             "VIKUNJA_USERNAME": vikunja.me,
@@ -660,13 +690,13 @@ class Runner:
             settings["VIKUNJA_MCP_ADMIN_TOOLS"] = "true"
         if "config" in case:
             path = Path(self.home.name) / "config.toml"
-            path.write_text("\n".join(fill(case["config"], names)))
+            path.write_text("\n".join(fill(case["config"], names)), encoding="utf-8")
             settings["VIKUNJA_MCP_CONFIG"] = str(path)
         if case.get("token_file"):
             path = Path(self.home.name) / "token"
             token = settings.pop("VIKUNJA_TOKEN")
             SECRETS.add(token)
-            path.write_text(token + "\n")
+            path.write_text(token + "\n", encoding="utf-8")
             settings["VIKUNJA_TOKEN_FILE"] = str(path)
         settings |= dict(one.split("=", 1) for one in self.options.env)
         settings |= {name: str(value) for name, value in fill(case.get("env", {}), names).items()}
@@ -737,6 +767,11 @@ class Runner:
             status = request("POST", server.url, headers, HELLO)[0]
             if status not in step["status"]:
                 raise Failure(f"{at}: answered {status}, expected one of {step['status']}")
+        elif "doctor" in step:
+            status, report = server.doctor()
+            if status:
+                raise Failure(f"{at}: doctor exit {status}: {show(report)}")
+            check(fill(step["expect"], names), report, f"{at}: doctor")
         elif "mcp" in step:
             answer = server.send(step["mcp"], step.get("params", {}))
             check(fill(step["expect"], names), answer, f"{at}: {step['mcp']}")
@@ -795,7 +830,7 @@ def start_fake() -> tuple[subprocess.Popen[str], Vikunja, list[Account]]:
         [sys.executable, str(HERE / "fake_vikunja.py")],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
-        text=True,
+        encoding="utf-8",
     )
     facts = json.loads(process.stdout.readline())
     vikunja = Vikunja(facts["url"], facts["tokens"]["alex"], "alex", "sam", True)
@@ -837,7 +872,7 @@ def needs_fake(case: dict[str, Any]) -> bool:
 def load(pattern: str) -> list[dict[str, Any]]:
     cases = []
     for path in sorted((HERE / "cases").glob("*.json")):
-        for case in json.loads(path.read_text())["cases"]:
+        for case in json.loads(path.read_text(encoding="utf-8"))["cases"]:
             cases.append({**case, "name": f"{path.stem}: {case['name']}"})
     return [case for case in cases if re.search(pattern, case["name"])]
 
@@ -853,6 +888,8 @@ def main() -> int:
     parser.add_argument("--check-boards", action="store_true", help="compare --real and the fake")
     parser.add_argument("command", nargs="*", help="the command that starts the server")
     options = parser.parse_args()
+    for stream in (sys.stdout, sys.stderr):  # A pipe on Windows has a small character set.
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     if options.check_boards != (not options.command) or options.check_boards > options.real:
         parser.error("give the command of a server, or --real --check-boards")
     # Nothing is written before `real` has found the account empty.

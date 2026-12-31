@@ -138,7 +138,7 @@ TOOLS = (
 
 
 def cpu_seconds(pid: int) -> float:
-    fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    fields = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()
     return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
 
 
@@ -175,7 +175,7 @@ def measure(command: list[str], settings: dict[str, str], tool: str, count: int)
         cpu, started = cpu_seconds(pid), time.monotonic()
         results = calls(server, tool, count)
         took = time.monotonic() - started
-        status = Path(f"/proc/{pid}/status").read_text()
+        status = Path(f"/proc/{pid}/status").read_text(encoding="utf-8")
         return {
             "ms": took * 1000,
             "cpu": (cpu_seconds(pid) - cpu) * 1000,
@@ -244,6 +244,8 @@ def main() -> None:
     parser.add_argument("--only", nargs="+", choices=TOOLS, default=TOOLS, help="tools")
     parser.add_argument("command", nargs="+", help="the command that starts the server")
     options = parser.parse_args()
+    if sys.platform != "linux":
+        parser.error("it needs Linux (/proc)")
     if min(*options.bugs, options.parallel, options.runs) < 1:
         parser.error("--bugs, --parallel and --runs need at least 1")
     with tempfile.TemporaryDirectory() as home:

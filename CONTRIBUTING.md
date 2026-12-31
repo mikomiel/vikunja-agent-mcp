@@ -38,7 +38,7 @@ go build -o /tmp/vikunja-agent-mcp ./cmd/vikunja-agent-mcp
 python3 tests/contract/run.py -- /tmp/vikunja-agent-mcp
 ```
 
-The last command runs the [contract cases](tests/contract/README.md): they call the tools of the built program and check the results and the board. Add `--http` before `--` to run them over HTTP. CI runs both, and also runs `go test` with `-race`.
+The last command runs the [contract cases](tests/contract/README.md): they call the tools of the built program and check the results and the board. Add `--http` before `--` to run them over HTTP. CI runs both on Linux, and also runs `go test` with `-race`. On macOS and Windows, the CI job `platforms` builds the program, runs `go test` and runs the contract cases over stdio. It is not a required check.
 
 - A change of behavior needs a test or a contract case, and an update of the documentation that describes it.
 - After a change of dependencies, run `go mod tidy` and commit `go.mod` and `go.sum`.

@@ -102,9 +102,15 @@ jobs:
           cat "$RUNNER_TEMP/http.log"
           exit "$status"
 
-  windows:
-    runs-on: windows-2025
-    timeout-minutes: 15
+  # The program and the contract cases on the other systems. These are not required checks.
+  platforms:
+    strategy:
+      # One system must not cancel the other.
+      fail-fast: false
+      matrix:
+        runner: [macos-15, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -119,18 +125,25 @@ jobs:
         continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
-          # Windows GOCACHE defaults to %LOCALAPPDATA%\go-build.
+          # GOCACHE by default: ~/Library/Caches/go-build on macOS, %LOCALAPPDATA%\go-build on Windows.
           path: |
             ~/go/pkg/mod
+            ~/Library/Caches/go-build
             ~/AppData/Local/go-build
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.mod', '**/go.sum') }}
           restore-keys: ${{ runner.os }}-go-
-      - name: Test the program
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.14"
+      - name: Test and build the program
         shell: bash
         env:
           GOTOOLCHAIN: local
           GOFLAGS: -mod=readonly
-        run: go test -shuffle=on -timeout 120s ./...
+        run: |
+          go test -shuffle=on -timeout 120s ./...
+          go build ./...
+          go build -o "$RUNNER_TEMP/vikunja-agent-mcp$(go env GOEXE)" ./cmd/vikunja-agent-mcp
       - name: Save Go caches
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
         continue-on-error: true
@@ -138,8 +151,15 @@ jobs:
         with:
           path: |
             ~/go/pkg/mod
+            ~/Library/Caches/go-build
             ~/AppData/Local/go-build
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.mod', '**/go.sum') }}
+      - name: Run the contract cases over stdio
+        shell: bash
+        run: |
+          suffix=''
+          if [ "$RUNNER_OS" = Windows ]; then suffix=.exe; fi
+          python tests/contract/run.py -- "$RUNNER_TEMP/vikunja-agent-mcp$suffix"
 
   # The scan of the tree, the whole history and the commit messages.
   shared-scan:

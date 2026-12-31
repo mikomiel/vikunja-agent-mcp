@@ -494,6 +494,18 @@
         {"tool": "vikunja_whoami", "expect": {"projects_visible": 1}}
       ],
       "not_requested": ["/projects", "/projects/${Inbox}", "/projects/${Inbox}/tasks"]
+    },
+    {
+      "name": "doctor reports the server, the token and the account",
+      "fake_only": "it expects a token with just the documented permissions, and the fake makes one",
+      "steps": [
+        {"doctor": true, "expect": {
+          "ok": true,
+          "server": {"reachable": true, "version": "v2.9.1", "supported": true},
+          "actors": {"$exact": [{"token_valid": true, "account": {"username": "${account}"}, "problems": []}]}
+        }}
+      ],
+      "after": "unchanged"
     }
   ]
 }
