@@ -81,7 +81,6 @@ Every case gets its own server process, so no case depends on what another one l
 
 | Key | Meaning |
 |---|---|
-| `difference` | The number of the intended difference from the server that this one replaces |
 | `env`, `config` | Variables for the server; the lines of its TOML config file |
 | `token_file` | Give the token in a file that `VIKUNJA_TOKEN_FILE` names, not in `VIKUNJA_TOKEN` |
 | `admin` | Enable the admin tools and give the server the token with more rights |

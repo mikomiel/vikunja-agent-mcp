@@ -1,11 +1,10 @@
 {
   "about": "The tool list, the account, projects, the project pin, failures of Vikunja and the HTTP transport.",
   "cases": [
-    {"name": "the tools are those of tools.json", "difference": 60, "account": "user", "steps": [{"tools": "without admin"}]},
+    {"name": "the tools are those of tools.json", "account": "user", "steps": [{"tools": "without admin"}]},
     {"name": "the admin tools are there when they are enabled", "account": "user", "admin": true, "steps": [{"tools": "with admin"}]},
     {
       "name": "the files of the skill are resources",
-      "difference": 59,
       "account": "user",
       "steps": [
         {"mcp": "resources/list", "expect": {"resources": {"$exact": [{"uri": "skill://vikunja-issues/SKILL.md", "name": "vikunja-issues", "mimeType": "text/markdown", "size": {"$any": true}, "description": {"$contains": "Vikunja"}},
@@ -58,13 +57,11 @@
     {
       "name": "list projects shows archived ones on request",
       "account": "user",
-      "difference": 11,
       "board": {"projects": [{"title": "Old", "description": "<p>Use &lt;sample&gt;</p>", "is_archived": true, "shared": false}]},
       "steps": [{"tool": "vikunja_list_projects", "args": {"include_archived": true}, "expect": {"count": 3, "projects": [{"title": "Old", "description": "Use <sample>", "is_archived": true}]}}]
     },
     {
       "name": "admin tools create a team and refuse an unknown member",
-      "difference": 39,
       "account": "user",
       "admin": true,
       "steps": [
@@ -76,7 +73,6 @@
     },
     {
       "name": "admin tools create and share a project",
-      "difference": 12,
       "account": "user",
       "admin": true,
       "steps": [
@@ -91,7 +87,6 @@
     },
     {
       "name": "admin tools create and share a project, as a bot",
-      "difference": 12,
       "account": "bot",
       "admin": true,
       "steps": [
@@ -106,7 +101,6 @@
     },
     {
       "name": "a project is shared only when it is named in whole",
-      "difference": 38,
       "account": "user",
       "admin": true,
       "board": {"projects": [{"title": "Website", "shared": false}]},
@@ -117,7 +111,6 @@
     },
     {
       "name": "a number names only the project with that id",
-      "difference": 38,
       "account": "user",
       "admin": true,
       "board": {"projects": [{"title": "987654", "shared": false}, {"title": "9223372036854775808", "shared": false}]},
@@ -129,7 +122,6 @@
     },
     {
       "name": "access goes to the username as it is written",
-      "difference": 39,
       "account": "user",
       "admin": true,
       "config": ["[actors.first]", "username = \"${me}\"", "display_name = \"${other}\"", "token_env = \"VIKUNJA_TOKEN\""],
@@ -141,7 +133,6 @@
     },
     {
       "name": "an unknown username is refused with what a username is",
-      "difference": 39,
       "account": "user",
       "admin": true,
       "board": {"projects": [{"title": "Website", "shared": false}]},
@@ -167,28 +158,24 @@
     },
     {
       "name": "the pin takes no project that only resembles its name",
-      "difference": 4,
       "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Dem"},
       "board": {"tasks": [{"title": "Inside"}]},
       "steps": [{"tool": "vikunja_list_tasks", "error": ["PROJECT_PIN_UNRESOLVED"]}]
     },
     {
       "name": "the pin refuses two projects with its name",
-      "difference": 4,
       "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Garden"},
       "board": {"projects": [{"title": "Garden"}, {"title": "Garden", "tasks": [{"title": "Which one"}]}]},
       "steps": [{"tool": "vikunja_list_tasks", "error": ["PROJECT_PIN_UNRESOLVED"]}]
     },
     {
       "name": "a redirect is refused and the token stays",
-      "difference": 3,
       "faults": [{"method": "GET", "path": "/projects", "times": 9, "status": 302, "headers": {"Location": "${vikunja}/api/v2/elsewhere"}}],
       "steps": [{"tool": "vikunja_list_projects", "error": ["redirect"]}],
       "not_requested": ["/elsewhere"]
     },
     {
       "name": "a read survives one failure of Vikunja",
-      "difference": 7,
       "faults": [{"method": "GET", "path": "/projects", "status": 503, "body": {"detail": "starting"}}],
       "steps": [{"tool": "vikunja_list_projects", "expect": {"projects": [{"title": "Demo"}]}}]
     },
@@ -205,14 +192,12 @@
     },
     {
       "name": "a call ends at its deadline",
-      "difference": 7,
       "env": {"VIKUNJA_DEADLINE": "1"},
       "faults": [{"method": "GET", "path": "/projects", "times": 9, "delay": 4}],
       "steps": [{"tool": "vikunja_list_projects", "error": [""], "expect": {"code": "timeout", "write": {"$absent": true}}, "within": 3}]
     },
     {
       "name": "a timeout before the write says that nothing was sent",
-      "difference": 58,
       "env": {"VIKUNJA_DEADLINE": "1"},
       "board": {"tasks": [{"title": "Work"}]},
       "faults": [{"method": "GET", "path": "/tasks/\\d+", "times": 9, "delay": 2}],
@@ -221,7 +206,6 @@
     },
     {
       "name": "a timeout of the write itself says that the change may have been made",
-      "difference": 58,
       "env": {"VIKUNJA_TIMEOUT": "1"},
       "board": {"tasks": [{"title": "Work"}]},
       "faults": [{"method": "POST", "path": "/tasks/\\d+/comments", "delay": 2}],
@@ -229,7 +213,6 @@
     },
     {
       "name": "a write that Vikunja refuses is not one that may have been made",
-      "difference": 58,
       "board": {"tasks": [{"title": "Work"}]},
       "permissions": {"remove": ["tasks_comments.create"]},
       "steps": [{"tool": "vikunja_comment", "args": {"task_id": "${DEMO-1}", "comment": "No"}, "error": ["tasks_comments.create"], "expect": {"code": "http_401", "write": "refused"}}],
@@ -237,21 +220,18 @@
     },
     {
       "name": "nothing is sent again after a refused token",
-      "difference": 7,
       "faults": [{"method": "GET", "path": "/projects", "status": 401, "body": {"detail": "expired token"}}],
       "steps": [{"tool": "vikunja_list_projects", "error": ["restart"], "expect": {"code": "http_401"}}],
       "max_requests": 2
     },
     {
       "name": "a list without its total is an error",
-      "difference": 8,
       "board": {"tasks": [{"title": "One"}]},
       "faults": [{"method": "GET", "path": "/projects/\\d+/tasks", "times": 9, "remove": ["total"]}],
       "steps": [{"tool": "vikunja_list_tasks", "args": {"project": "Demo"}, "error": ["total"]}]
     },
     {
       "name": "a list with fewer rows than its total is an error",
-      "difference": 8,
       "board": {"tasks": [{"title": "One"}]},
       "faults": [{"method": "GET", "path": "/projects/\\d+/tasks", "times": 9, "merge": {"items": []}}],
       "steps": [{"tool": "vikunja_list_tasks", "args": {"project": "Demo"}, "error": [""]}]
@@ -259,7 +239,6 @@
     {
       "name": "a pinned project that was replaced is looked up again",
       "account": "user",
-      "difference": 10,
       "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
       "board": {"tasks": [{"title": "One"}]},
       "steps": [
@@ -281,7 +260,6 @@
     },
     {
       "name": "a project that cannot be shared is reported as created",
-      "difference": 1,
       "admin": true,
       "faults": [{"method": "POST", "path": "/projects/\\d+/teams", "status": 500, "body": {"detail": "database is locked"}}],
       "steps": [
@@ -294,7 +272,6 @@
     },
     {
       "name": "create_project writes nothing for an unknown team",
-      "difference": 18,
       "admin": true,
       "steps": [
         {"tool": "vikunja_create_project", "args": {"title": "Garden", "share_with_team": "Nobody"},
@@ -304,7 +281,6 @@
     },
     {
       "name": "a name that two teams have gives access to nobody",
-      "difference": 17,
       "admin": true,
       "steps": [
         {"tool": "vikunja_manage_team", "args": {"action": "create", "team": "Twins"}, "save": "first"},
@@ -396,7 +372,6 @@
     },
     {
       "name": "a blank project pin stops the start",
-      "difference": 50,
       "account": "user",
       "transport": "http",
       "env": {"VIKUNJA_MCP_PINNED_PROJECT": ""},
@@ -404,7 +379,6 @@
     },
     {
       "name": "a blank actor pin stops the start",
-      "difference": 50,
       "account": "user",
       "transport": "http",
       "env": {"VIKUNJA_MCP_PINNED_ACTOR": " "},
@@ -412,7 +386,6 @@
     },
     {
       "name": "a blank token for HTTP on loopback stops the start",
-      "difference": 50,
       "account": "user",
       "transport": "http",
       "env": {"VIKUNJA_MCP_AUTH_TOKEN": ""},
@@ -420,7 +393,6 @@
     },
     {
       "name": "a blank config path stops the start",
-      "difference": 50,
       "account": "user",
       "transport": "http",
       "env": {"VIKUNJA_MCP_CONFIG": " "},
@@ -435,7 +407,6 @@
     },
     {
       "name": "a severity named by a number stops the start",
-      "difference": 22,
       "account": "user",
       "transport": "http",
       "config": ["[severities.1]", "priority = 4"],
@@ -443,7 +414,6 @@
     },
     {
       "name": "a severity of the config file wins over a priority of that name",
-      "difference": 22,
       "config": ["[severities.critical]", "priority = 5", "[severities.high]", "priority = 4", "[severities.medium]", "priority = 3"],
       "board": {"tasks": [{"title": "Broken", "labels": ["bug"]}]},
       "steps": [
