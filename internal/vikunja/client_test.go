@@ -76,7 +76,7 @@ func TestFailures(t *testing.T) {
 		{"a refused token with a lost answer", false, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Length", "100")
 			answer(w, 401, "token secret-val")
-		}, "http_401", "(HTTP 401): no reason given. The API token", 2}, // The read and the test of the token.
+		}, "http_401", "(HTTP 401): no reason given. The answer is not in the form of a Vikunja error", 2}, // The read and the test of the token.
 		{"a read is tried twice", false, func(w http.ResponseWriter, _ *http.Request) {
 			answer(w, 503, "")
 		}, "http_503", "no reason given", 2},
@@ -567,7 +567,7 @@ func TestTokenPermissions(t *testing.T) {
 
 	t.Run("401_sets_token_invalid", func(t *testing.T) {
 		call := served(t, 5*time.Second, func(w http.ResponseWriter, _ *http.Request) {
-			answer(w, http.StatusUnauthorized, `{"message":"invalid token"}`)
+			answer(w, http.StatusUnauthorized, `{"code":11,"message":"invalid token"}`)
 		})
 
 		perms, err := call.TokenPermissions(t.Context())

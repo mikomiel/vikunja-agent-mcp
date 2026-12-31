@@ -175,6 +175,16 @@
       "not_requested": ["/elsewhere"]
     },
     {
+      "name": "a redirect to the login page of a proxy names the page without its query",
+      "faults": [{"method": "GET", "path": "/projects", "times": 9, "status": 302, "headers": {"Location": "https://login.example.com/start?state=private"}}],
+      "steps": [{"tool": "vikunja_list_projects", "error": ["to https://login.example.com/start, which", "VIKUNJA_HEADERS_FILE"], "expect": {"code": "redirect"}}]
+    },
+    {
+      "name": "a 401 of a proxy is not blamed on the token",
+      "faults": [{"method": "GET", "path": "/projects|/token/test", "times": 9, "status": 401, "body": {}}],
+      "steps": [{"tool": "vikunja_list_projects", "error": ["proxy", "VIKUNJA_HEADERS_FILE"], "expect": {"code": "http_401"}}]
+    },
+    {
       "name": "a read survives one failure of Vikunja",
       "faults": [{"method": "GET", "path": "/projects", "status": 503, "body": {"detail": "starting"}}],
       "steps": [{"tool": "vikunja_list_projects", "expect": {"projects": [{"title": "Demo"}]}}]

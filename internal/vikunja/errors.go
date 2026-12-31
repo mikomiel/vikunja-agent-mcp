@@ -42,6 +42,7 @@ type Error struct {
 	// Location is where a Redirect points to. No request follows it.
 	Location string
 	Message  string
+	Foreign  bool          // A 401 or 403 that nothing shows to be of Vikunja.
 	pause    time.Duration // How long a 429 asks to wait, or 0.
 }
 
@@ -66,20 +67,24 @@ func (e *Error) Unsure() bool {
 	return e.Status >= 500 || slices.Contains([]Kind{Network, Timeout, TooLarge, Unreadable}, e.Kind)
 }
 
-// problem returns the error code and a short text from the body of a refusal.
-func problem(content []byte) (int, string) {
+// problem returns the error code and a short text from the body of a refusal. own says that the body
+// has the form of a Vikunja error: a code, as for every refused token, or the title and the status of
+// an error without one.
+func problem(content []byte) (number int, text string, own bool) {
 	var said struct {
 		Title   string `json:"title"`
 		Detail  string `json:"detail"`
 		Message string `json:"message"` // Instead of the two above when a token is refused.
 		Code    int    `json:"code"`
-		Errors  []struct {
+		// Any kind of value: other programs put a word here.
+		Status jsontext.Value `json:"status"`
+		Errors []struct {
 			Location string `json:"location"`
 			Message  string `json:"message"`
 		} `json:"errors"`
 	}
 	if err := json.Unmarshal(content, &said, jsontext.AllowInvalidUTF8(true)); err != nil {
-		return 0, short(strings.ToValidUTF8(string(content), "?"))
+		return 0, short(strings.ToValidUTF8(string(content), "?")), false
 	}
 	parts := []string{said.Title, said.Message}
 	if said.Detail != said.Title {
@@ -89,11 +94,11 @@ func problem(content []byte) (int, string) {
 		parts = append(parts, strings.TrimPrefix(one.Location+": "+one.Message, ": "))
 	}
 	parts = slices.DeleteFunc(parts, func(part string) bool { return part == "" })
-	text := short(strings.Join(parts, "; "))
+	text = short(strings.Join(parts, "; "))
 	if said.Code > 0 {
 		text = fmt.Sprintf("%s (code %d)", text, said.Code)
 	}
-	return said.Code, text
+	return said.Code, text, said.Code > 0 || said.Title != "" && said.Status.Kind() == '0'
 }
 
 func short(text string) string {
