@@ -214,6 +214,7 @@ Set `VIKUNJA_MCP_READ_ONLY=true` to expose only the board-reading tools to a rev
 - [CLI subcommands](docs/cli.md): `doctor`, `check-config`, `check-update`, `ready`, and `close` for CI
 - [HTTP transport](docs/http.md): one shared server, health and readiness
 - [Reverse proxies and tunnels](docs/reverse-proxy.md): proxy examples, health checks, Cloudflare Tunnel, Tailscale and WireGuard
+- [Dashboards](docs/dashboards.md): counts of the board on Homepage or Glance, and the calls of this server in Grafana
 - [Changelog](CHANGELOG.md)
 
 ## Security

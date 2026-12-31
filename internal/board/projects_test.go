@@ -46,3 +46,20 @@ func TestANumberIsAnIDBeforeATitle(t *testing.T) {
 		}
 	}
 }
+
+// The second list has the open projects too, so a project in it is not archived for that reason.
+func TestAProjectMadeBetweenTwoListsIsNotArchived(t *testing.T) {
+	made := false
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if made = made || r.URL.Query().Get("is_archived") == "true"; !made {
+			fmt.Fprint(w, `{"items":[],"page":1,"per_page":50,"total":0,"total_pages":0}`)
+			return
+		}
+		fmt.Fprint(w, `{"items":[{"id":5,"title":"Garden"}],"page":1,"per_page":50,"total":1,"total_pages":1}`)
+	}))
+	defer upstream.Close()
+	s := &Session{Call: vikunja.NewClient(upstream.URL, 5*time.Second, nil).Call(vikunja.Token{})}
+	if got, err := s.Project(t.Context(), "garden"); err != nil || got.ID != 5 {
+		t.Errorf("got project %d and %v", got.ID, err)
+	}
+}
