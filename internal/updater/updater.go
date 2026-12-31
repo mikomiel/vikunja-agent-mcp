@@ -228,7 +228,7 @@ func runUpgrade(ctx context.Context, args []string, cfg Config) error {
 		return errors.New("refusing non-interactive upgrade: stdin and stdout must be attached to a terminal for confirmation")
 	}
 
-	redactor := NewRedactor()
+	redactor := redactorFor(cfg.Env)
 
 	current, err := inspectImage(ctx, cfg.Runner, cfg.Env, redactor, CurrentTag)
 	if err != nil {
@@ -375,7 +375,7 @@ func runRollback(ctx context.Context, args []string, cfg Config) error {
 		return err
 	}
 
-	redactor := NewRedactor()
+	redactor := redactorFor(cfg.Env)
 
 	previous, err := inspectImage(ctx, cfg.Runner, cfg.Env, redactor, PreviousTag)
 	if err != nil {
@@ -451,7 +451,7 @@ func runDoctor(ctx context.Context, args []string, cfg Config) error {
 		return err
 	}
 
-	redactor := NewRedactor()
+	redactor := redactorFor(cfg.Env)
 	failed := 0
 	var writeErr error
 	record := func(check string, ok bool, detail, fix string) {

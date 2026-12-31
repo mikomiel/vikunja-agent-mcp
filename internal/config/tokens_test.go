@@ -317,4 +317,8 @@ func TestAPlaceholderAndATokenFile(t *testing.T) {
 			t.Errorf("a file with %q: got %q and %v", content, got, err)
 		}
 	}
+	unfilled := map[string]string{"VIKUNJA_MCP_AUTH_TOKEN": "${VIKUNJA_MCP_AUTH_TOKEN}"}
+	if got, err := takers["VIKUNJA_MCP_AUTH_TOKEN_FILE"](unfilled, holding(t, "synthetic-token")); err != nil || got != "synthetic-token" {
+		t.Errorf("the HTTP token: got %q and %v", got, err)
+	}
 }

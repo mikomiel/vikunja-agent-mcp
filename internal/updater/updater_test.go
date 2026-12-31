@@ -1297,3 +1297,30 @@ func TestRedactor(t *testing.T) {
 		t.Fatalf("redactor mangled short non-secret text: %q", got)
 	}
 }
+
+func TestProxyPasswordsAndCertificates(t *testing.T) {
+	env := map[string]string{
+		"HTTPS_PROXY": "http://demo:ci-demo%2Fproxy@proxy.example.com:3128", "http_proxy": "demo:ci-demo-plain@proxy.example.com:3128",
+		"SSL_CERT_FILE": "/etc/demo/ca.pem", "SSL_CERT_DIR": "/etc/demo/certs",
+	}
+	runner := &fakeRunner{handler: func(updater.CommandSpec) (updater.CommandResult, error) {
+		return updater.CommandResult{ExitCode: 1, Stderr: []byte("proxy " + env["HTTPS_PROXY"] + " or " + env["http_proxy"] +
+			" with ci-demo/proxy, then https://other:ci-demo-other@example.com/")}, errors.New("exit status 1")
+	}}
+	health := httptest.NewServer(http.NotFoundHandler())
+	defer health.Close()
+	var stdout bytes.Buffer
+	err := updater.Run(context.Background(), []string{"doctor", "--health-url", health.URL}, updater.Config{
+		Runner: runner, Stdout: &stdout, Stderr: &stdout,
+		Env: func(name string) (string, bool) { value, ok := env[name]; return value, ok },
+	})
+	if err == nil || !strings.Contains(stdout.String(), "[REDACTED]") || strings.Contains(stdout.String(), "ci-demo") {
+		t.Errorf("got %v and %s", err, stdout.String())
+	}
+	for _, call := range runner.snapshot() {
+		if call.name != "systemctl" && (!slices.Contains(call.env, "SSL_CERT_FILE=/etc/demo/ca.pem") ||
+			!slices.Contains(call.env, "SSL_CERT_DIR=/etc/demo/certs")) {
+			t.Errorf("%s runs without the certificates: %q", call.name, call.env)
+		}
+	}
+}

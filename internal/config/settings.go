@@ -100,7 +100,8 @@ func Load(environment Environment) (Settings, error) {
 	}
 	// A token file that gives no token stops the start, so the server never runs without the token
 	// that somebody configured.
-	path, err := tokenFile(environment.Get, "VIKUNJA_MCP_AUTH_TOKEN", "VIKUNJA_MCP_AUTH_TOKEN_FILE")
+	path, err := tokenFile(besideFile(environment.Get, "VIKUNJA_MCP_AUTH_TOKEN"), "VIKUNJA_MCP_AUTH_TOKEN",
+		"VIKUNJA_MCP_AUTH_TOKEN_FILE")
 	if err != nil {
 		return Settings{}, err
 	}
@@ -108,6 +109,10 @@ func Load(environment Environment) (Settings, error) {
 		if settings.AuthToken, err = readToken(path); err != nil {
 			return Settings{}, fmt.Errorf("VIKUNJA_MCP_AUTH_TOKEN_FILE: %w", err)
 		}
+	} else if placeholder(settings.AuthToken) {
+		// Anybody can guess the name of a variable, so this text must never open the server.
+		return Settings{}, fmt.Errorf("VIKUNJA_MCP_AUTH_TOKEN holds a ${...} placeholder that was not filled in: " +
+			"set what it names where the server starts, or remove it")
 	}
 	// A blank value is a mistake of whoever set it, and must not switch a limit off without a word.
 	for _, one := range []struct{ name, value string }{
