@@ -24,7 +24,8 @@ const maxCloseBodyBytes = 256 << 10
 
 // maxCloseBodyTime limits the read of a body. An ordinary body takes some milliseconds, but the
 // Markdown parser needs quadratic time for some bodies, such as one with many open brackets.
-const maxCloseBodyTime = 3 * time.Second
+// Only a test changes it.
+var maxCloseBodyTime = 3 * time.Second
 
 // maxCloseBodyMemory limits the memory of the command during that read. An ordinary body needs less
 // than 64 MiB, but the HTML parser repeats each open <b title="..."> in every later paragraph.
