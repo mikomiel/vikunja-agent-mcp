@@ -88,7 +88,6 @@
     },
     {
       "name": "ready work leaves out blocked tasks, tasks in progress and epics",
-      "difference": 54,
       "config": ["[lanes]", "in_progress = 'In Progress'"],
       "board": {"lanes": ["In Progress"], "tasks": [
         {"title": "Free"},
@@ -138,7 +137,6 @@
     },
     {
       "name": "a blocker in another project is named by its id",
-      "difference": 65,
       "board": {
         "tasks": [{"title": "Waits"}],
         "projects": [{"title": "Garden", "identifier": "GARDEN", "tasks": [{"title": "Blocks"}]}]
@@ -163,7 +161,6 @@
     },
     {
       "name": "a task of a project without an identifier is left out under its id",
-      "difference": 45,
       "board": {"projects": [
         {"title": "Garden", "tasks": [{"title": "Dig"}, {"title": "Plant", "relations": {"blocked": ["Dig"]}}]},
         {"title": "Kitchen", "tasks": [{"title": "Shop"}, {"title": "Cook", "relations": {"blocked": ["Shop"]}}]}
@@ -177,7 +174,6 @@
     },
     {
       "name": "the pin hides the tasks of other projects, but not that they are open",
-      "difference": 33,
       "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
       "board": {
         "tasks": [{"title": "Waits", "labels": ["bug"]}],
@@ -217,7 +213,6 @@
     },
     {
       "name": "a parent lists its subtasks in all projects, and those of its project with ready_only",
-      "difference": 66,
       "board": {
         "tasks": [{"title": "Epic", "relations": {"subtask": ["Near"]}}, {"title": "Near"}],
         "projects": [{"title": "Garden", "identifier": "GRD", "tasks": [{"title": "Far away"}]}]
@@ -298,7 +293,6 @@
     },
     {
       "name": "the identifier of a project can have hyphens and digits",
-      "difference": 63,
       "board": {
         "projects": [
           {
@@ -354,7 +348,6 @@
     },
     {
       "name": "an archived project is read by its id, and its name says so",
-      "difference": 11,
       "board": {"projects": [{"title": "Garden", "identifier": "GARDEN", "is_archived": true}]},
       "steps": [
         {"tool": "vikunja_list_tasks", "args": {"project": "${Garden}"}, "expect": {"count": 0}},
@@ -365,7 +358,6 @@
     },
     {
       "name": "a new task for an archived project is refused",
-      "difference": 9,
       "config": ["project = 'Garden'", "[labels]", "allowed = ['bug']"],
       "board": {"projects": [{"title": "Garden", "is_archived": true}], "tasks": [{"title": "Water"}]},
       "steps": [
@@ -378,7 +370,6 @@
     },
     {
       "name": "the name of an archived project is not taken for a part of another title",
-      "difference": 9,
       "board": {"projects": [{"title": "Garden", "is_archived": true}, {"title": "Garden Old"}, {"title": "Kitchen", "is_archived": true}, {"title": "Kitchen 1"}, {"title": "Kitchen 2"}]},
       "steps": [
         {"tool": "vikunja_create_task", "args": {"title": "Water", "project": "Garden"}, "error": ["${Garden}", "archived"], "expect": {"code": "refused"}},
@@ -390,7 +381,6 @@
     },
     {
       "name": "a project is also named by its identifier, and a title that equals one is ambiguous",
-      "difference": 42,
       "board": {"projects": [{"title": "Garden", "identifier": "PLOT"}, {"title": "PLOT", "identifier": "LAND", "tasks": [{"title": "Survey"}]}]},
       "steps": [
         {"tool": "vikunja_list_tasks", "args": {"project": "LAND"}, "expect": {"count": 1}},
@@ -399,7 +389,6 @@
     },
     {
       "name": "an error about labels or lanes states its kind in code",
-      "difference": 43,
       "faults": [
         {"method": "GET", "path": "/labels", "skip": 1, "merge": {"total": 999}},
         {"method": "GET", "path": "/labels", "skip": 1, "status": 500, "body": {"title": "Broken", "status": 500, "detail": "database is locked"}},
@@ -415,7 +404,6 @@
     },
     {
       "name": "a list takes every label with the title",
-      "difference": 21,
       "board": {"tasks": [{"title": "One", "labels": ["docs"]}, {"title": "Two"}, {"title": "Three"}]},
       "steps": [
         {"api": ["POST", "/labels", {"title": "docs"}], "save": "second"},
@@ -429,7 +417,6 @@
     },
     {
       "name": "a list does not mix two spellings of a label",
-      "difference": 21,
       "board": {"tasks": [{"title": "One", "labels": ["docs"]}]},
       "steps": [
         {"api": ["POST", "/labels", {"title": "Docs"}]},
@@ -543,13 +530,11 @@
     },
     {
       "name": "create refuses an unknown lane before it writes",
-      "difference": 1,
       "steps": [{"tool": "vikunja_create_task", "args": {"title": "X", "project": "Demo", "lane": "Nowhere"}, "error": ["Nowhere"]}],
       "after": "unchanged"
     },
     {
       "name": "a create that fails half way says which task exists and which step failed",
-      "difference": 1,
       "board": {"labels": ["docs"]},
       "faults": [{"method": "POST", "path": "/tasks/\\d+/labels", "status": 500, "body": {"title": "Broken", "status": 500, "detail": "database is locked"}}],
       "steps": [
@@ -561,7 +546,6 @@
     },
     {
       "name": "a create that cannot be read back says which task exists",
-      "difference": 1,
       "board": {"labels": ["docs"]},
       "faults": [
         {
@@ -583,7 +567,6 @@
     },
     {
       "name": "create makes a missing project and shares it with nobody",
-      "difference": 2,
       "permissions": {"add": ["projects.create"]},
       "board": {},
       "steps": [
@@ -595,7 +578,6 @@
     },
     {
       "name": "a create that fails after it made the project names the project",
-      "difference": 1,
       "permissions": {"add": ["projects.create"]},
       "board": {},
       "faults": [
@@ -618,7 +600,6 @@
     },
     {
       "name": "a create with an unknown lane in a new project names the project",
-      "difference": 1,
       "permissions": {"add": ["projects.create"]},
       "board": {},
       "steps": [
@@ -638,7 +619,6 @@
     },
     {
       "name": "a number makes no project",
-      "difference": 9,
       "permissions": {"add": ["projects.create"]},
       "board": {},
       "steps": [
@@ -664,7 +644,6 @@
     },
     {
       "name": "an archived project is not made again",
-      "difference": 9,
       "permissions": {"add": ["projects.create"]},
       "board": {"projects": [{"title": "Garden", "identifier": "GARDEN", "is_archived": true}]},
       "steps": [
@@ -679,7 +658,6 @@
     },
     {
       "name": "a lookup that fails or is ambiguous makes no project",
-      "difference": 9,
       "permissions": {"add": ["projects.create"]},
       "board": {"projects": [{"title": "Garden north"}, {"title": "Garden south"}]},
       "steps": [
@@ -689,7 +667,6 @@
     },
     {
       "name": "a part of the title of another project is not the missing project",
-      "difference": 30,
       "permissions": {"add": ["projects.create"]},
       "board": {"projects": [{"title": "Garden north", "identifier": "GRD"}]},
       "steps": [
@@ -762,7 +739,6 @@
     },
     {
       "name": "a project list that cannot be read makes no project",
-      "difference": 9,
       "permissions": {"add": ["projects.create"]},
       "faults": [{"method": "GET", "path": "/projects", "times": 9, "status": 500, "body": {"detail": "try later"}}],
       "steps": [
@@ -772,7 +748,6 @@
     },
     {
       "name": "update changes the named fields and keeps the others",
-      "difference": 55,
       "board": {"tasks": [
         {"title": "Old title", "description": "<p>Keep me</p>", "priority": 2, "due_date": "2031-05-01T09:00:00Z", "labels": ["docs", "old"], "assignees": ["${me}"], "comments": ["<p>Hello</p>"]}
       ]},
@@ -792,7 +767,6 @@
     },
     {
       "name": "new reminders replace those that the call clears",
-      "difference": 46,
       "board": {"tasks": [{"title": "Work", "reminders": [{"reminder": "2031-01-01T08:00:00Z"}]}]},
       "steps": [{"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "clear_reminders": true, "reminders": ["2031-05-01T08:00:00Z"]}}],
       "after": {"tasks": {"DEMO-1": {"reminders": {"$exact": ["2031-05-01T08:00:00Z"]}}}}
@@ -808,7 +782,6 @@
     },
     {
       "name": "an immutable label keeps the description, and nothing else",
-      "difference": 29,
       "config": ["[labels]", "immutable = ['frozen']"],
       "board": {"tasks": [{"title": "Old", "description": "<p>Keep me</p>", "labels": ["Frozen"]}]},
       "steps": [
@@ -842,7 +815,6 @@
     },
     {
       "name": "an immutable label keeps the description in every project",
-      "difference": 29,
       "config": ["project = 'Garden'", "[labels]", "immutable = ['frozen']"],
       "board": {
         "tasks": [{"title": "Old", "description": "<p>Keep me</p>", "labels": ["frozen"]}],
@@ -902,7 +874,6 @@
     },
     {
       "name": "an update removes the label with the exact title first",
-      "difference": 21,
       "board": {"tasks": [{"title": "One", "labels": ["docs", "Docs"]}]},
       "steps": [
         {
@@ -919,7 +890,6 @@
     },
     {
       "name": "two labels with one title are not guessed at",
-      "difference": 21,
       "board": {"tasks": [{"title": "One"}]},
       "steps": [
         {"api": ["POST", "/labels", {"title": "docs"}]},
@@ -935,7 +905,6 @@
     },
     {
       "name": "a label that the task has is no guess",
-      "difference": 64,
       "board": {"tasks": [{"title": "One", "labels": ["docs"]}]},
       "steps": [
         {"api": ["POST", "/labels", {"title": "docs"}]},
@@ -949,7 +918,6 @@
     },
     {
       "name": "two spellings of a label in one call are two labels",
-      "difference": 21,
       "board": {"tasks": [{"title": "One"}]},
       "steps": [
         {"api": ["POST", "/labels", {"title": "Backend"}]},
@@ -968,7 +936,6 @@
     },
     {
       "name": "the rules of a board that the account cannot see stop no other project",
-      "difference": 23,
       "config": ["project = 'Garden'"],
       "board": {},
       "steps": [
@@ -981,7 +948,6 @@
     },
     {
       "name": "an empty lane is no lane, and a priority can be a number",
-      "difference": 22,
       "board": {},
       "steps": [
         {
@@ -1020,7 +986,6 @@
     },
     {
       "name": "a task that moved is still found by its old identifier",
-      "difference": 63,
       "board": {"tasks": [{"title": "Traveller"}, {"title": "Stays"}], "projects": [{"title": "Garden", "identifier": "GRD"}]},
       "steps": [
         {"api": ["PATCH", "/tasks/${DEMO-1}", {"project_id": "${Garden}"}]},
@@ -1030,7 +995,6 @@
     },
     {
       "name": "the pin holds for a task that moved away",
-      "difference": 70,
       "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
       "board": {"tasks": [{"title": "Traveller"}], "projects": [{"title": "Garden", "identifier": "GRD"}]},
       "steps": [
@@ -1071,7 +1035,6 @@
     },
     {
       "name": "a read gives the version for the next edit, also without a checklist",
-      "difference": 52,
       "board": {"tasks": [{"title": "Plan", "description": "<p>Old plan</p>"}]},
       "steps": [
         {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "save": "seen", "expect": {"updated": {"$any": true}, "checklist": {"$absent": true}}},
@@ -1081,7 +1044,6 @@
     },
     {
       "name": "update with an old version is a conflict, also with replace_checklist, and writes nothing",
-      "difference": 52,
       "board": {"tasks": [{"title": "Steps", "description": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"false\"><p>Write tests</p></li></ul>"}]},
       "steps": [
         {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "description": "Plain", "replace_checklist": true, "if_unchanged_since": "2026-01-02T03:04:05Z"}, "error": ["DEMO-1", "Nothing was written"], "expect": {"code": "conflict"}},
@@ -1092,7 +1054,6 @@
     },
     {
       "name": "a blank version is a bad argument, not a change of the task",
-      "difference": 52,
       "board": {"tasks": [{"title": "Steps", "description": "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"false\"><p>Write tests</p></li></ul>"}]},
       "steps": [
         {"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "title": "Other", "lane": "", "if_unchanged_since": ""}, "error": ["if_unchanged_since"], "expect": {"code": "invalid_argument", "write": "not_sent"}},
@@ -1102,7 +1063,6 @@
     },
     {
       "name": "an update that Vikunja refuses writes nothing and says why",
-      "difference": 69,
       "board": {"tasks": [{"title": "Old"}]},
       "faults": [{"method": "PATCH", "path": "/tasks/\\d+", "status": 422, "body": {"title": "Unprocessable Entity", "status": 422, "detail": "validation failed"}}],
       "steps": [{"tool": "vikunja_update_task", "args": {"task_id": "DEMO-1", "title": "New", "assignees": ["${me}"], "labels": ["docs"]}, "error": ["validation failed"], "expect": {"code": "http_422", "write": "refused", "failed_step": {"$absent": true}}}],
@@ -1110,7 +1070,6 @@
     },
     {
       "name": "descriptions and comments keep literal text",
-      "difference": 6,
       "steps": [
         {"tool": "vikunja_create_task", "args": {"title": "Literal", "project": "Demo", "description": "Use <sample> when 2 < 3 && 5 > 4"}},
         {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"task": {"description": "Use <sample> when 2 < 3 && 5 > 4"}}},
@@ -1120,7 +1079,6 @@
     },
     {
       "name": "descriptions and comments become Markdown",
-      "difference": 28,
       "board": {
         "tasks": [
           {
@@ -1145,7 +1103,6 @@
     },
     {
       "name": "complete closes a task and records the evidence",
-      "difference": 55,
       "board": {"tasks": [{"title": "Work", "lane": "Doing"}]},
       "steps": [
         {"tool": "vikunja_complete_task", "args": {"task_id": "DEMO-1", "comment": "Shipped"}, "expect": {"comment_id": {"$any": true}, "pr": {"$absent": true}, "task": {"identifier": "DEMO-1", "done": true, "due_date": {"$absent": true}, "labels": {"$absent": true}}}}
@@ -1174,7 +1131,6 @@
     },
     {
       "name": "complete counts the open subtasks that the pin hides",
-      "difference": 33,
       "env": {"VIKUNJA_MCP_PINNED_PROJECT": "Demo"},
       "board": {
         "tasks": [
@@ -1239,7 +1195,6 @@
     },
     {
       "name": "a task that repeats starts over with its next dates instead of closing",
-      "difference": 67,
       "board": {"tasks": [
         {"title": "Water", "lane": "Doing", "repeat_after": 86400, "due_date": "2031-05-01T09:00:00Z", "start_date": "2031-04-30T09:00:00Z", "reminders": [{"reminder": "2031-05-01T08:00:00Z"}]},
         {"title": "Feed", "lane": "Doing", "repeat_after": 86400, "due_date": "2031-05-01T09:00:00Z"}
@@ -1318,7 +1273,6 @@
     },
     {
       "name": "check says why boxes that are only text cannot be ticked, and how to repair them",
-      "difference": 51,
       "board": {"tasks": [{"title": "Steps", "description": "<p>## Open work</p><p>- [ ] Write tests<br>- [ ] Write docs</p>"}]},
       "steps": [
         {"tool": "vikunja_check_item", "args": {"task_id": "DEMO-1", "item": "docs"}, "error": ["stored as plain text", "vikunja_update_task"]},
@@ -1329,7 +1283,6 @@
     },
     {
       "name": "check writes an item again that somebody else opened at the same moment",
-      "difference": 24,
       "board": {
         "tasks": [
           {
@@ -1363,7 +1316,6 @@
     },
     {
       "name": "check reports no tick that is gone",
-      "difference": 24,
       "board": {
         "tasks": [
           {
@@ -1398,7 +1350,6 @@
     },
     {
       "name": "check with a version writes once, also when somebody else opens the item",
-      "difference": 24,
       "board": {
         "tasks": [
           {
@@ -1454,7 +1405,6 @@
     },
     {
       "name": "a tick that cannot be read back is reported as written",
-      "difference": 24,
       "board": {
         "tasks": [
           {
@@ -1485,7 +1435,6 @@
     },
     {
       "name": "a tick with a version that cannot be read back is not to be repeated as it is",
-      "difference": 24,
       "board": {
         "tasks": [
           {
@@ -1534,7 +1483,6 @@
     },
     {
       "name": "assign adds, replaces and removes people, and changed repeats the request",
-      "difference": 55,
       "board": {"tasks": [{"title": "Work", "assignees": ["${me}"]}]},
       "steps": [
         {"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": ["${me}", "${other}"]}, "expect": {"requested_mode": "add", "changed": ["${me}", "${other}"], "task": {"assignees": {"$length": 2}}}},
@@ -1549,7 +1497,6 @@
     },
     {
       "name": "assign takes the people in one text",
-      "difference": 68,
       "board": {"tasks": [{"title": "Shared"}]},
       "steps": [{"tool": "vikunja_assign", "args": {"task_id": "DEMO-1", "usernames": "${me}"}, "expect": {"changed": {"$exact": ["${me}"]}}}],
       "after": {"tasks": {"DEMO-1": {"assignees": {"$exact": ["${me}"]}}}}
@@ -1569,7 +1516,6 @@
     },
     {
       "name": "assign removes a person who cannot see the project any more, and leaves out who does not have the task",
-      "difference": 47,
       "account": "user",
       "board": {"tasks": [{"title": "Work", "assignees": ["${me}", "${other}"]}], "projects": [{"title": "Garden", "shared": false}]},
       "steps": [

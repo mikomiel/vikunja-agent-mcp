@@ -3,7 +3,6 @@
   "cases": [
     {
       "name": "one call changes the same fields of several tasks, and again without harm",
-      "difference": 71,
       "env": {"VIKUNJA_TZ": "Europe/Berlin"},
       "board": {"labels": ["docs"], "tasks": [
         {"title": "One", "due_date": "2031-05-01T00:00:00Z", "reminders": [{"reminder": "2031-01-01T08:00:00Z"}]},
@@ -128,7 +127,6 @@
     },
     {
       "name": "a write that is refused in the middle names the tasks before and after it, and the same call then finishes",
-      "difference": 71,
       "board": {"tasks": [{"title": "One"}, {"title": "Two"}, {"title": "Three"}, {"title": "Four"}]},
       "faults": [{"method": "PATCH", "path": "/tasks/\\d+", "skip": 1, "status": 403, "body": {"detail": "no write access"}}],
       "steps": [
