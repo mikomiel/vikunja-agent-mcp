@@ -52,6 +52,9 @@ func TestOnlyTheWholeFormIsAClaim(t *testing.T) {
 	for name, one := range map[string]struct{ comment, want string }{
 		"plain":                      {form("demo-agent"), "demo-agent"},
 		"signs of HTML and Markdown": {form(`<b>A&B</b> *x* "y"`), `<b>A&B</b> *x* "y"`},
+		"a name of 80 characters":    {form(strings.Repeat("é", 80)), strings.Repeat("é", 80)},
+		"a name of 81 characters":    {form(strings.Repeat("é", 81)), ""},
+		"a carriage return":          {fmt.Sprintf(claimForm, "A&#13;B"), ""},
 		"the words of the form":      {form("x takes this task. Reference: y"), "x takes this task. Reference: y"},
 		"a replacing one": {form("demo-agent") + "<p>It replaces a claim that old left over. Reference: abcdefgh2346</p>",
 			"demo-agent"},

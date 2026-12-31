@@ -14,7 +14,7 @@ The server needs Vikunja 2.8.0 or later and is tested with 2.9.1. It reads envir
 | `VIKUNJA_TZ` | `UTC` | Time zone for dates without one, such as `Europe/Berlin` |
 | `VIKUNJA_TIMEOUT` | `30` | Seconds without an answer from Vikunja before one request fails |
 | `VIKUNJA_DEADLINE` | `60` | Seconds for one tool call, over all of its requests |
-| `VIKUNJA_MCP_PINNED_PROJECT` | none | Limit the tools to the tasks of this project (id, identifier or title). Labels belong to the account and not to a project, so `vikunja_manage_labels` [lists all titles](../README.md#security) |
+| `VIKUNJA_MCP_PINNED_PROJECT` | none | Limit the tools to the tasks of this project (id, identifier or title; a number is only an id). Labels belong to the account and not to a project, so `vikunja_manage_labels` [lists all titles](../README.md#security) |
 | `VIKUNJA_MCP_PINNED_ACTOR` | none | Act as this actor in every call |
 | `VIKUNJA_MCP_ADMIN_TOOLS` | `false` | Offer the tools that create and share projects and manage teams. `create_project_if_missing` of `vikunja_create_task` does not depend on it, but on the [token](#token-permissions) |
 | `VIKUNJA_MCP_READ_ONLY` | `false` | Offer only the eight tools that read the board. This is a second limit for review or triage agents: also give the server a [token that can only read](#token-permissions). Cannot be combined with `VIKUNJA_MCP_ADMIN_TOOLS` |
@@ -80,7 +80,7 @@ Vikunja sends the oldest 50 comments with a task. For a longer history the serve
 
 ### Claims
 
-A claim is a comment that says who works on a task, so that two agents do not work on the same one. The server counts only a comment in one of these whole forms, whoever wrote it: a heading, and then the paragraph. In a quotation, a list or a code block it does not count. A reference is 12 characters from `a` to `z` and `2` to `7`.
+A claim is a comment that says who works on a task, so that two agents do not work on the same one. The server counts only a comment in one of these whole forms, whoever wrote it: a heading, and then the paragraph. In a quotation, a list or a code block it does not count. A reference is 12 characters from `a` to `z` and `2` to `7`. The name of the worker has at most 80 characters and no control characters.
 
 - "Claim", then "demo-agent takes this task. Reference: abcdefgh2345". A second paragraph can say "It replaces a claim that old-agent left over. Reference: abcdefgh2346". Or it says "It continues the claim with the reference abcdefgh2346", when the same worker repeated its call. After a [takeover](#taking-over-a-task) it says "It takes over from old-agent. Reference: abcdefgh2346", or "It takes over a task that nobody had claimed"; when people were already assigned, either form ends with ". Assignees: 1, 2" with their numeric account ids. A release can name any of the references of a claim.
 - "Release", then "This ends the claim with the reference abcdefgh2345".
@@ -224,7 +224,7 @@ A server with `VIKUNJA_MCP_PINNED_ACTOR` reads only the file of that actor. With
 
 Every table and key is optional. An unknown key or an empty text stops the server, so neither can switch a rule off without a word.
 
-A typing mistake in the value of `project` does not stop the server. The value matches the id, the full title or the identifier of a project. When it matches no project that the account can see, `labels.allowed` and `lanes.severity_needs_bug` apply to no write. The other rules do not depend on `project`: `labels.immutable`, the priority that the lane of a severity gives, and what `ready_only` leaves out are the same in every project. After a change of the name, call `vikunja_whoami`, which writes nothing: `board.visible` is `false` when the name matches no project and `null` when the projects are too many to tell, and `board.problem` says what is wrong, also when several projects have the name.
+A typing mistake in the value of `project` does not stop the server. The value matches the id, the full title or the identifier of a project, and a number is only an id. When it matches no project that the account can see, `labels.allowed` and `lanes.severity_needs_bug` apply to no write. The other rules do not depend on `project`: `labels.immutable`, the priority that the lane of a severity gives, and what `ready_only` leaves out are the same in every project. After a change of the name, call `vikunja_whoami`, which writes nothing: `board.visible` is `false` when the name matches no project and `null` when the projects are too many to tell, and `board.problem` says what is wrong, also when several projects have the name.
 
 ```toml
 project = "Demo"  # the board for the bug and lane tools when a call names no project
@@ -302,7 +302,7 @@ A call that assigns people takes a username, or the name or `display_name` of an
 
 One call reads at most 1,000 rows of a list.
 
-A project given by its id is read directly, also in `VIKUNJA_MCP_PINNED_PROJECT` and in `project` of the config file. With more than 1,000 projects, give the id: a project is then not found by its title or identifier, and a task not by a reference such as `DEMO-12`. Such a call fails with `incomplete`, and so do `vikunja_list_projects`, `create_project_if_missing` with a name, and a new task without a project or a pin, because the Inbox cannot be found. So does a change of labels or lanes in a project that the account cannot read by its id, when `project` of the config file is a title or an identifier: only the list could tell whether it is that project.
+A project given by its id is read directly, also in `VIKUNJA_MCP_PINNED_PROJECT` and in `project` of the config file. In these two settings, a number is only an id, never a title or an identifier. With more than 1,000 projects, give the id: a project is then not found by its title or identifier, and a task not by a reference such as `DEMO-12`. Such a call fails with `incomplete`, and so do `vikunja_list_projects`, `create_project_if_missing` with a name, and a new task without a project or a pin, because the Inbox cannot be found. So does a change of labels or lanes in a project that the account cannot read by its id, when `project` of the config file is a title or an identifier: only the list could tell whether it is that project.
 
 With more than 1,000 labels, a label is found through the search of Vikunja, and only by exactly the title that is stored. Another spelling, also one that differs only in case, fails with `incomplete`, and no label is made: this also holds for the bug label of the config file in the tools that list or file bugs. The search does not show whether another label has a similar title, so a spelling is not guessed. `detach` still takes any spelling of a label that is on the task. A title that is a number, or has a number between commas, such as `2026` or `docs,5`, fails with `incomplete` without a search, because Vikunja takes that for a label id. The `list` action of `vikunja_manage_labels` fails.
 

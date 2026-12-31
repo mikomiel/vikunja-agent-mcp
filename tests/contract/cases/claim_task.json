@@ -302,6 +302,25 @@
       ]
     },
     {
+      "name": "a comment that names a worker with a carriage return is no claim",
+      "board": {"tasks": [{"title": "Work", "comments": ["<h3>Claim</h3><p>A&#13;B takes this task. Reference: abcdefgh2345</p>"]}]},
+      "steps": [
+        {"later": 61},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "demo-agent"}, "expect": {"claim": {"worker": "demo-agent"}, "replaced": {"$absent": true}, "task": {"lane": "Doing"}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${account}"], "comments": {"$length": 2}}}}
+    },
+    {
+      "name": "a comment that names a worker with more than 80 characters is no claim",
+      "board": {"tasks": [{"title": "Work", "comments": ["<h3>Claim</h3><p>xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx takes this task. Reference: abcdefgh2345</p>"]}]},
+      "steps": [
+        {"tool": "vikunja_get_task", "args": {"task_id": "DEMO-1"}, "expect": {"comments": {"total": 1, "claim": {"$absent": true}}}},
+        {"later": 61},
+        {"tool": "vikunja_claim_task", "args": {"task_id": "DEMO-1", "worker": "demo-agent"}, "expect": {"claim": {"worker": "demo-agent"}, "replaced": {"$absent": true}, "task": {"lane": "Doing"}}}
+      ],
+      "after": {"tasks": {"DEMO-1": {"lane": "Doing", "assignees": ["${account}"], "comments": {"$length": 2}}}}
+    },
+    {
       "name": "a takeover is given up when the holder writes just before its comment",
       "account": "bot", "board": {"tasks": [{"title": "Work", "lane": "Doing", "assignees": ["${me}"], "comments": ["<h3>Claim</h3><p>demo-agent takes this task. Reference: abcdefgh2345</p>"]}]},
       "faults": [{"method": "POST", "path": "/tasks/\\d+/comments", "meanwhile": {"method": "POST", "path": "/tasks/${DEMO-1}/comments", "body": {"comment": "<p>Still on it</p>"}}}],

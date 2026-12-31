@@ -85,6 +85,60 @@ func TestAPinnedIDReadsNoOtherProject(t *testing.T) {
 	}
 }
 
+// Anybody can share a project whose title or identifier is a number. A lookup that fails says nothing about the id.
+func TestANumberInTheSettingsIsOnlyAnID(t *testing.T) {
+	const others = `{"id":8,"title":"42"},{"id":9,"title":"Garden","identifier":"42"},{"id":10,"title":"0"}`
+	for _, one := range []struct {
+		name, setting, rows string
+		status, listStatus  int
+		want                int64 // 0 is no project.
+		refused             string
+	}{
+		{"not found", "42", others, 404, 200, 0, "PROJECT_PIN_UNRESOLVED"},
+		{"not allowed", "42", others, 403, 200, 0, "PROJECT_PIN_UNRESOLVED"},
+		{"only a title", "42", `{"id":8,"title":"42"}`, 404, 200, 0, "PROJECT_PIN_UNRESOLVED"},
+		{"only an identifier", "42", `{"id":9,"title":"Garden","identifier":"42"}`, 404, 200, 0, "PROJECT_PIN_UNRESOLVED"},
+		{"no id", "0", others, 404, 200, 0, "PROJECT_PIN_UNRESOLVED"},
+		{"only in the list", "42", others + `,{"id":42,"title":"Demo"}`, 403, 200, 42, ""},
+		{"a broken read", "42", others, 500, 200, 0, "500"},
+		{"a broken list", "42", others, 404, 500, 0, "500"},
+	} {
+		session := func() *Session {
+			s, _ := found(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/v2/projects":
+					w.WriteHeader(one.listStatus)
+					fmt.Fprintf(w, `{"items":[%s],"page":1,"per_page":50,"total":%d,"total_pages":1}`, one.rows, strings.Count(one.rows, `"id"`))
+				case "/api/v2/projects/10":
+					fmt.Fprint(w, `{"id":10,"title":"0"}`)
+				default:
+					w.WriteHeader(one.status)
+				}
+			})
+			return s
+		}
+		s := session()
+		s.Settings.PinnedProject = one.setting
+		pinned, err := s.Pinned(t.Context())
+		if one.want != 0 && (err != nil || pinned.ID != one.want) {
+			t.Errorf("%s: the pin is %v and %v, want %d", one.name, pinned, err, one.want)
+		}
+		if one.want == 0 && (err == nil || !strings.Contains(err.Error(), one.refused) ||
+			one.refused == "500" && strings.Contains(err.Error(), "UNRESOLVED")) {
+			t.Errorf("%s: the pin is %v and %v, want the error %s", one.name, pinned, err, one.refused)
+		}
+		s = session()
+		s.Policy.Project = one.setting
+		policy, err := s.OfPolicy(t.Context())
+		if (err != nil) != (one.refused == "500") || one.want == 0 && len(policy) > 0 || one.want != 0 && !slices.Equal(ids(policy), []int64{one.want}) {
+			t.Errorf("%s: the config file names %v and %v, want %d", one.name, ids(policy), err, one.want)
+		}
+		if is, err := s.IsBoard(t.Context(), 10); one.refused != "500" && (is || err != nil) {
+			t.Errorf("%s: another project is the board: %t and %v", one.name, is, err)
+		}
+	}
+}
+
 // The exact owner of an Inbox wins, and another case counts only when one account can be meant.
 func TestTheInboxOfAUsername(t *testing.T) {
 	inbox := func(id int, owner string) string {

@@ -79,16 +79,13 @@
       ]
     },
     {
-      "name": "the pin and the config file can name a project whose title is a number",
+      "name": "a number in the pin and in the config file is only an id",
       "difference": 27,
       "env": {"VIKUNJA_MCP_PINNED_PROJECT": "2026"},
       "config": ["project = '2026'"],
       "board": {"projects": [{"title": "2026", "identifier": "YEAR"}]},
       "steps": [
-        {
-          "tool": "vikunja_whoami",
-          "expect": {"projects_visible": 1, "board": {"$exact": {"name": "2026", "visible": true}}}
-        }
+        {"tool": "vikunja_whoami", "error": ["PROJECT_PIN_UNRESOLVED", "a number is only an id"]}
       ]
     },
     {
