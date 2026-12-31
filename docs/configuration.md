@@ -318,7 +318,8 @@ Errors, arguments and lists:
 
 Projects, lanes and labels:
 
-- `project` in a call takes an id, identifier or title, or else a part of one title; `vikunja_share_project` and `create_project_if_missing` need the whole name. A name that fits two projects is refused as `ambiguous`, and so is the name of a team that two teams have, in any case of letters. The error for a team gives their ids, and nothing is written.
+- `project` in a call takes an id, identifier or title, or else a part of one title; `vikunja_share_project` and `create_project_if_missing` need the whole name. A name that fits two projects is refused as `ambiguous`.
+- When two teams have one name, in any case of letters, a call that gives this team access or changes its members is refused as `ambiguous`, with the ids of the teams, and writes nothing. `create` of `vikunja_manage_team` makes a team also when others have that name.
 - An archived project is read by its id and takes no new task. Its name is refused, so `create_project_if_missing` does not make a second one. `vikunja_list_projects` shows it with `include_archived`, but not under `VIKUNJA_MCP_PINNED_PROJECT`.
 - A pin by title or identifier is looked up in each call, so a new project that takes the name counts without a restart. Pin the id to keep one project.
 - A task identifier such as `MY-APP-1` or `3D-1` can be written in any case. A task that moved to another project is still found by its old identifier.
