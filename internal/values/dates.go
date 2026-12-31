@@ -88,7 +88,8 @@ func ParseDateTime(text string, now time.Time, zone *time.Location) (time.Time, 
 	if t, ok := parseISO(text, zone); ok {
 		return t, nil
 	}
-	return time.Time{}, fmt.Errorf("cannot read date %q: use ISO-8601, e.g. 2026-08-01 or 2026-08-01T09:00:00+02:00", text)
+	return time.Time{}, fmt.Errorf("cannot read date %q: use ISO-8601, e.g. 2026-08-01 or 2026-08-01T09:00:00+02:00, "+
+		"today, tomorrow or +3d", text)
 }
 
 // wall returns the instant at which zone shows the date and clock that asUTC

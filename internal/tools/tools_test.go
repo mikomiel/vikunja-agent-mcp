@@ -203,7 +203,32 @@ func TestActorIsAcceptedWhenThereIsNothingToChoose(t *testing.T) {
 			if content, err := json.Marshal(result.StructuredContent); err != nil || !strings.Contains(string(content), one.contains) {
 				t.Errorf("got %s and %v, want %s", content, err, one.contains)
 			}
+			result, err = session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_list_projects", Arguments: map[string]any{"name": "x"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "(this tool has: include_archived)"
+			if one.listed {
+				want = "(this tool has: actor, include_archived)"
+			}
+			if content, err := json.Marshal(result.StructuredContent); err != nil || !strings.Contains(string(content), want) {
+				t.Errorf("got %s and %v, want %s", content, err, want)
+			}
 		})
+	}
+}
+
+// The log names the actor argument also where the schema does not.
+func TestTheLogNamesAnActorThatIsNotListed(t *testing.T) {
+	lines := make(written, 10)
+	session := logged(t, nil, slog.NewTextHandler(lines, nil), func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"items":[],"page":1,"per_page":50,"total":0,"total_pages":0}`)
+	})
+	if _, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "vikunja_list_projects", Arguments: map[string]any{"actor": "other"}}); err != nil {
+		t.Fatal(err)
+	}
+	if line := <-lines; !strings.Contains(line, "args=actor") {
+		t.Errorf("logged %s", line)
 	}
 }
 

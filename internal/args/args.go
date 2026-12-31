@@ -15,6 +15,7 @@ import (
 	"math"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -23,7 +24,8 @@ import (
 // null keep them all. A null for an optional argument is refused, unless its field is a pointer: the
 // decoder would set the field to zero, and the call would run without its default. A required
 // argument that is not there, or is null, is refused too: nothing is not the same as an empty list.
-func Decode(raw []byte, in any) error {
+// An argument in unlisted is accepted, and the error for an unknown one does not name it.
+func Decode(raw []byte, in any, unlisted ...string) error {
 	if raw = bytes.TrimSpace(raw); len(raw) == 0 || string(raw) == "null" {
 		raw = []byte("{}")
 	}
@@ -59,7 +61,7 @@ func Decode(raw []byte, in any) error {
 	case errors.Is(err, json.ErrUnknownName):
 		var known []string
 		for _, one := range fields {
-			if !one.hidden {
+			if !one.hidden && !slices.Contains(unlisted, one.name) {
 				known = append(known, one.name)
 			}
 		}
