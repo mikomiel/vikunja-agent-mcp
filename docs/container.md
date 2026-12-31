@@ -257,7 +257,7 @@ For a service over HTTP, use the sample unit [`examples/systemd/vikunja-agent-mc
    ```
 
 2. Verify, pull and tag the image as in step 2 of [First setup](#first-setup), but without `sudo`. Your user has its own images, so an image that root pulled is not there.
-3. Install and start the unit. `enable-linger` starts it at boot and keeps it running after you log out:
+3. Install and start the unit. It needs no `systemctl --user enable`: Podman reads `WantedBy=default.target` and enables it at `daemon-reload`. `enable-linger` starts your services at boot and keeps them running after you log out:
 
    ```sh
    install -D -m 0644 examples/systemd/vikunja-agent-mcp-user.container \
