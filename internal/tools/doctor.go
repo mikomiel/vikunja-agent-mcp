@@ -32,6 +32,7 @@ type DoctorReport struct {
 	Server     DoctorServer  `json:"server"`
 	Actors     []DoctorActor `json:"actors"`
 	NotChecked []string      `json:"not_checked"`
+	Warnings   []string      `json:"warnings,omitempty"` // Of the configuration. They leave OK as it is.
 }
 
 // DoctorServer describes reachability and version compatibility of the Vikunja instance.
@@ -120,6 +121,10 @@ func RunDoctor(ctx context.Context, backend Backend, opts DoctorOptions) (Doctor
 	skipActorAPI := checkDoctorServer(ctx, backend.Client, &report.Server, scrub)
 	if warning := backend.Settings.ClearTextWarning(); warning != "" {
 		report.Server.Note = strings.TrimPrefix(report.Server.Note+"; "+warning, "; ")
+	}
+
+	if warning := backend.Policy.LabelVocabularyWarning(backend.Settings); warning != "" {
+		report.Warnings = []string{scrub(warning)}
 	}
 
 	log := backend.Log

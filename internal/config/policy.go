@@ -213,6 +213,31 @@ func (p *Policy) finish() error {
 	return nil
 }
 
+// LabelVocabularyWarning says which labels that the server attaches itself are missing in
+// labels.allowed, so the calls that need them are refused, or "". A server without a board, or in
+// read-only mode, has no such call.
+func (p *Policy) LabelVocabularyWarning(s Settings) string {
+	if len(p.Labels.Allowed) == 0 || s.ReadOnlyTools || p.Project == "" && s.PinnedProject == "" {
+		return ""
+	}
+	var missing []string
+	for _, one := range []struct{ key, title, refused string }{
+		{"labels.bug", p.Labels.Bug, "vikunja_file_bug"},
+		{"labels.assessment", p.Labels.Assessment, "vikunja_file_bug with assessment=true"},
+		{"labels.waiting", p.Labels.Waiting, "vikunja_comment with kind=question, on a task without that label"},
+	} {
+		if !slices.ContainsFunc(p.Labels.Allowed, func(allowed string) bool {
+			return values.FoldLabel(allowed) == values.FoldLabel(one.title)
+		}) {
+			missing = append(missing, fmt.Sprintf("%s (%q), so the board refuses %s", one.key, one.title, one.refused))
+		}
+	}
+	if missing == nil {
+		return ""
+	}
+	return "labels.allowed in the config file lacks " + strings.Join(missing, "; ")
+}
+
 // Priorities maps the name of each severity to its priority.
 func (p *Policy) Priorities() map[string]int {
 	priorities := map[string]int{}

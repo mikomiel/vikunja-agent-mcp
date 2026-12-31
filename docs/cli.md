@@ -10,7 +10,7 @@ Environment variables, the TOML board file, and account settings are documented 
 vikunja-agent-mcp check-config
 ```
 
-Validates the environment variables, `VIKUNJA_MCP_CONFIG` board file, `VIKUNJA_CA_FILE` PEM certificates, and every active token file that server startup loads (when `VIKUNJA_MCP_PINNED_ACTOR` is set, other actors' token files are skipped; when `[actors]` is configured, `VIKUNJA_TOKEN_FILE` is unused). It does not bind a port, start an MCP transport, or make any network calls, so it runs cleanly under `--read-only --cap-drop=ALL --network none`. Token values are never printed.
+Validates the environment variables, `VIKUNJA_MCP_CONFIG` board file, `VIKUNJA_CA_FILE` PEM certificates, and every active token file that server startup loads (when `VIKUNJA_MCP_PINNED_ACTOR` is set, other actors' token files are skipped; when `[actors]` is configured, `VIKUNJA_TOKEN_FILE` is unused). It does not bind a port, start an MCP transport, or make any network calls, so it runs cleanly under `--read-only --cap-drop=ALL --network none`. Token values are never printed. When `labels.allowed` lacks a label that the server attaches itself, a warning goes to stderr and the exit code stays `0` ([configuration](configuration.md#config-file)).
 
 | Exit code | Meaning |
 |---|---|

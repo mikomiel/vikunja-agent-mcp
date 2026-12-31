@@ -141,6 +141,9 @@ func writeDoctorText(w io.Writer, report tools.DoctorReport) error {
 		fprintClean(&b, "server note: %s\n", report.Server.Note)
 	}
 	fprintClean(&b, "mode: %s\n", report.Mode)
+	for _, warning := range report.Warnings {
+		fprintClean(&b, "warning: %s\n", warning)
+	}
 
 	for _, actor := range report.Actors {
 		fprintClean(&b, "\nactor: %s", actor.Name)

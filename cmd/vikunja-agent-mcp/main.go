@@ -223,6 +223,9 @@ func newServer(environment config.Environment, log *slog.Logger) (*service, conf
 	if warning := cfg.settings.ClearTextWarning(); warning != "" {
 		log.Warn(warning)
 	}
+	if warning := cfg.policy.LabelVocabularyWarning(cfg.settings); warning != "" {
+		log.Warn(warning)
+	}
 	client := vikunja.NewClient(cfg.settings.URL, cfg.settings.Timeout, cfg.roots)
 	server, err := tools.NewServer(&mcp.Implementation{Name: name, Version: version()}, tools.Backend{
 		Settings: cfg.settings,
