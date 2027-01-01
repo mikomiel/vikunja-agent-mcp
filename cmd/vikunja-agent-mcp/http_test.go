@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -191,6 +192,66 @@ func TestARefusalReadsTheBody(t *testing.T) {
 			}
 		})
 	}
+}
+
+// piped is a listener that gives one connection, in memory, so that a test can use the time of synctest.
+type piped struct {
+	conn   chan net.Conn
+	closed chan struct{}
+}
+
+func (p piped) Accept() (net.Conn, error) {
+	select {
+	case conn := <-p.conn:
+		return conn, nil
+	case <-p.closed:
+		return nil, net.ErrClosed
+	}
+}
+func (p piped) Close() error { close(p.closed); return nil }
+func (piped) Addr() net.Addr { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8000} }
+
+// A client that announces a body and sends nothing must not hold its connection for long, and the
+// short deadline must not reach the next request of a client that is well.
+func TestAStalledBodyDoesNotHoldTheConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		near, far := net.Pipe()
+		listener := piped{make(chan net.Conn, 1), make(chan struct{})}
+		listener.conn <- far
+		server := newHTTPServer(&service{}, config.Settings{AuthToken: "synthetic-client"}, slog.New(slog.DiscardHandler))
+		done := make(chan error, 1)
+		go func() { done <- server.Serve(listener) }()
+		defer func() {
+			_ = near.Close()
+			_ = server.Close()
+			<-done
+			time.Sleep(time.Second) // The server waits a moment before it closes a connection with an unread body.
+		}()
+		answers := bufio.NewReader(near)
+		ask := func(length int, body string) time.Duration {
+			t.Helper()
+			start := time.Now()
+			fmt.Fprintf(near, "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:8000\r\nContent-Length: %d\r\n\r\n%s", length, body)
+			answer, err := http.ReadResponse(answers, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer answer.Body.Close()
+			if _, err := io.Copy(io.Discard, answer.Body); err != nil || answer.StatusCode != http.StatusUnauthorized {
+				t.Errorf("got %d and %v", answer.StatusCode, err)
+			}
+			return time.Since(start)
+		}
+		for range 2 {
+			if took := ask(4, "body"); took != 0 {
+				t.Errorf("a whole body took %s", took)
+			}
+			time.Sleep(2 * restTimeout)
+		}
+		if took := ask(10_000_000, ""); took != restTimeout {
+			t.Errorf("a stalled body took %s, want %s", took, restTimeout)
+		}
+	})
 }
 
 // reached is a listener on an address that others can reach, whatever its name in the settings was.

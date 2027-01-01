@@ -109,8 +109,13 @@ func Load(environment Environment) (Settings, error) {
 		if settings.AuthToken, err = readToken(path); err != nil {
 			return Settings{}, fmt.Errorf("VIKUNJA_MCP_AUTH_TOKEN_FILE: %w", err)
 		}
-	} else if placeholder(settings.AuthToken) {
-		// Anybody can guess the name of a variable, so this text must never open the server.
+	}
+	// Anybody can guess the name of a variable, so this text must never open the server.
+	if placeholder(settings.AuthToken) {
+		if path != "" {
+			return Settings{}, fmt.Errorf("VIKUNJA_MCP_AUTH_TOKEN_FILE: the file holds a ${...} placeholder that was not " +
+				"filled in: write the token into it")
+		}
 		return Settings{}, fmt.Errorf("VIKUNJA_MCP_AUTH_TOKEN holds a ${...} placeholder that was not filled in: " +
 			"set what it names where the server starts, or remove it")
 	}

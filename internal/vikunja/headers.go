@@ -22,6 +22,9 @@ type Header struct {
 // secret, and hiding it would tear numbers and words out of every message.
 const minSecret = 4
 
+// minPart is the same for a part of a value. It is longer, because a part can be a plain word.
+const minPart = 8
+
 var escape = regexp.MustCompile(`%[0-9A-F]{2}`)
 
 // Forms returns the ways in which a text can repeat the value of the header, or nothing when the
@@ -30,15 +33,34 @@ func (h Header) Forms() []string {
 	if len(h.Value) < minSecret {
 		return nil
 	}
-	quoted := strconv.Quote(h.Value)
-	forms := []string{
-		h.Value, quoted[1 : len(quoted)-1], html.EscapeString(h.Value), url.QueryEscape(h.Value), url.PathEscape(h.Value),
-	}
-	for _, form := range forms[3:] { // Some servers escape with small letters.
-		forms = append(forms, escape.ReplaceAllStringFunc(form, strings.ToLower))
+	var forms []string
+	for _, one := range append(parts(h.Value), h.Value) {
+		quoted := strconv.Quote(one)
+		query := url.QueryEscape(one)
+		forms = append(forms, one, quoted[1:len(quoted)-1], html.EscapeString(one))
+		for _, form := range []string{query, strings.ReplaceAll(query, "%2F", "/"), url.PathEscape(one)} {
+			forms = append(forms, form, escape.ReplaceAllStringFunc(form, strings.ToLower)) // Some servers escape with small letters.
+		}
 	}
 	slices.Sort(forms)
 	return slices.Compact(forms)
+}
+
+// parts returns what a proxy can repeat of a value without the rest: the login after its scheme, as
+// in "Bearer ...", and the value of each cookie.
+func parts(value string) []string {
+	var found []string
+	for one := range strings.SplitSeq(value, ";") {
+		one = strings.TrimSpace(one)
+		_, login, _ := strings.Cut(one, " ")
+		_, cookie, _ := strings.Cut(one, "=")
+		for _, part := range []string{login, cookie} {
+			if part = strings.Trim(part, ` "`); len(part) >= minPart { // A value can be in quotes.
+				found = append(found, part)
+			}
+		}
+	}
+	return found
 }
 
 // secrets is the texts that no message may show, the longest first: one can hold another.

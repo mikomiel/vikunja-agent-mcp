@@ -48,6 +48,29 @@ func TestEveryRequestCarriesTheHeaders(t *testing.T) {
 	}
 }
 
+// A proxy can also repeat only the part of the value that it checks.
+func TestNoErrorShowsAPartOfAHeader(t *testing.T) {
+	for _, one := range []struct{ value, shown, want string }{
+		{"Bearer synthetic+gate/key==", "synthetic+gate/key==", "[token]"},
+		{"Bearer synthetic+gate/key==", "synthetic%2Bgate/key%3D%3D", "[token]"},
+		{"Bearer synthetic+gate/key==", "Bearer", "Bearer"},
+		{"lang=en; gate=synthetic-cookie", "synthetic-cookie", "[token]"},
+		{"lang=en; gate=synthetic-cookie", "lang en", "lang en"},
+		{`gate="synthetic-cookie"; lang=en`, "synthetic-cookie", "[token]"},
+		{`gate="synthetic+cookie"`, "synthetic%2Bcookie", "[token]"},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			answer(w, 403, "<p>no entry for "+one.shown+" here</p>")
+		}))
+		client := vikunja.NewClient(server.URL, 5*time.Second, nil, vikunja.Header{Name: "X-Gate", Value: one.value})
+		_, err := client.Info(t.Context())
+		server.Close()
+		if err == nil || !strings.Contains(err.Error(), "no entry for "+one.want+" here") {
+			t.Errorf("%q of %q: got %v", one.shown, one.value, err)
+		}
+	}
+}
+
 // A proxy can repeat the request in an error page, in the spelling of a page, of JSON or of an address.
 func TestNoErrorShowsTheValueOfAHeader(t *testing.T) {
 	for name, handler := range map[string]http.HandlerFunc{
