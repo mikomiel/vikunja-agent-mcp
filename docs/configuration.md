@@ -24,7 +24,7 @@ The server needs Vikunja 2.8.0 or later and is tested with 2.9.1. It reads envir
 | `VIKUNJA_MCP_TRANSPORT` | `stdio` | `stdio` or [`http`](http.md) |
 | `VIKUNJA_MCP_HOST` | `127.0.0.1` | Address that the HTTP server listens on |
 | `VIKUNJA_MCP_PORT` | `8000` | Port that the HTTP server listens on |
-| `VIKUNJA_MCP_AUTH_TOKEN` | none | Token that every HTTP request must send; [required outside loopback](http.md) |
+| `VIKUNJA_MCP_AUTH_TOKEN` | none | Token for HTTP requests; [required outside loopback](http.md) |
 | `VIKUNJA_MCP_AUTH_TOKEN_FILE` | none | [File with that token](#tokens-from-files), instead of `VIKUNJA_MCP_AUTH_TOKEN` |
 | `VIKUNJA_MCP_ALLOWED_HOSTS` | none | Host names, with commas between them, that a request can name in `Host` besides loopback names, for a [reverse proxy](http.md#reverse-proxy). Needs an auth token |
 

@@ -173,7 +173,7 @@ jobs:
             --json
 ```
 
-Install a pinned, checksum-verified `vikunja-agent-mcp` release binary (or run the pinned container image) before the final step. Set `VIKUNJA_MCP_CONFIG` as well when the repository uses `[closing]` rules or `[pull_requests].repositories`.
+Install [one fixed version](../README.md#other-ways-to-install) of `vikunja-agent-mcp` (or run the pinned container image) before the final step. Set `VIKUNJA_MCP_CONFIG` as well when the repository uses `[closing]` rules or `[pull_requests].repositories`.
 
 ### Other CIs (Forgejo Actions, GitLab CI)
 
@@ -187,7 +187,7 @@ vikunja-agent-mcp doctor --actor NAME
 vikunja-agent-mcp doctor --json
 ```
 
-Runs read-only diagnostics against Vikunja using only HTTP `GET` requests. It never writes to Vikunja. With `--actor NAME`, only that actor is checked (failing with exit `2` if unknown or blocked by `VIKUNJA_MCP_PINNED_ACTOR`). With `--json`, stdout receives a single deterministic JSON line with top-level keys `ok`, `url`, `mode`, `server`, `actors`, and `not_checked`, and `headers` with the names of the [headers for a proxy](configuration.md#vikunja-behind-an-access-proxy) when some are set.
+Runs read-only diagnostics against Vikunja using only HTTP `GET` requests. It never writes to Vikunja. With `--actor NAME`, only that actor is checked (failing with exit `2` if unknown or blocked by `VIKUNJA_MCP_PINNED_ACTOR`). With `--json`, stdout receives a single deterministic JSON line with top-level keys `ok`, `url`, `mode`, `server`, `actors`, and `not_checked`, and `headers` with the names of the [headers for a proxy](configuration.md#vikunja-behind-an-access-proxy) when some are set, and `warnings` about the configuration, which do not change `ok`, when there are some.
 
 Checks performed:
 - Unauthenticated `GET /api/v1/info` reachability and minimum supported version (`2.8.0`). Non-semver builds (such as dev builds) emit an informational note rather than failing. An `http` address that is an IP address or a name with a dot, other than loopback, also gives a note and does not fail the check, because the API token then travels in clear text. Redirects, network errors, and timeouts mark the server unreachable and skip actor API calls (while still reporting missing or unreadable tokens). HTTP `4xx`/`5xx`, unreadable, or too-large `/api/v1/info` responses record a server error and still probe actor tokens for fuller diagnostics.

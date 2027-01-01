@@ -4,7 +4,7 @@ Vikunja has [its own MCP server](https://vikunja.io/help/mcp). This tool gives t
 
 ## Run it
 
-You need Python 3.12, Go, Claude Code with a login, and the throwaway Vikunja of [the demo](../../examples/demo/README.md) (without its seed script). From the root of the repository:
+You need Python 3.12 or later, Go, Claude Code with a login, and the throwaway Vikunja of [the demo](../../examples/demo/README.md) (without its seed script). From the root of the repository:
 
 ```sh
 docker compose -f examples/demo/compose.yaml up -d
