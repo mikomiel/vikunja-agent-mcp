@@ -349,7 +349,7 @@ def test_release_workflow_job_order_permissions_and_safety():
     finalize_text = "\n".join(jobs["finalize"])
     assert "actions/checkout" not in finalize_text
     notes_idx = finalize_text.index("- name: Write the image digest into the draft notes")
-    action_idx = finalize_text.index("mikomiel/exactmerge/actions/release-finalize@")
+    action_idx = finalize_text.index("mikomiel/merge-guard/actions/release-finalize@")
     assert notes_idx < action_idx
 
     finalize_run = _extract_step_run(
