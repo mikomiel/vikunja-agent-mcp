@@ -30,7 +30,7 @@ The server needs Vikunja 2.8.0 or later and is tested with 2.9.1. It reads envir
 
 `VIKUNJA_TIMEOUT` and `VIKUNJA_DEADLINE` take a number of seconds, such as `30` or `1.5`, or a time with its unit, such as `500ms`, `30s` or `2m`.
 
-A variable that is set but blank counts as not set, and so does the variable of a Vikunja token that holds only a `${...}` placeholder. The server does not start when `VIKUNJA_MCP_AUTH_TOKEN` holds only such a placeholder, unless `VIKUNJA_MCP_AUTH_TOKEN_FILE` gives the token. In `VIKUNJA_HEADERS`, such a placeholder stops the start, unless `VIKUNJA_HEADERS_FILE` is set. The server does not start with a blank `VIKUNJA_CA_FILE`, `VIKUNJA_MCP_PINNED_PROJECT`, `VIKUNJA_MCP_PINNED_ACTOR`, `VIKUNJA_MCP_AUTH_TOKEN`, `VIKUNJA_MCP_ALLOWED_HOSTS` or `VIKUNJA_MCP_CONFIG`, so that a template without its value cannot switch off a limit or the rules of the board. The auth token may be blank next to `VIKUNJA_MCP_AUTH_TOKEN_FILE`, and the other way round.
+A variable that is set but blank counts as not set, and so does the variable of a Vikunja token that holds only a `${...}` placeholder. The server does not start when `VIKUNJA_MCP_AUTH_TOKEN` holds only such a placeholder, unless `VIKUNJA_MCP_AUTH_TOKEN_FILE` gives the token. It also does not start when that file holds only such a placeholder. In `VIKUNJA_HEADERS`, such a placeholder stops the start, unless `VIKUNJA_HEADERS_FILE` is set. The server does not start with a blank `VIKUNJA_CA_FILE`, `VIKUNJA_MCP_PINNED_PROJECT`, `VIKUNJA_MCP_PINNED_ACTOR`, `VIKUNJA_MCP_AUTH_TOKEN`, `VIKUNJA_MCP_ALLOWED_HOSTS` or `VIKUNJA_MCP_CONFIG`, so that a template without its value cannot switch off a limit or the rules of the board. The auth token may be blank next to `VIKUNJA_MCP_AUTH_TOKEN_FILE`, and the other way round.
 
 The server reads its settings, the config file, the CA file, the headers and every token once, at the start. After a change, such as a new API token, restart it.
 
@@ -227,7 +227,7 @@ The API token of Vikunja is still needed. Two other ways need no headers: set `V
 
 The file is UTF-8 text with one `Name: value` on each line, at most 4 KiB. Blank lines and lines that start with `#` do not count. `VIKUNJA_HEADERS` takes the same lines. An env file of Docker or Podman cannot hold more than one line in a variable, so use the file there. Give only one of the two settings.
 
-The headers go with every request to `VIKUNJA_URL` and nowhere else. Their values are treated as secrets: errors and `doctor` show `[token]` in their place. A value with fewer than 4 characters is not hidden. `doctor` lists the names of the headers.
+The headers go with every request to `VIKUNJA_URL` and nowhere else. Their values are treated as secrets: errors and `doctor` show `[token]` in their place, also when a proxy repeats only the part after `Bearer` or the value of a cookie. A value with fewer than 4 characters, or such a part with fewer than 8, is not hidden. `doctor` lists the names of the headers.
 
 The server does not start when the file cannot be read, or when a line has no colon, no valid name, no value, an unfilled `${...}` placeholder or a name that was there before. It also refuses the headers that it sets itself or that belong to HTTP: `Authorization`, `Host`, `Accept`, `Accept-Encoding`, `Content-Type`, `Content-Length`, `Content-Encoding`, `User-Agent`, `Connection`, `Expect`, `Keep-Alive`, `TE`, `Trailer`, `Transfer-Encoding`, `Upgrade` and every `Proxy-...`. The error names the line and never shows a value.
 

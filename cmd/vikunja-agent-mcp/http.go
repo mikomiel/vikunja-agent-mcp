@@ -25,6 +25,7 @@ const (
 	maxUnreadBytes    = 256 << 10 // As much as net/http reads itself to keep a connection open.
 	readHeaderTimeout = 10 * time.Second
 	readTimeout       = 30 * time.Second
+	restTimeout       = 5 * time.Second  // For what a refusal left of the body.
 	writeMargin       = 30 * time.Second // For the answer of a tool call that took as long as it can.
 	idleTimeout       = 2 * time.Minute
 	refusalInterval   = time.Second // Between two log lines about refused requests, for each reason.
@@ -124,11 +125,14 @@ func httpHandler(server *service, settings config.Settings, log *slog.Logger) ht
 // readRest reads what a refusal left of the body. A client that asks to close the connection gets a
 // reset for body bytes that arrive after the close, and on Windows a reset can discard the answer.
 // The short answer of a refusal is sent only when this returns. A client that waits for
-// "100 Continue" has sent no body, and a read would ask for it.
+// "100 Continue" has sent no body, and a read would ask for it. A client that stalls gets its answer
+// after restTimeout. The server sets its own deadline again for the next request.
 func readRest(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		next.ServeHTTP(w, r)
 		if r.Header.Get("Expect") == "" {
+			// A test without a connection has no deadline to set.
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(restTimeout))
 			_, _ = io.CopyN(io.Discard, r.Body, maxUnreadBytes) // An error leaves the answer as it is.
 		}
 	})

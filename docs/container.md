@@ -214,6 +214,8 @@ This unit and the steps below need root. For a service of your own user, see [Wi
 
 The standalone CLI `cmd/vikunja-agent-mcp-updater` wraps these steps with mandatory pinned `gh attestation verify`, interactive terminal confirmation, pre-restart `check-config` inside the candidate image, automatic rollback on restart or readiness failure, and read-only diagnostics.
 
+It reads token and config files only from bind mounts, and it stops before it changes the service when the container has a named volume, or when a file that a setting names is a Podman secret or is on a tmpfs. For such a container, use the manual steps above.
+
 Install it with Go 1.27.5 or later using a pinned release tag `vX.Y.Z` (never `@latest`):
 
 ```sh

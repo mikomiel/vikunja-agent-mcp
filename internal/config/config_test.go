@@ -105,6 +105,8 @@ func TestSettingsThatAreRefused(t *testing.T) {
 		{map[string]string{"VIKUNJA_MCP_TRANSPORT": "http", "VIKUNJA_MCP_AUTH_TOKEN": " ${AUTH_TOKEN:-hidden}\n"},
 			"VIKUNJA_MCP_AUTH_TOKEN holds a ${...} placeholder that was not filled in"},
 		{map[string]string{"VIKUNJA_MCP_AUTH_TOKEN_FILE": " "}, "VIKUNJA_MCP_AUTH_TOKEN_FILE is set but blank"},
+		{map[string]string{"VIKUNJA_MCP_AUTH_TOKEN_FILE": holding(t, "${AUTH_TOKEN:-hidden}\n")},
+			"VIKUNJA_MCP_AUTH_TOKEN_FILE: the file holds a ${...} placeholder"},
 	} {
 		_, err := config.Load(from(one.environment))
 		if err == nil || !strings.Contains(err.Error(), one.contains) || strings.Contains(err.Error(), "hidden") {
