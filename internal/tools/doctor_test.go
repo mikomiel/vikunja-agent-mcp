@@ -660,6 +660,35 @@ func TestRunDoctorProjectsBoardAndUserErrors(t *testing.T) {
 		}
 	})
 
+	t.Run("permissions_not_shown", func(t *testing.T) {
+		backend, _ := newDoctorBackend(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/v1/info":
+				fmt.Fprint(w, `{"version":"2.8.0"}`)
+			case "/api/v2/token/test":
+				fmt.Fprint(w, `{"$schema":"http://vikunja.example/api/v2/schemas/TokenTestBodyBody.json","message":"ok"}`)
+			case "/api/v2/user":
+				fmt.Fprint(w, `{"id":1,"username":"alex"}`)
+			case "/api/v2/projects":
+				fmt.Fprint(w, doctorProjectsJSON(`{"id":1,"title":"Demo","identifier":"DEMO"}`, 1))
+			default:
+				http.NotFound(w, r)
+			}
+		}, nil, "", map[string]string{"VIKUNJA_TOKEN": "synthetic-doctor-token-value"})
+
+		report, err := tools.RunDoctor(t.Context(), backend, tools.DoctorOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		actor := report.Actors[0]
+		if !report.OK || actor.TokenValid == nil || !*actor.TokenValid || len(actor.MissingPermissions) != 0 || actor.Account.Username != "alex" {
+			t.Errorf("unexpected report: %+v", report)
+		}
+		if last := report.NotChecked[len(report.NotChecked)-1]; !strings.Contains(last, "permissions of the API token") {
+			t.Errorf("the report does not say what it left out: %q", report.NotChecked)
+		}
+	})
+
 	t.Run("invisible_policy_project", func(t *testing.T) {
 		backend, _ := newDoctorBackend(t, func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
