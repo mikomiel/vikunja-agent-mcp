@@ -465,8 +465,12 @@ func (c *Client) unreachable(ctx context.Context, token Token, route Route, err 
 	return failed
 }
 
+// ErrPermissionsNotShown says that Vikunja takes the token but does not say what the token may do.
+// Vikunja 2.8.0 answers so.
+var ErrPermissionsNotShown = errors.New("this version of Vikunja does not show the permissions of a token")
+
 // TokenPermissions asks Vikunja, with one request, whether it accepts the token and returns the
-// permissions held by it.
+// permissions held by it. The error ErrPermissionsNotShown is about a token that Vikunja takes.
 func (c *Call) TokenPermissions(ctx context.Context) (map[string][]string, error) {
 	content, err := c.send(ctx, testToken, nil, nil)
 	if failed, ok := errors.AsType[*Error](err); ok && failed.Status == http.StatusUnauthorized {
@@ -485,18 +489,27 @@ func (c *Call) TokenPermissions(ctx context.Context) (map[string][]string, error
 // of the token are.
 func (c *Call) CheckToken(ctx context.Context) error {
 	_, err := c.TokenPermissions(ctx)
+	if errors.Is(err, ErrPermissionsNotShown) {
+		return nil
+	}
 	return err
 }
 
-// heldPermissions reads the reply about a valid token. Only the key "permissions" shows that
-// Vikunja wrote it: a page of a proxy or the answer of another service at a wrong address is no
-// proof. The map under it can be empty or null.
+// heldPermissions reads the reply about a valid token. The key "permissions", or the schema that
+// Vikunja 2.8.0 names instead, shows that Vikunja wrote it: a page of a proxy or the answer of
+// another service at a wrong address is no proof. The map under the key can be empty or null.
 func heldPermissions(hidden secrets, content []byte) (map[string][]string, error) {
 	var reply struct {
 		Permissions jsontext.Value `json:"permissions"`
+		Schema      jsontext.Value `json:"$schema"`
+		Message     jsontext.Value `json:"message"`
 	}
 	if err := decode(hidden, testToken, content, &reply); err != nil {
 		return nil, err
+	}
+	if reply.Permissions == nil && string(reply.Message) == `"ok"` &&
+		strings.HasSuffix(string(reply.Schema), `/api/v2/schemas/TokenTestBodyBody.json"`) {
+		return nil, ErrPermissionsNotShown
 	}
 	if reply.Permissions == nil {
 		return nil, &Error{Kind: Unreadable, Message: fmt.Sprintf("Vikunja answered %s without the permissions of the token", testToken)}

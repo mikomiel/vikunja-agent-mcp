@@ -154,6 +154,9 @@ func TestReadinessNamesWhatIsWrong(t *testing.T) {
 		{"a null answer", "synthetic-token", answers(200, "null"), 503, "decode", "level=WARN"},
 		{"no permissions", "synthetic-token", answers(200, `{"permissions":{}}`), 200, "ok", ""},
 		{"null permissions", "synthetic-token", answers(200, `{"permissions":null}`), 200, "ok", ""},
+		{"Vikunja 2.8.0", "synthetic-token",
+			answers(200, `{"$schema":"http://vikunja.example/api/v2/schemas/TokenTestBodyBody.json","message":"ok"}`), 200, "ok", ""},
+		{"another service that is well", "synthetic-token", answers(200, `{"message":"ok"}`), 503, "decode", "level=WARN"},
 		{"no Vikunja", "synthetic-token", func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }, 503, "network", "level=WARN"},
 	} {
 		t.Run(one.name, func(t *testing.T) {
