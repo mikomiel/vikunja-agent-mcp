@@ -452,15 +452,16 @@ func TestCloseRefusesABodyThatIsNestedTooDeeply(t *testing.T) {
 	}
 }
 
-// The parser goes on after a limit, so this test needs processes that end. On a slow machine a body
-// can reach the time limit before the memory limit, so only the case "time" keeps the short one.
+// The parser goes on after a limit, so this test needs processes that end. Each body uses time and
+// memory, and the speed of the machine decides which limit it reaches first. So the case "time" gets
+// a very short time, and the others get a long one.
 func TestCloseRefusesABodyThatIsHardToRead(t *testing.T) {
 	var tags strings.Builder
 	for i := range 400 {
 		fmt.Fprintf(&tags, "<b title=%d>", i)
 	}
 	for name, tc := range map[string]struct{ body, limit, want string }{
-		"time":   {strings.Repeat("[a\n", 43000) + strings.Repeat("b]\n", 43000), "", "takes more than 3s to read"},
+		"time":   {strings.Repeat("[a\n", 43000) + strings.Repeat("b]\n", 43000), "200ms", "takes more than 200ms to read"},
 		"memory": {tags.String() + strings.Repeat("<p>x", 6000), "25s", "takes more than 256 MiB of memory to read"},
 		"links":  {"[a]: /" + strings.Repeat("x", 10000) + "\n\n" + strings.Repeat("[a]", 1000), "25s", "repeats too many links or footnotes"},
 	} {
