@@ -209,7 +209,7 @@ env = { VIKUNJA_URL = "https://vikunja.example.com", VIKUNJA_TOKEN_FILE = "/full
 }
 ```
 
-**Token.** Antigravity does not fill in `${VIKUNJA_TOKEN}`: the server would get that text as its token. So the example uses a [file](configuration.md#tokens-from-files). If `VIKUNJA_TOKEN` is also set in your shell, the server does not start, because it takes only one of the two. Then unset it, or add `"VIKUNJA_TOKEN": ""` to `env`.
+**Token.** Antigravity does not fill in `${VIKUNJA_TOKEN}`, so the server would have no token. So the example uses a [file](configuration.md#tokens-from-files). If `VIKUNJA_TOKEN` is also set in your shell, the server does not start, because it takes only one of the two. Then unset it, or add `"VIKUNJA_TOKEN": ""` to `env`.
 
 **Approval.** Antigravity asks before it calls a tool. `agy -p` cannot ask: it refuses the call, also for a tool that only reads, and still exits with 0. Allow the tools that such a run needs in `~/.gemini/antigravity-cli/settings.json`:
 

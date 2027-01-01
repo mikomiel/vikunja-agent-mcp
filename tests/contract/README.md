@@ -112,6 +112,7 @@ Its tasks are `DEMO-1`, `DEMO-2` and so on, in the order of the list. Descriptio
 - `within` limits the seconds that the call may take.
 - `doctor` runs the server command with `doctor --json` and the same settings. It must exit with 0, and `expect` looks at
   the report.
+- `tools` (`without admin` or `with admin`) compares the tools that the server lists with `tools.json`.
 - `mcp` with a method and `params` sends another MCP request, which must succeed; `expect` looks at its result.
 - `api` with a method, a path and a body changes the board directly, as another client would. `times` repeats the request that many times.
 - `wait` with a number of seconds only waits, so that what comes next has a later time. `later` moves the clock of the fake on instead.
