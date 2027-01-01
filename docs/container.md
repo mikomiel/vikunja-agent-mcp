@@ -222,13 +222,15 @@ Install it with Go 1.27.5 or later using a pinned release tag `vX.Y.Z` (never `@
 go install github.com/mikomiel/vikunja-agent-mcp/cmd/vikunja-agent-mcp-updater@vX.Y.Z
 ```
 
-Run it with:
+Run it as root, with its full path if `sudo` does not find it:
 
 ```sh
 vikunja-agent-mcp-updater doctor
 vikunja-agent-mcp-updater upgrade X.Y.Z [--digest sha256:DIGEST]
 vikunja-agent-mcp-updater rollback
 ```
+
+For another unit name, container name or port, see the flags in `vikunja-agent-mcp-updater doctor --help`.
 
 There is no flag to skip attestation verification, candidate `check-config`, or interactive confirmation on `upgrade`.
 

@@ -70,7 +70,7 @@ The resolution and the pull request are now in a comment on the task.
 
 ## Try it without your own Vikunja
 
-[examples/demo](examples/demo/README.md) starts a throwaway Vikunja on your machine, fills a board with invented issues and connects the server to it. You need Docker or Podman, Python 3.12 and an MCP client.
+[examples/demo](examples/demo/README.md) starts a throwaway Vikunja on your machine, fills a board with invented issues and connects the server to it.
 
 ## Quick start
 
