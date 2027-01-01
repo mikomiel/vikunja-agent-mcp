@@ -54,8 +54,8 @@ func parts(value string) []string {
 		one = strings.TrimSpace(one)
 		_, login, _ := strings.Cut(one, " ")
 		_, cookie, _ := strings.Cut(one, "=")
-		for _, part := range []string{strings.TrimSpace(login), cookie} {
-			if len(part) >= minPart {
+		for _, part := range []string{login, cookie} {
+			if part = strings.Trim(part, ` "`); len(part) >= minPart { // A value can be in quotes.
 				found = append(found, part)
 			}
 		}

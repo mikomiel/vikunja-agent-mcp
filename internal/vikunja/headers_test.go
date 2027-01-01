@@ -56,6 +56,8 @@ func TestNoErrorShowsAPartOfAHeader(t *testing.T) {
 		{"Bearer synthetic+gate/key==", "Bearer", "Bearer"},
 		{"lang=en; gate=synthetic-cookie", "synthetic-cookie", "[token]"},
 		{"lang=en; gate=synthetic-cookie", "lang en", "lang en"},
+		{`gate="synthetic-cookie"; lang=en`, "synthetic-cookie", "[token]"},
+		{`gate="synthetic+cookie"`, "synthetic%2Bcookie", "[token]"},
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			answer(w, 403, "<p>no entry for "+one.shown+" here</p>")
