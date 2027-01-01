@@ -92,4 +92,5 @@ To start over, run `down`, then `up -d` and the seed script again.
 ## If something fails
 
 - `Vikunja did not answer`: run `docker compose -f examples/demo/compose.yaml logs vikunja`. A few database errors right after the start are normal: Vikunja restarts until the database is up.
+- The client does not connect to the server: run `unset VIKUNJA_TOKEN` in that shell and start the client again. The demo uses a token file, and the server does not start when both are set.
 - The log says that the server is listening, but `127.0.0.1:3456` still does not answer: the container engine does not forward the published port. We saw this with rootful Podman on WSL 2 in mirrored networking mode.
