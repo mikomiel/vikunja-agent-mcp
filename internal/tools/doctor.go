@@ -63,6 +63,8 @@ type DoctorActor struct {
 	PinnedProject          string          `json:"pinned_project,omitempty"`
 	Board                  *policyBoard    `json:"board,omitempty"`
 	Problems               []string        `json:"problems"`
+
+	permissionsNotShown bool
 }
 
 // DoctorAccount identifies the Vikunja account owning a token without decoding email or full name.
@@ -140,6 +142,9 @@ func RunDoctor(ctx context.Context, backend Backend, opts DoctorOptions) (Doctor
 
 	for _, actor := range actors {
 		report.Actors = append(report.Actors, checkDoctorActor(ctx, backend, actor, log, unusable, skipActorAPI, scrub))
+	}
+	if slices.ContainsFunc(report.Actors, func(one DoctorActor) bool { return one.permissionsNotShown }) {
+		report.NotChecked = append(report.NotChecked, "permissions of the API token ("+vikunja.ErrPermissionsNotShown.Error()+")")
 	}
 
 	ok := report.Server.Reachable &&
@@ -264,7 +269,8 @@ func checkDoctorActor(ctx context.Context, backend Backend, actor config.Actor, 
 
 	call := backend.Client.Call(token)
 	held, err := call.TokenPermissions(ctx)
-	if err != nil {
+	da.permissionsNotShown = errors.Is(err, vikunja.ErrPermissionsNotShown)
+	if err != nil && !da.permissionsNotShown {
 		if failed, ok := errors.AsType[*vikunja.Error](err); ok && failed.Reason == vikunja.TokenInvalid {
 			da.TokenValid = new(false)
 		}
@@ -273,9 +279,11 @@ func checkDoctorActor(ctx context.Context, backend Backend, actor config.Actor, 
 	}
 	da.TokenValid = new(true)
 
-	da.MissingPermissions, da.UnnecessaryPermissions, da.OptionalPermissions = vikunja.DiffPermissions(
-		held, backend.Settings.ReadOnlyTools, backend.Settings.AdminTools,
-	)
+	if !da.permissionsNotShown {
+		da.MissingPermissions, da.UnnecessaryPermissions, da.OptionalPermissions = vikunja.DiffPermissions(
+			held, backend.Settings.ReadOnlyTools, backend.Settings.AdminTools,
+		)
+	}
 	for i, perm := range da.UnnecessaryPermissions {
 		da.UnnecessaryPermissions[i] = scrub(perm)
 	}
