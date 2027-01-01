@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.10.0](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.9.0...v0.10.0) (2027-01-01)
+
+
+### Features
+
+* send headers for an access proxy in front of Vikunja ([#243](https://github.com/mikomiel/vikunja-agent-mcp/issues/243)) ([a219533](https://github.com/mikomiel/vikunja-agent-mcp/commit/a219533cf417eb0f0c0aeb02fa5bfd20dd719de0)), refs [#232](https://github.com/mikomiel/vikunja-agent-mcp/issues/232)
+* **skill:** explain how to split, continue and close a large goal ([#250](https://github.com/mikomiel/vikunja-agent-mcp/issues/250)) ([53af88b](https://github.com/mikomiel/vikunja-agent-mcp/commit/53af88bb5b78ee9dbae474a9e6043a661b9ef6b1))
+* warn when labels.allowed lacks a label that the server needs ([#228](https://github.com/mikomiel/vikunja-agent-mcp/issues/228)) ([ade0dc3](https://github.com/mikomiel/vikunja-agent-mcp/commit/ade0dc36c9046997d5a1b9d08b3e81dd006acaa6))
+
+
+### Bug Fixes
+
+* find a project that another call has just made ([#248](https://github.com/mikomiel/vikunja-agent-mcp/issues/248)) ([4076e18](https://github.com/mikomiel/vikunja-agent-mcp/commit/4076e18eeb5e74741f06e462da985d6ad4079115)), refs [#247](https://github.com/mikomiel/vikunja-agent-mcp/issues/247)
+* name an unfilled token placeholder instead of sending it ([#230](https://github.com/mikomiel/vikunja-agent-mcp/issues/230)) ([ec93c02](https://github.com/mikomiel/vikunja-agent-mcp/commit/ec93c02eff2949e56a0288f8563a6db5dc402761))
+* read files that Windows tools write ([#240](https://github.com/mikomiel/vikunja-agent-mcp/issues/240)) ([3770be7](https://github.com/mikomiel/vikunja-agent-mcp/commit/3770be76a24aca7e55d08a0dfd8c549056eb67f5)), refs [#234](https://github.com/mikomiel/vikunja-agent-mcp/issues/234)
+* read the body of a request that is refused ([#253](https://github.com/mikomiel/vikunja-agent-mcp/issues/253)) ([ab36858](https://github.com/mikomiel/vikunja-agent-mcp/commit/ab3685803e3727569fbcfb41f632a2ae21111439))
+* refuse a placeholder as the HTTP token and hide proxy passwords ([#254](https://github.com/mikomiel/vikunja-agent-mcp/issues/254)) ([cbe7a7d](https://github.com/mikomiel/vikunja-agent-mcp/commit/cbe7a7dabecf143c51d6dfe41d17e445261d9bf0))
+* refuse a placeholder in the HTTP token file and end a stalled body early ([#257](https://github.com/mikomiel/vikunja-agent-mcp/issues/257)) ([f2aec0f](https://github.com/mikomiel/vikunja-agent-mcp/commit/f2aec0f6e975bf147000dff50ec9ad445f449dca)), refs [#251](https://github.com/mikomiel/vikunja-agent-mcp/issues/251)
+* say in errors what an agent can send instead ([#231](https://github.com/mikomiel/vikunja-agent-mcp/issues/231)) ([1b8d96d](https://github.com/mikomiel/vikunja-agent-mcp/commit/1b8d96ddcc464d72552fc847492c1eb900ed4074))
+* take the token of Vikunja 2.8.0 in doctor and /readyz ([#256](https://github.com/mikomiel/vikunja-agent-mcp/issues/256)) ([c9c2c10](https://github.com/mikomiel/vikunja-agent-mcp/commit/c9c2c10996a116f0129198e5a7d1693e6a9d1358))
+
 ## [0.9.0](https://github.com/mikomiel/vikunja-agent-mcp/compare/v0.8.1...v0.9.0) (2026-12-31)
 
 
