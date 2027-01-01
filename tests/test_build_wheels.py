@@ -21,7 +21,7 @@ def made(out: Path, epoch: int = 1_800_000_000, platform: str = PLATFORM) -> Pat
 
 
 def test_the_release_check_reads_the_name_of_every_wheel():
-    # The pattern of merge-guard's release-finalize: project, version and three tags.
+    # The pattern of ExactMerge's release-finalize: project, version and three tags.
     pattern = re.compile(r"([^-]+)-([^-]+)(?:-[^-]+)?(?:-[^-]+){3}\.whl")
     for platform in build_wheels.PLATFORMS.values():
         match = pattern.fullmatch(f"vikunja_agent_mcp-1.2.3-py3-none-{platform}.whl")
