@@ -41,12 +41,25 @@ const rules = "Read the board before you plan, to see what is accepted or in pro
 	"An error with task_id or project_id means that part of the call is done: read what is there, and do only what is missing. " +
 	"The field write of an error says of the failed step: not_sent, refused or maybe_made."
 
+// readOnlyRules replaces rules when VIKUNJA_MCP_READ_ONLY is enabled so the instructions match the
+// tools exposed by the server.
+const readOnlyRules = "This server is read-only. You can inspect projects, tasks, bugs, lanes, comments, and duplicates, " +
+	"but you cannot create, update, or delete anything.\n\n" +
+	"In every tool: name a task by its identifier, such as DEMO-12, or its id. " +
+	"Several names go in an array, or one text with commas. " +
+	"A date is a date, today, tomorrow or +3d. " +
+	"A result may omit empty fields."
+
 // instructions puts the text of the config file, if there is one, between the lead and the rules.
-func instructions(own string) string {
-	if own = strings.TrimSpace(own); own == "" {
-		return lead + " " + rules
+func instructions(own string, readOnly bool) string {
+	body := rules
+	if readOnly {
+		body = readOnlyRules
 	}
-	return lead + "\n\n" + own + "\n\n" + rules
+	if own = strings.TrimSpace(own); own == "" {
+		return lead + " " + body
+	}
+	return lead + "\n\n" + own + "\n\n" + body
 }
 
 // Backend is what the tools work with.
@@ -64,7 +77,7 @@ type Backend struct {
 func NewServer(program *mcp.Implementation, backend Backend) (*mcp.Server, error) {
 	backend.turns = board.NewTurns()
 	server := mcp.NewServer(program, &mcp.ServerOptions{
-		Instructions: instructions(backend.Policy.Instructions),
+		Instructions: instructions(backend.Policy.Instructions, backend.Settings.ReadOnlyTools),
 		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}, Resources: &mcp.ResourceCapabilities{}},
 	})
 	addSkill(server)

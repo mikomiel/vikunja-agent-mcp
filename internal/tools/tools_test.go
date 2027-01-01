@@ -473,4 +473,22 @@ func TestReadOnlyModeExposesOnlyReadTools(t *testing.T) {
 	if err == nil && !result.IsError {
 		t.Fatal("a write tool was callable in read-only mode")
 	}
+
+	roInstructions := session.InitializeResult().Instructions
+	if !strings.Contains(roInstructions, "read-only") {
+		t.Errorf("read-only instructions do not say the server is read-only: %q", roInstructions)
+	}
+	for _, forbidden := range []string{"file a finding", "vikunja_check_item", "To file or triage"} {
+		if strings.Contains(roInstructions, forbidden) {
+			t.Errorf("read-only instructions contain %q: %q", forbidden, roInstructions)
+		}
+	}
+
+	rwSession := logged(t, nil, slog.DiscardHandler, http.NotFound)
+	rwInstructions := rwSession.InitializeResult().Instructions
+	for _, required := range []string{"file a finding", "vikunja_check_item", "To file or triage"} {
+		if !strings.Contains(rwInstructions, required) {
+			t.Errorf("default instructions missing %q: %q", required, rwInstructions)
+		}
+	}
 }
